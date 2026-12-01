@@ -1,40 +1,24 @@
--- Each reloadable weapon reserves its single native wand slot for its built-in action.
-local F={order={"scatter_revolver","marksman_rifle","battle_staff","hunting_bow"},rigs={},packs={}}
-F.items={
-    hunting_bow={zh="猎杀弓",en="Hunting bow",magazine=60,loadFrames=60,scrap=12,fixed=true,
-        icon="mods/noita_hideout/files/items/hunting_bow_icon.png",noteZh="按住拉弓，每半秒升一档，松开发射。B 切换火力、侦查、辅助和机动，R 换弹。",
-        noteEn="Hold to draw, gaining a tier every half second. Release to shoot. B changes mode and R reloads."},
-    battle_staff={zh="武装杖",en="Battle staff",magazine=120,loadFrames=72,scrap=12,fixed=true,
-        icon="mods/noita_hideout/files/items/staff_icon.png",noteZh="按住蓄力，松手释放。每半秒升一档。B 切换施法、召唤、变形和恢复，R 装填。召唤与变形可点按免费杖击。",noteEn="Hold to charge one tier per half second and release to cast. B switches spells, summons, transformation and recovery. Tap in summon or transformation mode to strike for free."},
-    scatter_revolver={zh="多功能左轮",en="Multimode revolver",magazine=36,loadFrames=54,scrap=6,
-        icon="mods/noita_hideout/files/items/scatter_revolver.png",noteZh="36 点共用弹匣：速射、马格南、霰弹、喷枪。R 整匣装填。",noteEn="36-point magazine: auto, magnum, scatter or spray. R reloads."},
-    marksman_rifle={zh="多功能步枪",en="Multimode rifle",magazine=60,loadFrames=72,scrap=10,
-        icon="mods/noita_hideout/files/items/marksman_rifle.png",noteZh="60 点共用弹匣：自动、狙击、微型导弹、光束。R 整匣装填。",noteEn="60-point magazine: auto, sniper, micro missile or beam. R reloads."},
-}
-
+local F={order={},items={},rigs={},packs={}}
 F.mods=dofile("mods/noita_hideout/files/ammo_mods.lua")
 F.modes=dofile("mods/noita_hideout/files/firearm_modes.lua")
-F.staffModes={
-    {id="cast",zh="施法",en="Spellcasting",costs={1,3,6,10},
-        spells={{"魔法飞弹","Magic missile"},{"法力冲击","Mana pulse"},{"店长光球","Guardian orb"},{"小轨道炮","Mini railgun"}}},
-    {id="summon",zh="召唤",en="Summoning",costs={0,2,4,8},
-        spells={{"杖击","Strike"},{"岩石精灵","Rock spirit"},{"追踪鸭群","Homing ducks"},{"追踪陨石","Homing meteors"}}},
-    {id="transform",zh="变形",en="Transformation",costs={0,5,10},
-        spells={{"杖击","Strike"},{"变羊弹","Sheep bolt"},{"自身拟态","Mimic"}}},
-    {id="restore",zh="恢复",en="Recovery",costs={2,8,16,32},
-        spells={{"治疗魔弹","Healing bolt"},{"护盾治疗领域","Healing ward"},{"一级补给包","Supply box I"},{"生命魔晶","Life crystal"}}},
-}
-F.bowModes=dofile("mods/noita_hideout/files/bow/modes.lua")
-for _,modes in ipairs({F.staffModes,F.bowModes}) do
-    for _,mode in ipairs(modes) do
-        mode.cost=mode.costs[1]
-        mode.minCost=math.min(unpack(mode.costs))
-    end
+local catalog=F.modes.catalog
+F.weaponOrder=catalog.order
+for _,kind in ipairs(F.weaponOrder) do
+    F.order[#F.order+1]=kind
+    F.items[kind]=catalog.items[kind]
 end
+
 function F.modeList(kind)
-    if kind=="hunting_bow" then return F.bowModes end
-    return kind=="battle_staff" and F.staffModes or F.modes.guns[kind]
+    local weapon=catalog.items[kind]
+    return weapon and weapon.modes
 end
+function F.chargeTier(mode,elapsed)
+    return math.min(#mode.costs-1,math.floor(elapsed/(mode.chargeFrames or 30)))
+end
+-- Older HUD and weapon scripts read these names.
+F.staffModes=F.modeList("battle_staff")
+F.bowModes=F.modeList("hunting_bow")
+
 local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,gold)
     local art="mods/noita_hideout/files/items/"
     local rig={zh=zh.."弹挂",en=en.." ammo rig",icon=art..rigId..".png",capacity=capacity,scrap=rigScrap,
@@ -86,8 +70,9 @@ end
 
 function F.migrateMagazines(node)
     if type(node)~="table" then return end
-    if F.modes.guns[node.kind] and node.mode==nil and type(node.rounds)=="number" then
-        node.rounds,node.mode,node.loaded=node.rounds*6,1,nil
+    local d=catalog.items[node.kind]
+    if d and d.legacyMagazineScale and node.mode==nil and type(node.rounds)=="number" then
+        node.rounds,node.mode,node.loaded=node.rounds*d.legacyMagazineScale,1,nil
     else
         for _,child in pairs(node) do if type(child)=="table" then F.migrateMagazines(child) end end
     end
@@ -97,7 +82,7 @@ function F.prepareMagazine(entity,mag)
     local mode=ComponentGetValue2(mag,"value_float") or 0
     if mode>=1 then return mode end
     local def=F.items[ComponentGetValue2(mag,"name")]
-    local points=math.min(def.magazine,ComponentGetValue2(mag,"value_int")*6)
+    local points=math.min(def.magazine,ComponentGetValue2(mag,"value_int")*(def.legacyMagazineScale or 1))
     ComponentSetValue2(mag,"value_float",1)
     ComponentSetValue2(mag,"value_int",points)
     local ability=EntityGetFirstComponentIncludingDisabled(entity,"AbilityComponent")
@@ -251,37 +236,10 @@ function F.repairStaff(entity,player)
     if inventory then ComponentSetValue2(inventory,"mForceRefresh",true) end
 end
 
+local lockAction=dofile("mods/noita_hideout/files/weapons/builtin_action.lua")
 function F.ensureBuiltInAction(entity,kind)
-    local actionId="NH_"..kind:upper()
-    local card,item
-    for _,child in ipairs(EntityGetAllChildren(entity) or {}) do
-        local action=EntityGetFirstComponentIncludingDisabled(child,"ItemActionComponent")
-        if action and ComponentGetValue2(action,"action_id")==actionId then
-            card=child
-            item=EntityGetFirstComponentIncludingDisabled(card,"ItemComponent")
-            if not item then return false end
-            if ComponentGetValue2(item,"permanently_attached") and ComponentGetValue2(item,"is_frozen") then return true end
-            break
-        end
-    end
-    if not card then
-        local x,y=EntityGetTransform(entity)
-        card=CreateItemActionEntity(actionId,x,y)
-        if not card or card==0 then return false end
-        item=EntityGetFirstComponentIncludingDisabled(card,"ItemComponent")
-        if not item then EntityKill(card);return false end
-        EntityAddChild(entity,card)
-        EntitySetComponentsWithTagEnabled(card,"enabled_in_world",false)
-        EntitySetComponentsWithTagEnabled(card,"enabled_in_hand",false)
-    end
-    -- The one slot already exists. Converting it to always cast consumes that slot.
-    ComponentSetValue2(item,"inventory_slot",0,0)
-    ComponentSetValue2(item,"permanently_attached",true)
-    ComponentSetValue2(item,"is_frozen",true)
-    local owner=EntityGetRootEntity(entity)
-    local inventory=EntityGetFirstComponentIncludingDisabled(owner,"Inventory2Component")
-    if inventory then ComponentSetValue2(inventory,"mForceRefresh",true) end
-    return true
+    local d=F.items[kind]
+    return d and d.action and lockAction(entity,d.action) or false
 end
 
 function F.registerItems()

@@ -47,21 +47,58 @@ for _,sample in ipairs({
 end
 local firearms=dofile("mods/noita_hideout/files/firearms.lua")
 local katanas=dofile("mods/noita_hideout/files/katanas.lua")
+local function translatedCells(key)
+    local line=assert(content:match("\n"..key..",([^\n]+)"),"missing translation: "..key)
+    local cells,cell,quoted,index={},{},false,1
+    while index<=#line do
+        local char=line:sub(index,index)
+        if char=='"' then
+            if quoted and line:sub(index+1,index+1)=='"' then
+                cell[#cell+1]='"';index=index+1
+            else quoted=not quoted end
+        elseif char=="," and not quoted then
+            cells[#cells+1]=table.concat(cell);cell={}
+        else cell[#cell+1]=char end
+        index=index+1
+    end
+    assert(not quoted,"unterminated translated CSV field")
+    cells[#cells+1]=table.concat(cell)
+    assert(#cells==12 and cells[12]=="","invalid native language columns")
+    return cells
+end
 for _,kind in ipairs(katanas.order) do
     local d=katanas.types[kind]
     local name=assert(content:match("\nnh_hideout_"..kind..",([^\n]+)"))
     local description=assert(content:match("\nnh_hideout_"..kind.."_desc,([^\n]+)"))
     assert(name:find(d.zh,1,true) and name:find(d.en,1,true))
+    local cells=translatedCells("nh_hideout_"..kind.."_desc")
+    for _,lang in ipairs({"Zh","En"}) do
+        local brief,note=d["brief"..lang],d["note"..lang]
+        assert(type(brief)=="string" and #brief>0 and #brief<#note,"katana requires a separate shorter "..lang.." description")
+        assert(not brief:find("[\r\n]"),"native katana brief must remain a single short paragraph")
+    end
+    for column=1,11 do
+        assert(cells[column]==(column==9 and d.briefZh or d.briefEn),"wrong localized native brief for "..kind)
+    end
+    -- Existing saved ItemComponents and their permanent actions retain this
+    -- exact key. Resolving it now must yield the brief, without rebuilding the
+    -- weapon or changing its ability name.
+    local oldItem={ui_description="$nh_hideout_"..kind.."_desc"}
+    local resolved=translatedCells(oldItem.ui_description:sub(2))
+    assert(resolved[1]==d.briefEn and resolved[9]==d.briefZh)
+    local full=d.noteZh.."\n"..d.noteEn
     if d.durability then
-        assert(description:find("仅消耗 1 点耐久",1,true) and description:find("30 秒",1,true) and description:find("2 秒",1,true))
+        assert(full:find("仅消耗 1 点耐久",1,true) and full:find("30 秒",1,true) and full:find("2 秒",1,true))
+        assert(d.noteEn:find("1 durability",1,true) and d.noteEn:find("30 seconds",1,true) and d.noteEn:find("2 seconds",1,true))
     else
         for _,text in ipairs({"固定消耗半格护盾","余额不足半格时无法启动","初始每格 50 点","扣 25 点可维持 5 秒",
             "每消耗 5 点护盾可维持 1 秒","spend half of one shield cell","at least half a cell to activate it",
             "initially 50 points","paying 25 points grants 5 seconds","Every 5 shield points spent grants 1 second"}) do
-            assert(description:find(text,1,true),kind.." is missing its localized cell cost: "..text)
+            assert(full:find(text,1,true),kind.." is missing its full localized cell cost: "..text)
         end
-        assert(not description:find("50% of current shield",1,true) and not description:find("当前剩余护盾",1,true))
+        assert(not full:find("50% of current shield",1,true) and not full:find("当前剩余护盾",1,true))
     end
+    assert(not full:find("物品栏右键",1,true))
     assert(not description:find("物品栏右键",1,true))
     local _,count=content:gsub("\nnh_hideout_"..kind.."_desc,","")
     assert(count==1,"Katana translation registered more than once")

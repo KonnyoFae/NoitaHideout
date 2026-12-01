@@ -1,0 +1,5 @@
+<Entity>
+    <VariableStorageComponent _tags="nh_katana_burst" />
+    <ProjectileComponent _enabled="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/katana_burst.lua" execute_every_n_frame="1" />
+</Entity>

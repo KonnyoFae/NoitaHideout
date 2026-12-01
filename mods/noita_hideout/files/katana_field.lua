@@ -73,11 +73,13 @@ function M.active(field)
 end
 function M.affects(field,entity)
     if not M.active(field) or not EntityGetIsAlive(entity) or not targets.canAffect(entity,ModIsEnabled("quant.ew"))
-        or EntityHasTag(entity,tag) or component(entity,"ItemComponent") then return false end
+        or EntityHasTag(entity,tag) then return false end
     local player=owner(field)
+    local living=targets.livingBody(entity)
+    if component(entity,"ItemComponent") and not living then return false end
     local shot=component(entity,"ProjectileComponent")
     if shot then return hostileProjectile(player,shot) end
-    return (EntityHasTag(entity,"enemy") or EntityHasTag(entity,"mortal")) and not targets.friendly(player,entity)
+    return (EntityHasTag(entity,"enemy") or EntityHasTag(entity,"mortal") or living) and not targets.friendly(player,entity)
 end
 local function create(player,weapon,x,y,radius,duration,token,remote)
     local field=EntityLoad(files.."katana_field.xml",x,y)

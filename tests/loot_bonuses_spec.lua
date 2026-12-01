@@ -36,6 +36,13 @@ assert(not bonuses.rerolls(a,"enemy_kill") and not bonuses.activate(b,"test_char
 local old=EntityAddComponent2(a,"VariableStorageComponent",{_tags="nh_salvage_bell",value_int=frame+17})
 local base=bonuses.rerolls(a,"enemy_kill")
 assert(base.bag==.25 and base.tarot==.25 and base.red==.25 and not bonuses.rerolls(a,"test_event"))
+assert(bonuses.activate(a,"dragon_king_plunder"))
+local stacked=bonuses.rerolls(a,"enemy_kill")
+assert(stacked.bag==.4375 and stacked.tarot==.4375 and stacked.red==.4375)
+assert(bonuses.applyRemote(b,bonuses.snapshot(a)) and bonuses.rerolls(b,"enemy_kill").red==.4375)
+bonuses.deactivate(a,"dragon_king_plunder")
+assert(bonuses.remaining(a,"dragon_king_plunder")==0 and bonuses.remaining(a,"salvage_bell")==17)
+assert(bonuses.applyRemote(b,bonuses.snapshot(a)) and bonuses.rerolls(b,"enemy_kill").red==.25)
 assert(bonuses.activate(a,"test_charm"))
 local function mixed(id)
     local r=assert(bonuses.rerolls(id,"enemy_kill"))
@@ -79,6 +86,8 @@ function dofile_once(path)
     assert(path=="mods/quant.ew/files/api/ew_api.lua")
     return api
 end
+local publish
+util={add_cross_call=function(name,fn) assert(name=="ew_hideout_loot_bonuses_publish");publish=fn end}
 local bridge=dofile(root.."loot_bonuses_ew.lua")
 receive=rpc.status
 rpc.status=function(...) sent[#sent+1]={...} end
@@ -134,4 +143,11 @@ assert(#sent==4 and not next(sent[4][4]))
 frame=54240
 bridge.on_world_update()
 assert(#sent==4 and not next(bonuses.snapshot(a)))
+frame=54241
+function CrossCall(name) assert(name=="ew_hideout_loot_bonuses_publish");publish() end
+function ModIsEnabled(name) return name=="quant.ew" end
+globals["nh_ew.status"]="ready"
+assert(bonuses.activate(a,"dragon_king_plunder") and sent[5][4].dragon_king_plunder==1800)
+bonuses.deactivate(a,"dragon_king_plunder")
+assert(#sent==6 and not next(sent[6][4]))
 print("Per-event source stacking, refresh, legacy saves, independent retry lanes and scoped EW snapshots passed.")

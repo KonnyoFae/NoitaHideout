@@ -192,6 +192,7 @@ end
 
 local function aboard(x,y)
     -- Include a player standing on the outer hull, even on the arrival frame before a refit finishes.
+    if cabin.deep then cabin.followBerth() end
     return cabin.inside(x,y) or cabin.wouldEmbed(x,y+1)
 end
 
@@ -538,13 +539,13 @@ function S.input(state,player,blocked)
     end
     if owner~=player then S.reset(owner==nil); owner=player end
     if call and state.gearLink.id~=call.linkId then closeCall() end
-    local onBoard=aboard(EntityGetTransform(player))
+    local opening=not blocked and InputIsKeyJustDown(224)
+    local onBoard=(opening or call or commandLink or eatUntilUp) and aboard(EntityGetTransform(player))
     if onBoard and (call or commandLink or eatUntilUp) then cancelOnBoard() end
     local c=EntityGetFirstComponentIncludingDisabled(player,"ControlsComponent")
     if blocked or not c or ComponentGetValue2(c,"enabled")==false then
         closeCommands(); eatUntilUp=nil; return false
     end
-    local opening=InputIsKeyJustDown(224)
     if opening and onBoard then
         GamePrint(GameTextGetTranslatedOrNot("$nh_support_disabled_aboard"))
         opening=false

@@ -354,7 +354,7 @@ function staff.update(player,gun,mag,index,points,frame,blocked,reloading,canMim
         if not (index==3 and reloading) then return points end
     end
 
-    local mode=NHFirearms.staffModes[index]
+    local mode=NHFirearms.modeList("battle_staff")[index]
     local ready=frame>=ComponentGetValue2(clock,"value_int")
     local x,y=EntityGetTransform(player)
     local dx,dy=NHProducts.aim(player,x,y)
@@ -373,7 +373,7 @@ function staff.update(player,gun,mag,index,points,frame,blocked,reloading,canMim
         showPose(gun,clock,idle,frame)
         return points,nil,nil,target
     end
-    local level=math.min(#mode.costs-1,math.floor((frame-started)/30))
+    local level=NHFirearms.chargeTier(mode,frame-started)
     if down then
         showPose(gun,clock,"charge_"..index.."_"..level,frame)
         return points,level,nil,target
@@ -413,5 +413,10 @@ function staff.update(player,gun,mag,index,points,frame,blocked,reloading,canMim
         ComponentSetValue2(clock,"value_int",frame+delay)
     end
     return points,nil,nil,target
+end
+function staff.updateHeld(ctx)
+    local _,charge,cast,target,reload=staff.update(ctx.player,ctx.gun,ctx.mag,ctx.index,ctx.points,ctx.frame,
+        ctx.blocked,ctx.reloading,ctx.canMimic)
+    ctx.charge,ctx.afterUpdate,ctx.mimicTarget,ctx.needsReload=charge,cast,target,reload
 end
 return staff

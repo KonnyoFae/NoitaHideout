@@ -44,16 +44,21 @@ local function shieldKey(s)
     return row and table.concat({s.profile,s.runSerial,row.id,row.equippedAt or 0,row.item.kind},"/") or ""
 end
 
+local function magazineSize(kind)
+    local def=NHFirearms.items[kind] or (NHKatanas and NHKatanas.types[kind])
+    return def and def.magazine
+end
 local function inspect(entity,kind)
     local item=first(entity,"ItemComponent")
     if not item then return end
     if NHGuns.types[kind] then
         local n=NHGuns.physicalRounds(kind,entity,item)
         if NHStore.validBandageCount(n) then return n end
-    elseif NHFirearms.items[kind] and NHFirearms.items[kind].magazine then
-        local mag=first(entity,"VariableStorageComponent","nh_magazine")
+    elseif magazineSize(kind) then
+        local blade=NHKatanas and NHKatanas.types[kind]
+        local mag=blade and NHKatanas.magazine(entity,blade) or first(entity,"VariableStorageComponent","nh_magazine")
         if mag and get(mag,"name")==kind then
-            NHFirearms.prepareMagazine(entity,mag)
+            if not blade then NHFirearms.prepareMagazine(entity,mag) end
             return get(mag,"value_int")
         end
     end
@@ -201,7 +206,7 @@ function M.restore(state,player,token,commit)
     local credit=0
     for _,slot in pairs(matches) do
         slots[#slots+1]=slot
-        if NHFirearms.items[slot.kind] and NHFirearms.items[slot.kind].magazine then
+        if magazineSize(slot.kind) then
             local mag=first(slot.id,"VariableStorageComponent","nh_magazine")
             if mag and get(mag,"name")==slot.kind then
                 slot.mag=mag
@@ -267,7 +272,7 @@ function M.restore(state,player,token,commit)
             local _,loaded=reloadBalance(slot.mark)
             local present=get(slot.mag,"value_int")
             local keep=math.min(present,sameRig and (get(slot.mark,"value_float") or 0) or loaded)
-            local capacity=NHFirearms.items[kind].magazine
+            local capacity=magazineSize(kind)
             local rounds=math.min(capacity,slot.initial+keep)
             if overflow>0 then
                 local extra=math.min(overflow,math.min(loaded,present)-keep,capacity-rounds)

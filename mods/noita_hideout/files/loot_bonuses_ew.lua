@@ -20,11 +20,9 @@ function M.on_world_initialized()
     published,wasActive,received=nil,false,{}
 end
 
-function M.on_world_update()
-    local frame=GameGetFrameNum()
-    if frame%5~=0 then return end
+local function publish()
     local dirty=GlobalsGetValue(bonuses.dirtyField,"")=="1"
-    if published and not dirty and frame%120~=0 then return end
+    if published and not dirty and GameGetFrameNum()%120~=0 then return end
     local world=ctx.my_player and nh_ew_session and nh_ew_session.world()
     local boot=world and nh_ew_session.challenge(ctx.my_id)
     if not boot then published=nil; return end
@@ -39,5 +37,10 @@ function M.on_world_update()
     end
     published,wasActive=scope,active
     if dirty then GlobalsSetValue(bonuses.dirtyField,"") end
+end
+-- Send a paid field's start or exit before subsequent katana attack events.
+util.add_cross_call("ew_hideout_loot_bonuses_publish",publish)
+function M.on_world_update()
+    if GameGetFrameNum()%5==0 then publish() end
 end
 return M

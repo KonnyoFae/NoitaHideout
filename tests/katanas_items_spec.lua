@@ -1,5 +1,5 @@
 -- Exercise the real workshop and transfer journal, including failed delivery,
--- native weapon-lane selection, and immutable storage records for both blades.
+-- native weapon-lane selection, and immutable storage records for all three blades.
 local settings,flags,globals={},{},{}
 local failSave,failAction,failLoad=false,false,false
 function ModSettingGet(k) return settings[k] end
@@ -29,9 +29,11 @@ function EntityGetRootEntity(id)
 end
 function EntityGetName(id) return entities[id] and entities[id].name or "" end
 function EntityGetTransform(id) local e=entities[id]; return e.x,e.y end
-function EntityGetAllChildren(id)
+function EntityGetAllChildren(id,tag)
     local result={}
-    for child,e in pairs(entities) do if e.alive and e.parent==id then result[#result+1]=child end end
+    for child,e in pairs(entities) do
+        if e.alive and e.parent==id and (not tag or e.tags[tag]) then result[#result+1]=child end
+    end
     return result
 end
 function EntityGetFirstComponentIncludingDisabled(id,kind,tag)
@@ -48,6 +50,7 @@ function ComponentSetValue2(c,k,a,b) c[k]=b~=nil and {a,b} or a end
 function ComponentObjectSetValue2(c,object,key,value)
     c[object]=c[object] or {};c[object][key]=value
 end
+function ComponentObjectGetValue2(c,object,key) return c[object] and c[object][key] end
 function EntityAddTag(id,tag) entities[id].tags[tag]=true end
 function EntityHasTag(id,tag) return entities[id] and entities[id].tags[tag] or false end
 function EntityGetWithTag(tag)
@@ -80,9 +83,27 @@ end
 function EntityLoad(path,x,y)
     if failLoad then return 0 end
     local kind=assert(path:match("/items/([%w_]+)%.xml$"))
+    local file=assert(io.open(path,"rb"))
+    local xml=file:read("*a");file:close()
+    local capacity=assert(tonumber(xml:match('deck_capacity="([%d%-]+)"')))
     return make({wand=true,nh_katana=true,noita_hideout_katana=true,["noita_hideout_"..kind]=true},
         {ItemComponent={uses_remaining=kind=="dragon_king" and 90 or -2,is_pickable=true,auto_pickup=false,next_frame_pickable=0,item_pickup_radius=32},
-            AbilityComponent={use_gun_script=true}},x,y)
+            AbilityComponent={use_gun_script=true,gun_config={deck_capacity=capacity}}},x,y)
+end
+
+local function permanentAction(weapon,expectedAction)
+    local found,count=nil,0
+    for _,child in ipairs(EntityGetAllChildren(weapon)) do
+        local action=EntityGetFirstComponentIncludingDisabled(child,"ItemActionComponent")
+        if action and action.action_id==expectedAction then
+            local item=assert(EntityGetFirstComponentIncludingDisabled(child,"ItemComponent"))
+            assert(item.permanently_attached and item.is_frozen,"built-in action must remain locked")
+            assert(item.inventory_slot[1]==0 and item.inventory_slot[2]==0)
+            found,count=child,count+1
+        end
+    end
+    assert(count==1,"katana must own exactly one built-in action")
+    return found
 end
 
 dofile("mods/noita_hideout/files/store.lua")
@@ -109,6 +130,13 @@ for _,kind in ipairs(NHKatanas.order) do
     assert(NHStore.category(kind)==(NHKatanas.types[kind].warehouseCategory or "wand") and NHFirearms.lane(kind)=="wand")
     assert(not NHInventoryUse.supports(kind) and not NHNative.usableKind(kind))
     if NHKatanas.types[kind].scrap then
+        local definition=NHKatanas.types[kind]
+        local recipe=assert(NHKatanas.recipe(kind))
+        assert(recipe.noteZh==definition.noteZh and recipe.noteEn==definition.noteEn,"workshop lost the complete katana instructions")
+        assert(recipe.noteZh~=definition.briefZh and recipe.noteEn~=definition.briefEn)
+        local registered
+        for _,entry in ipairs(NHStore.recipes) do if entry.id==kind then registered=entry end end
+        assert(registered and registered.noteZh==definition.noteZh and registered.noteEn==definition.noteEn)
         local index=#s.warehouse+1
         assert(NHStore.craft(s,kind))
         local row=s.warehouse[index]
@@ -158,13 +186,15 @@ assert(legacyItem.inventory_slot[1]==2 and legacyItem.inventory_slot[2]==0 and l
 assert(legacyAbility.use_gun_script and legacyAbility.click_to_use==false and legacyAbility.gun_config.reload_time==0)
 assert(legacyAbility.reload_time_frames==0 and legacyAbility.mReloadFramesLeft==0 and legacyAbility.mReloadNextFrameUsable==0)
 assert(legacyAbility.mNextFrameUsable==102 and #EntityGetAllChildren(issued)==1)
+assert(legacyAbility.gun_config.deck_capacity==1,"legacy zero capacity was not repaired in place")
+assert(permanentAction(issued,"NH_HF_BLADE")==children[1],"repair replaced the existing locked card")
 local wandAbility={use_gun_script=true,click_to_use=true,gun_config={reload_time=40},mReloadFramesLeft=30}
 local wand=make({wand=true},{ItemComponent={},AbilityComponent=wandAbility})
 assert(not NHKatanas.repairNative(wand) and not NHKatanas.repairNative(wand,"hf_blade"))
 assert(wandAbility.click_to_use and wandAbility.gun_config.reload_time==40 and wandAbility.mReloadFramesLeft==30)
 EntityKill(wand)
 -- A legacy/modded blade can still contain a foreign action despite the new
--- zero-slot definition. Refused storage must preserve both blade and card.
+-- zero-editable-slot definition. Refused storage must preserve both blade and card.
 local foreign=CreateItemActionEntity("LIGHT_BULLET",20,30)
 EntityAddChild(issued,foreign)
 local revision=s.revision
@@ -173,43 +203,155 @@ assert(EntityGetIsAlive(issued) and EntityGetIsAlive(foreign) and EntityGetParen
 assert(s.revision==revision and #s.safe==0 and #s.warehouse==1)
 EntityRemoveFromParent(foreign)
 assert(adapters.hf_blade.capture(issued))
+local mag=NHKatanas.magazine(issued,NHKatanas.types.hf_blade)
+ComponentSetValue2(mag,"value_int",0)
+ComponentSetValue2(mag,"value_float",3)
 assert(NHTransfers.deposit(s,1,"safe",issued))
 assert(not EntityGetIsAlive(issued) and #s.safe==1 and s.safe[1].item.kind=="hf_blade")
 s=assert(NHStore.load())
-assert(NHKatanas.valid(s.safe[1].item) and s.safe[1].item.remaining==nil and s.safe[1].item.rounds==nil)
+assert(NHKatanas.valid(s.safe[1].item) and s.safe[1].item.remaining==nil and s.safe[1].item.rounds==0 and s.safe[1].item.mode==3)
 assert(NHTransfers.withdraw(s,1,1,"safe",function(id) issued=id; GamePickUpInventoryItem(1,id); return true end))
 assert(#s.safe==0 and NHTransfers.item_kind(issued)=="hf_blade")
+assert(adapters.hf_blade.capture(issued).rounds==0 and adapters.hf_blade.capture(issued).mode==3)
+local legacyBlade=assert(adapters.hf_blade.restore({kind="hf_blade"},0,0))
+assert(adapters.hf_blade.capture(legacyBlade).rounds==60 and adapters.hf_blade.capture(legacyBlade).mode==1)
+EntityKill(legacyBlade)
 assert(NHTransfers.deposit(s,1,"warehouse",issued))
 assert(#s.warehouse==2 and not EntityGetIsAlive(issued))
 
 -- Ground pickup must recognize a free weapon slot. A free tool slot cannot
 -- hold a katana; the normal full-inventory fallback stores it in the safe.
 local ground=EntityLoad(NHKatanas.types.hf_murasama.file,20,30)
+local muraMag=NHKatanas.magazine(ground,NHKatanas.types.hf_murasama)
+assert(muraMag.value_int==90 and muraMag.value_float==1)
+muraMag.value_int,muraMag.value_float=12,4
 function EntityGetInRadius() return {ground} end
 assert(pickup.interact(s,1,false,function() return {{lane="wand"}} end)==nil)
 assert(EntityGetIsAlive(ground) and #s.safe==0)
 local claimed,_,stored=pickup.interact(s,1,false,function() return {{lane="wand",entity=999},{lane="tool"}} end)
 assert(claimed and stored and not EntityGetIsAlive(ground) and s.safe[1].item.kind=="hf_murasama")
+assert(s.safe[1].item.rounds==12 and s.safe[1].item.mode==4)
 
 for _,kind in ipairs(NHKatanas.order) do
     local xml=assert(io.open(NHKatanas.types[kind].file,"rb"))
     local source=xml:read("*a");xml:close()
-    assert(source:find('deck_capacity="0"',1,true),"Katana exposed a normal editable spell slot")
+    assert(source:find('ui_description="$nh_hideout_'..kind..'_desc"',1,true),"old saved katana description key changed")
+    -- Native wand capacity includes always-casts: one total slot minus the
+    -- one permanent action leaves zero editable slots, never negative one.
+    assert(source:find('deck_capacity="1"',1,true),"Katana must reserve one total slot for its permanent action")
     assert(source:find('click_to_use="0"',1,true) and source:find('reload_time="0"',1,true),"Katana still accepts native clicks/reloads")
     assert(not source:find("nh_red_relic",1,true),"Katana entered generic left-click relic activation")
-    for _,extra in ipairs({{count=2},{remaining=NHKatanas.types[kind].durability and -1 or 1},{rounds=0},{reserve=0}}) do
+    for _,extra in ipairs({{count=2},{remaining=NHKatanas.types[kind].durability and -1 or 1},{rounds=-1},{reserve=0},{mode=5}}) do
         local bad=NHKatanas.item(kind)
         for k,v in pairs(extra) do bad[k]=v end
         assert(not NHKatanas.valid(bad) and not adapters[kind].restore(bad,20,26))
     end
     local blade=assert(adapters[kind].restore(NHKatanas.item(kind),20,26))
     assert(entities[blade].comps.AbilityComponent.click_to_use==false)
+    local builtIn=permanentAction(blade,NHKatanas.types[kind].action)
+    assert(entities[blade].comps.AbilityComponent.gun_config.deck_capacity==1)
+    for _=1,3 do
+        assert(NHKatanas.ensureBuiltInAction(blade,kind))
+        assert(permanentAction(blade,NHKatanas.types[kind].action)==builtIn and #EntityGetAllChildren(blade)==1)
+    end
+    -- Existing locked cards must not let an early return bypass zero-capacity
+    -- migration. Positive capacity can come from an external expansion and
+    -- must survive repeated repair without losing that original card.
+    local ability,item=entities[blade].comps.AbilityComponent,entities[blade].comps.ItemComponent
+    local remaining=item.uses_remaining
+    local magazine=NHKatanas.types[kind].magazine and NHKatanas.magazine(blade,NHKatanas.types[kind])
+    if magazine then magazine.value_int,magazine.value_float=7,2 end
+    item.inventory_slot={3,0}
+    for _,capacity in ipairs({0,1,4,16}) do
+        ability.gun_config.deck_capacity=capacity
+        failAction=true -- Reusing the locked card must not create a replacement.
+        assert(NHKatanas.ensureBuiltInAction(blade,kind))
+        assert(NHKatanas.ensureBuiltInAction(blade,kind))
+        failAction=false
+        assert(ability.gun_config.deck_capacity==(capacity==0 and 1 or capacity),"capacity expansion was lost")
+        assert(permanentAction(blade,NHKatanas.types[kind].action)==builtIn and #EntityGetAllChildren(blade)==1)
+        assert(item.inventory_slot[1]==3 and item.inventory_slot[2]==0 and item.uses_remaining==remaining)
+        assert(not magazine or (magazine.value_int==7 and magazine.value_float==2))
+    end
     local extra=CreateItemActionEntity("DAMAGE",20,26)
     EntityAddChild(blade,extra)
     assert(not adapters[kind].capture(blade) and EntityGetIsAlive(extra))
     EntityRemoveFromParent(extra)
     assert(adapters[kind].capture(blade))
     EntityKill(blade)
+end
+
+-- The periodic loaded-entity entry must also reach ground and unselected
+-- blades. Do not simulate this by selecting them or calling repairNative:
+-- passive card maintenance must leave magazine, durability and timers alone.
+do
+    local active=entities[1].comps.Inventory2Component.mActiveItem
+    local ordinaryAbility={use_gun_script=true,gun_config={deck_capacity=0,reload_time=25},mana=11,mReloadFramesLeft=9}
+    local ordinary=make({wand=true},{ItemComponent={},AbilityComponent=ordinaryAbility})
+    EntityAddChild(2,ordinary)
+    entities[1].comps.Inventory2Component.mActiveItem=ordinary
+    local loaded={}
+    for _,kind in ipairs(NHKatanas.order) do
+        for _,location in ipairs({"ground","unselected"}) do
+            for _,capacity in ipairs({0,4}) do
+                for _,hasCard in ipairs({true,false}) do
+                    local def=NHKatanas.types[kind]
+                    local blade=EntityLoad(def.file,111,222)
+                    if location=="unselected" then EntityAddChild(2,blade) end
+                    local ability,item=entities[blade].comps.AbilityComponent,entities[blade].comps.ItemComponent
+                    ability.gun_config={deck_capacity=capacity,reload_time=25}
+                    ability.click_to_use,ability.mana,ability.mana_max=true,11,123
+                    ability.reload_time_frames,ability.mReloadFramesLeft=25,9
+                    ability.mReloadNextFrameUsable,ability.mNextFrameUsable=140,130
+                    item.inventory_slot={1,0}
+                    if def.durability then item.uses_remaining=37 end
+                    local mag=def.magazine and NHKatanas.magazine(blade,def)
+                    if mag then mag.value_int,mag.value_float=7,3 end
+                    local card
+                    if hasCard then
+                        card=CreateItemActionEntity(def.action,111,222)
+                        EntityAddChild(blade,card)
+                        local cardItem=entities[card].comps.ItemComponent
+                        cardItem.permanently_attached,cardItem.is_frozen=true,true
+                        cardItem.inventory_slot={0,0}
+                    end
+                    loaded[#loaded+1]={id=blade,action=def.action,card=card,parent=EntityGetParent(blade),
+                        capacity=capacity==0 and 1 or capacity,ability=ability,item=item,
+                        remaining=item.uses_remaining,mag=mag}
+                end
+            end
+        end
+    end
+    for pass=1,2 do
+        failAction=pass==2 -- The second pass must reuse every card from the first.
+        NHKatanas.refreshLoadedCards()
+        failAction=false
+        assert(entities[1].comps.Inventory2Component.mActiveItem==ordinary,"passive repair selected a blade")
+        assert(ordinaryAbility.gun_config.deck_capacity==0 and ordinaryAbility.gun_config.reload_time==25
+            and ordinaryAbility.mana==11 and ordinaryAbility.mReloadFramesLeft==9)
+        for _,row in ipairs(loaded) do
+            local id,ability,item=row.id,row.ability,row.item
+            assert(EntityGetIsAlive(id) and EntityGetParent(id)==row.parent)
+            assert(entities[id].x==111 and entities[id].y==222 and item.inventory_slot[1]==1 and item.inventory_slot[2]==0)
+            assert(ability.gun_config.deck_capacity==row.capacity,"loaded blade retained a negative editable capacity or lost expansion")
+            local card=permanentAction(id,row.action)
+            assert(not row.card or row.card==card,"passive repair replaced a locked card")
+            row.card=card
+            assert(#EntityGetAllChildren(id)==1)
+            assert(item.uses_remaining==row.remaining and (not row.mag or (row.mag.value_int==7 and row.mag.value_float==3)))
+            assert(ability.click_to_use and ability.mana==11 and ability.mana_max==123,"passive repair altered native activation/mana")
+            assert(ability.gun_config.reload_time==25 and ability.reload_time_frames==25 and ability.mReloadFramesLeft==9)
+            assert(ability.mReloadNextFrameUsable==140 and ability.mNextFrameUsable==130,"passive repair reset cooldown")
+        end
+    end
+    for _,row in ipairs(loaded) do EntityKill(row.id) end
+    EntityKill(ordinary)
+    entities[1].comps.Inventory2Component.mActiveItem=active
+    local init=assert(io.open("mods/noita_hideout/init.lua","rb"))
+    local source=init:read("*a");init:close()
+    local pre=assert(source:match("function OnWorldPreUpdate%(%)%s*(.-)\nfunction "),"missing native pre-update entry")
+    local maintenance=assert(pre:match("if player and GameGetFrameNum%(%)%%60==0 then(.-)\n    if player then"),"missing periodic loaded-item maintenance")
+    assert(maintenance:find("NHKatanas.refreshLoadedCards()",1,true),"loaded blade repair is not wired before native pickup UI")
 end
 local other=EntityLoad(NHKatanas.types.hf_blade.file,20,30)
 entities[other].comps.ItemCostComponent={cost=100}
@@ -294,6 +436,8 @@ for _,kind in ipairs(NHKatanas.order) do
     for _,actionDef in ipairs(actions) do
         if actionDef.id==NHKatanas.types[kind].action then
             assert(actionDef.mana==0 and actionDef.spawn_probability=="0")
+            assert(actionDef.name=="$nh_hideout_"..kind and actionDef.description=="$nh_hideout_"..kind.."_desc",
+                "built-in action must resolve the same native brief as its weapon")
             actionDef.action()
             found=true
         end

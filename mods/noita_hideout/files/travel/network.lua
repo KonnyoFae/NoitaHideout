@@ -16,18 +16,51 @@ local function here(x,y,r,tag) return (EntityGetInRadiusWithTag(x,y,r,tag) or {}
 local function coords(x,y) return ("%d,%d"):format(math.floor(x),math.floor(y)) end
 local terminalX,terminalY=cabin.point(cabin.terminal)
 local infirmaryX,infirmaryY=cabin.point(cabin.infirmary)
+local berthKnown,berthSettled,probeStart,checkedSite
 -- Coordinates and steel masks of previously shipped cabins.
 local formerCabins={
     ["1"]={left=164,top=-26480,w=192,h=80,consoleX=264,consoleY=-26413,gate="318,-26424",mask="prototype_clear.png"},
     ["2"]={left=10,top=-26756,w=500,h=356,consoleX=192,consoleY=-26549,gate="309,-26560",mask="three_deck_clear.png"},
 }
-local function inFormerCabin(x,y)
-    local built,placing=read("built"),read("placing"):match("^([^,]+),")
-    for revision,c in pairs(formerCabins) do
-        if (revision==built or revision==placing) and x>=c.left and x<c.left+c.w
-            and y>=c.top and y<c.top+c.h then return true end
+if cabin.deep then
+    formerCabins["3"]={left=68,top=-26568,w=384,h=168,gate="159,-26439"}
+end
+local function outbound(kind) return kind=="home" or kind=="mountain" or kind=="landmark" end
+local function moveGateFrom(source)
+    local gate,kind,rest=read("gate"):match("^([^,]+,[^,]+),(%a+),(.+)$")
+    if gate==source and outbound(kind) then write("gate",coords(cabin.point(cabin.gate))..","..kind..","..rest) end
+end
+local function selectBerth(index)
+    local previous=coords(cabin.point(cabin.gate))
+    cabin.selectBerth(index)
+    terminalX,terminalY=cabin.point(cabin.terminal)
+    infirmaryX,infirmaryY=cabin.point(cabin.infirmary)
+    GlobalsSetValue("nh_travel.deep_berth_live",tostring(cabin.index))
+    moveGateFrom(previous)
+    probeStart,checkedSite=nil,nil
+end
+local function hostBerth()
+    local key,n,settled,start=GlobalsGetValue("nh_ew.ship_berth",""):match("^([^|]+)|(%d+)|([01])|(%d+)$")
+    if key==shipKey then
+        n,start=tonumber(n),tonumber(start)
+        return cabin.berths[n] and n,settled=="1",cabin.berths[start] and start
     end
-    return false
+end
+local function localBerth(n)
+    local prev=read("ew_berth_index")
+    if prev~="" and prev~=tostring(n) then
+        if read("built")==cabin.revision then write("built","") end
+        write("ew_stamped","")
+    end
+    write("ew_berth_index",tostring(n))
+    write("deep_berth_bottom",tostring(cabin.bottom))
+end
+local formerBuilt,formerPlacing
+local function inBounds(c,x,y)
+    return c and x>=c.left and x<c.left+c.w and y>=c.top and y<c.top+c.h
+end
+local function inFormerCabin(x,y)
+    return inBounds(formerBuilt,x,y) or inBounds(formerPlacing,x,y)
 end
 local menu,held,startHold,latched,hint,lastMountain,lastLandmark
 local returnKeys={["10"]="G",["11"]="H",["13"]="J"}
@@ -66,12 +99,31 @@ local function syncCycle(frame)
         shipKey=nil
     end
     repairRound,repairedRound=read("repair_round"),read("repaired_round")
-    local gate=read("gate")
-    local source,kind,rest=gate:match("^([^,]+,[^,]+),(%a+),(.+)$")
-    if kind=="home" or kind=="mountain" then
-        for _,c in pairs(formerCabins) do
-            if source==c.gate then write("gate",coords(cabin.point(cabin.gate))..","..kind..","..rest); break end
+    if cabin.deep then
+        local n,start
+        if shipKey then n,berthSettled,start=hostBerth() else n=tonumber(read("deep_berth")) end
+        berthKnown=n and cabin.berths[n]~=nil
+        selectBerth(berthKnown and n or start or 1)
+        if shipKey and berthKnown then localBerth(n) end
+    elseif read("built")=="3d" or read("placing"):match("^3d,") then
+        local bottom=tonumber(read("deep_berth_bottom"))
+        if bottom then
+            local top=bottom-cabin.height
+            formerCabins["3d"]={left=cabin.left,top=top,w=cabin.width,h=cabin.height,
+                gate=coords(cabin.left+cabin.gate.x,top+cabin.gate.y)}
         end
+    end
+    if shipKey then
+        local layout=read("ew_layout")
+        if (cabin.deep and layout~=cabin.revision) or (not cabin.deep and layout=="3d") then
+            write("ew_stamped","")
+            write("ew_layout",cabin.revision)
+        end
+    end
+    formerBuilt=formerCabins[read("built")]
+    formerPlacing=formerCabins[read("placing"):match("^([^,]+),")]
+    for _,c in pairs(formerCabins) do
+        moveGateFrom(c.gate)
     end
     return true
 end
@@ -110,17 +162,30 @@ local function register(id)
 end
 
 -- Check the head, shoulders and feet on both sides of a standing player.
+local function landingAt(x,y,up,down)
+    local hit,_,floor=RaytracePlatforms(x,y-up,x,y+down)
+    if not hit or not floor then return end
+    for side=-4,4,2 do
+        if RaytraceSurfacesAndLiquiform(x+side,floor-20,x+side,floor-1)
+            or not RaytracePlatforms(x+side,floor-1,x+side,floor+4) then return end
+    end
+    return x,floor-6
+end
 local function landing(x,y)
     for _,dx in ipairs({0,10,-10,20,-20,32,-32}) do
-        local sx=x+dx
-        local hit,_,floor=RaytracePlatforms(sx,y-8,sx,y+48)
-        if hit and floor then
-            local clear=true
-            for side=-4,4,2 do
-                if RaytraceSurfacesAndLiquiform(sx+side,floor-20,sx+side,floor-1)
-                    or not RaytracePlatforms(sx+side,floor-1,sx+side,floor+4) then clear=false; break end
-            end
-            if clear then return sx,floor-6 end
+        local sx,sy=landingAt(x+dx,y,8,48)
+        if sx then return sx,sy end
+    end
+end
+local function nearbyLanding(x,y,radius)
+    -- Deep End's entrance can be a steep slope. The only level foothold may
+    -- lie between the seven ordinary samples, or slightly above the console.
+    for dx=0,radius do
+        local sx,sy=landingAt(x+dx,y,32,64)
+        if sx then return sx,sy end
+        if dx>0 then
+            sx,sy=landingAt(x-dx,y,32,64)
+            if sx then return sx,sy end
         end
     end
 end
@@ -134,7 +199,15 @@ local function protect(player)
     if not (EntityGetAllChildren(player,"nh_transit_protection") or {})[1] then
         local x,y=EntityGetTransform(player)
         local e=EntityLoad(root.."transit_protection.xml",x,y)
-        if e and e~=0 then EntityAddChild(player,e) end
+        if e and e~=0 then
+            if cabin.deep then
+                -- The child expires after 32 frames. Keep its protection
+                -- alive until the next update can replace that child.
+                local effect=EntityGetFirstComponentIncludingDisabled(e,"GameEffectComponent")
+                if effect then ComponentSetValue2(effect,"frames",36) end
+            end
+            EntityAddChild(player,e)
+        end
     end
 end
 
@@ -144,9 +217,36 @@ local function localConsole()
     return id and id~=0
 end
 
-local function ensureCabin(player)
+local function ensureCabin(player,boarding)
+    local verified=false
+    if cabin.deep and not berthKnown then
+        if not boarding or not cabin.siteLoaded() then return false end
+        local frame=GameGetFrameNum()
+        if not probeStart then probeStart=frame end
+        if frame-probeStart<20 then return false end
+        if shipKey then
+            local mode,token=coopCabin.authority(shipKey)
+            if mode~="build" then
+                if mode=="wait" then coopCabin.ask(shipKey) end
+                return false
+            end
+            if checkedSite~=token then
+                if not cabin.siteEmpty(player) then return false,"occupied" end
+                checkedSite=token
+            end
+            coopCabin.claim(shipKey,cabin.index)
+            return false
+        end
+        if not cabin.siteEmpty(player) then return false,"occupied" end
+        verified=true
+        berthKnown=true
+        write("deep_berth",tostring(cabin.index))
+        write("deep_berth_bottom",tostring(cabin.bottom))
+    end
     if shipKey then
-        return coopCabin.ensure(shipKey,cabin,player,read,write,function(p,x,y) protect(p); move(p,x,y) end,localConsole)
+        local ready,failure=coopCabin.ensure(shipKey,cabin,player,read,write,function(p,x,y) protect(p); move(p,x,y) end,localConsole,berthSettled)
+        if ready then formerBuilt,formerPlacing=nil,nil end
+        return ready,failure
     end
     local built=read("built")
     local restoring=built~=cabin.revision or repairRound~=repairedRound
@@ -156,12 +256,17 @@ local function ensureCabin(player)
         local revision,attempt=read("placing"):match("^([^,]+),(%d+)$")
         local age=attempt and frame-tonumber(attempt)
         if revision~=cabin.revision or age<0 or age>=120 then
+            if cabin.deep and built~=cabin.revision and revision~=cabin.revision and not verified
+                and read("deep_placed_at")~=tostring(cabin.index) then
+                if not cabin.siteLoaded() then return false end
+                if not cabin.siteEmpty(player) then return false,"occupied" end
+            end
             for version,c in pairs(formerCabins) do
-                if (version==built or version==revision) and
+                if not cabin.deep and c.mask and (version==built or version==revision) and
                     not DoesWorldExistAt(c.left,c.top,c.left+c.w-1,c.top+c.h-1) then return false end
             end
             for version,c in pairs(formerCabins) do
-                if version==built or version==revision then
+                if not cabin.deep and c.mask and (version==built or version==revision) then
                     RemovePixelSceneBackgroundSprite(cabin.background,c.left,c.top)
                     LoadPixelScene(root..c.mask,"",c.left,c.top,"",true,true,{},50,true)
                     for _,id in ipairs(EntityGetInRadiusWithTag(c.consoleX,c.consoleY,4,"nh_travel_console") or {}) do
@@ -177,6 +282,7 @@ local function ensureCabin(player)
                 RemovePixelSceneBackgroundSprite(cabin.background,cabin.left,cabin.top)
             end
             LoadPixelScene(cabin.material,cabin.background,cabin.left,cabin.top,cabin.background,true,true,{},50,true)
+            if cabin.deep then write("deep_placed_at",tostring(cabin.index)) end
             write("repairing_round",repairRound)
             write("placing",cabin.revision..","..frame)
             return false
@@ -188,6 +294,7 @@ local function ensureCabin(player)
     if not localConsole() then return false end
     if restoring then
         write("built",cabin.revision)
+        formerBuilt,formerPlacing=nil,nil
         access.invalidateAccess()
         write("placing","")
         repairedRound=read("repairing_round")
@@ -199,6 +306,12 @@ end
 local function begin(player,kind,x,y,bx,by)
     -- The player streams the destination. Save the return point before moving
     -- and hold still until the loaded material grid yields a standable floor.
+    if cabin.deep and not berthKnown and (kind=="ship" or kind=="refit" or kind=="rescue") then
+        local start
+        if shipKey then local _,_,first=hostBerth(); start=first end
+        selectBerth(start or 1)
+        x,y=infirmaryX,infirmaryY
+    end
     write("trip",table.concat({kind,coords(x,y),coords(bx,by),GameGetFrameNum()+240},","))
     menu=nil
     protect(player)
@@ -215,26 +328,50 @@ local function transit(player,data,frame)
     if not kind then write("trip",""); return end
     x,y,bx,by,deadline=tonumber(x),tonumber(y),tonumber(bx),tonumber(by),tonumber(deadline)
     -- A pending outbound trip from the previous version can still roll back.
-    if (kind=="home" or kind=="mountain" or kind=="back") and inFormerCabin(bx,by) then
+    if (outbound(kind) or kind=="back") and inFormerCabin(bx,by) then
         bx,by=infirmaryX,infirmaryY
         if kind=="back" then x,y=bx,by end
     end
     local inbound=kind=="ship" or kind=="rescue" or kind=="refit"
         or (kind=="back" and x==infirmaryX and y==infirmaryY)
+    if inbound and cabin.deep and (x~=infirmaryX or y~=infirmaryY) then
+        deadline=frame+240
+        write("trip",table.concat({kind,coords(infirmaryX,infirmaryY),coords(bx,by),deadline},","))
+    end
     if inbound then x,y=infirmaryX,infirmaryY end
     protect(player)
     local loaded=DoesWorldExistAt(x-70,y-35,x+70,y+56)
-    if loaded and inbound then loaded=ensureCabin(player) end
+    local failure
+    if loaded and inbound then loaded,failure=ensureCabin(player,true) end
+    if failure=="rejected" and cabin.berths[cabin.index+1] then failure=nil end
+    if inbound and cabin.deep and not berthKnown and (failure or frame>=deadline)
+        and (not shipKey or coopCabin.authority(shipKey)=="build") and cabin.berths[cabin.index+1] then
+        selectBerth(cabin.index+1)
+        write("trip",table.concat({kind,coords(infirmaryX,infirmaryY),coords(bx,by),frame+240},","))
+        move(player,infirmaryX,infirmaryY)
+        return
+    end
     if loaded and kind=="mountain" then loaded=here(x,y,4,"noita_hideout_mountain_storage")~=nil end
     if loaded and kind=="landmark" then loaded=here(x,y,4,"nh_landmark_terminal")~=nil end
+    local deepReturn=cabin.deep and kind=="home"
     if loaded then
         local tx,ty=x,y
+        local terminal
         if kind=="home" then
-            local terminal=here(x,y,128,"nh_home_terminal")
+            terminal=here(x,y,128,"nh_home_terminal")
             if terminal then tx,ty=EntityGetTransform(terminal) end
         end
-        if kind=="home" or kind=="mountain" or kind=="landmark" then tx=tx+12 end
-        local sx,sy=landing(tx,ty)
+        local sx,sy
+        if deepReturn then
+            if terminal and (frame%15==0 or frame>=deadline)
+                and DoesWorldExistAt(tx-85,ty-33,tx+85,ty+69) then
+                sx,sy=landing(tx+12,ty)
+                if not sx then sx,sy=nearbyLanding(tx,ty,80) end
+            end
+        else
+            if outbound(kind) then tx=tx+12 end
+            sx,sy=landing(tx,ty)
+        end
         if sx then
             move(player,sx,sy)
             write("trip","")
@@ -242,7 +379,7 @@ local function transit(player,data,frame)
             return
         end
     end
-    if frame>=deadline or (loaded and kind~="back") then
+    if failure or frame>=deadline or (loaded and kind~="back" and not deepReturn) then
         if kind=="back" then
             -- Last resort is the original stand position or known spawn point.
             move(player,bx,by)
@@ -297,6 +434,7 @@ local function returnGate(player,terminal)
     local side=x<tx and -1 or 1
     local gx,gy=landing(x+side*27,y)
     if not gx then gx,gy=landing(x-side*27,y) end
+    if not gx and cabin.deep and EntityHasTag(terminal,"nh_home_terminal") then gx,gy=nearbyLanding(x,y,40) end
     if not gx then say("blocked"); return end
     openGate(gx,gy-3,"ship",infirmaryX,infirmaryY,near(x,y,gx,gy-3,12))
 end
@@ -310,6 +448,15 @@ function N.update(player,hx,hy,blocked)
     if coop and (not adapter.ready() or adapter.world()~=room or adapter.issuer()~=owner)
         or cycle==nil or frame%15==0 then syncCycle(frame) end
     if cycle==nil then return end
+    if cabin.deep and shipKey and not berthSettled and (frame%15==0 or read("trip")~="") then
+        local n,settled,start=hostBerth()
+        if n and (not berthKnown or n~=cabin.index) then
+            berthKnown=true; selectBerth(n); localBerth(n)
+        elseif not n and start and berthKnown then
+            berthKnown=false; selectBerth(start)
+        end
+        berthSettled=settled
+    end
     if frame%15==0 then
         landmarks.update(x,y,prefix)
         access.invalidateAccess()
@@ -322,7 +469,7 @@ function N.update(player,hx,hy,blocked)
         hint={transit=true}
         return
     end
-    if frame%15==0 and (cabin.overlaps(x,y,x,y,240)
+    if frame%15==0 and (cabin.overlaps(x,y,x,y,240) or ((formerBuilt or formerPlacing) and inFormerCabin(x,y))
         or (not shipKey and frame%60==0 and repairRound~=repairedRound and read("built")==cabin.revision)) then
         if inFormerCabin(x,y) then
             begin(player,"refit",infirmaryX,infirmaryY,hx,hy)

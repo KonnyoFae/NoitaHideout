@@ -12,6 +12,7 @@ local scrollMenu=dofile("mods/noita_hideout/files/menu_scroll.lua")
 local drawTravel=dofile("mods/noita_hideout/files/travel/hud.lua")
 local worldBars=dofile("mods/noita_hideout/files/world_status_bar.lua")
 local travelRoutes=dofile("mods/noita_hideout/files/travel/routes.lua")
+local storageStatus=dofile("mods/noita_hideout/files/storage_status.lua")
 local tab = "shop"
 local homeWasOpen=false
 local warehouse_tab, folded = "wand", false
@@ -111,6 +112,78 @@ local function fit(value, available, scale)
         if w <= available then lo = n else hi = n - 1 end
     end
     return table.concat(chars, "", 1, lo) .. "...", true
+end
+
+-- Katana instructions are longer than a slot label. Measure complete UTF-8
+-- characters, keeping English words together when a word fits on one line.
+local function wrap_katana_text(value,available,scale)
+    local lines={}
+    local word_char="^[A-Za-z0-9_'%-]$"
+    local text=tostring(value or ""):gsub("\r\n","\n"):gsub("\r","\n")
+    for paragraph in (text.."\n"):gmatch("(.-)\n") do
+        local chars={}
+        for char in paragraph:gmatch("[^\128-\191][\128-\191]*") do chars[#chars+1]=char end
+        if #chars==0 then lines[#lines+1]="" end
+        local first=1
+        while first<=#chars do
+            local lo,hi=first-1,#chars
+            while lo<hi do
+                local last=math.ceil((lo+hi)/2)
+                if GuiGetTextDimensions(gui,table.concat(chars,"",first,last),scale)<=available then lo=last
+                else hi=last-1 end
+            end
+            local last=math.max(first,lo)
+            if last<#chars and chars[last]:match(word_char) and chars[last+1]:match(word_char) then
+                local word_start=last
+                while word_start>first and chars[word_start-1]:match(word_char) do word_start=word_start-1 end
+                -- Only move the unfinished ASCII word; an earlier space must
+                -- not pull a run of Chinese text onto the next line.
+                if word_start>first then last=word_start-1 end
+            end
+            lines[#lines+1]=table.concat(chars,"",first,last):gsub("%s+$","")
+            first=last+1
+            while first<=#chars and chars[first]:match("%s") do first=first+1 end
+        end
+    end
+    return lines
+end
+
+local katana_recipe_cache
+local function katana_recipe_lines(text,width,scale)
+    local cache=katana_recipe_cache
+    if not cache or cache.text~=text or cache.width~=width or cache.scale~=scale then
+        cache={text=text,width=width,scale=scale,lines=wrap_katana_text(text,width,scale)}
+        katana_recipe_cache=cache
+    end
+    return cache.lines
+end
+
+local katana_tip_cache
+local function katana_tip_lines(source,sw,sh,scale)
+    local text=table.concat(source,"\n")
+    local cache=katana_tip_cache
+    if cache and cache.text==text and cache.sw==sw and cache.sh==sh and cache.scale==scale then
+        return cache.lines,cache.textScale
+    end
+    local textScale=scale
+    local lines=wrap_katana_text(text,math.max(1,math.min(300*scale,sw-8*scale-4)),scale)
+    if #lines*10*scale+8*scale>sh-4 then
+        lines=wrap_katana_text(text,math.max(1,sw-8*scale-4),scale)
+        if #lines*10*scale+8*scale>sh-4 then
+            -- Use the screen before reducing text size; keep every instruction.
+            local lo,hi=0,scale
+            for _=1,12 do
+                local candidate=(lo+hi)/2
+                local wrapped=wrap_katana_text(text,math.max(1,sw-8*candidate-4),candidate)
+                if #wrapped*10*candidate+8*candidate<=sh-4 then lo=candidate
+                else hi=candidate end
+            end
+            textScale=lo
+            lines=wrap_katana_text(text,math.max(1,sw-8*textScale-4),textScale)
+        end
+    end
+    katana_tip_cache={text=text,sw=sw,sh=sh,scale=scale,lines=lines,textScale=textScale}
+    return lines,textScale
 end
 
 local drag, last_case_frame
@@ -221,15 +294,18 @@ local icons = {
     wand = "data/items_gfx/handgun.png", potion = "data/items_gfx/potion.png",
 }
 
-local function cursor_tip(lines,mx,my,sw,sh,scale)
+local function cursor_tip(lines,mx,my,sw,sh,scale,katana)
+    if katana then lines,scale=katana_tip_lines(lines,sw,sh,scale) end
     local pad=4*scale
     local line_h=10*scale
     local limit=math.max(1,math.floor((sh-2*pad-4)/line_h))
     local width=0
-    local count=math.min(#lines,limit)
+    local count=katana and #lines or math.min(#lines,limit)
     for i=1,count do
-        if i==limit and #lines>limit then lines[i]="… +"..(#lines-limit+1) end
-        lines[i]=fit(lines[i],sw-2*pad-4,scale)
+        if not katana then
+            if i==limit and #lines>limit then lines[i]="… +"..(#lines-limit+1) end
+            lines[i]=fit(lines[i],sw-2*pad-4,scale)
+        end
         local text_width=GuiGetTextDimensions(gui,lines[i],scale)
         width=math.max(width,text_width)
     end
@@ -266,6 +342,11 @@ local function item_details(slot,model,tr)
             tr("盾上减伤 ","Shield resistance ")..shield.resist.."%",shield.poly and tr("装备时免疫变形","Polymorph immunity while equipped") or nil}
     elseif NHFirearms.rigs[slot.kind] then
         return {slot.name,string.format(tr("备弹 %d / %d","Reserve %d / %d"),(slot.view or slot).reserve or 0,NHFirearms.rigs[slot.kind].capacity)}
+    elseif NHKatanas.types[slot.kind] and NHKatanas.types[slot.kind].magazine then
+        local d=NHKatanas.types[slot.kind]
+        local view=slot.view or slot
+        local mode=d.modes[view.mode or 1]
+        return {tr(d.zh,d.en),("%s  %d/%d"):format(tr(mode.zh,mode.en),view.rounds or d.magazine,d.magazine),tr(d.noteZh,d.noteEn)}
     elseif NHFirearms.items[slot.kind] and NHFirearms.items[slot.kind].magazine then
         local d=NHFirearms.items[slot.kind]
         if d.fixed then return {tr(d.zh,d.en),tr(d.noteZh,d.noteEn)} end
@@ -850,6 +931,9 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         return item.canBuy
     end
     local preview=recipe_detail and (selected.category=="medical" or selected.category=="weapons" or selected.category=="storm_products") and selected.icon
+    -- Reserve the existing scrollbar's five pixels before measuring the note.
+    local katanaNotes=recipe_detail and selected.note and NHKatanas.types[selected.id]
+        and katana_recipe_lines(selected.note,math.max(1,(width-17)*scale),scale)
     local body_height=62
     if tab=="samples" and not salvage then body_height=82
     elseif salvage and salvage_target.mode=="collectible" then body_height=80+12*#NHRedRelics.resourceKeys
@@ -887,7 +971,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         if outputs and outputs[1] and outputs[1].stock then body_height=body_height+13 end
         if selected.medkit then body_height=body_height+(NHSurgeryKits.types[selected.id] and 65 or 39)
         elseif foods[selected.id] then body_height=body_height+13*(1+#foods[selected.id].notesZh)
-        elseif selected.note then body_height=body_height+13 end
+        elseif selected.note then body_height=body_height+13*(katanaNotes and #katanaNotes or 1) end
         if model.order_active and selected.unlocked==false then body_height=body_height+13 end
     elseif shopping and selected then
         body_height=86+(selected.scrap and 14 or 0)+(NHLivestock.species[selected.id] and 65 or 0)+13*#(forage_rows[selected.id] or {})
@@ -932,7 +1016,12 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     GuiImageNinePiece(gui,210,left,top,width*scale,height*scale,1)
     local hover=mx>=left and mx<left+width*scale and my>=top and my<top+height*scale
     local toggleHint=travelSession and not workshop_folded and tr("折叠后显示旅行终端","Fold to show travel routes")
-    if button(211,6,3,(workshop_folded and "[+] " or "[-] ")..tr("藏身处","Hideout"),nil,toggleHint) then
+    local health=storageStatus.describe(model.storageHealth,model.lang)
+    local title=(workshop_folded and "[+] " or "[-] ")..tr("藏身处","Hideout")..(health and health.attention and " !" or "")
+    local tip=health and health.title or toggleHint
+    local detail=health and health.detail or nil
+    if health and toggleHint then detail=toggleHint.."\n"..detail end
+    if button(211,6,3,title,nil,tip,detail) then
         workshop_folded=not workshop_folded
         if not workshop_folded then open_shop() end
         return hover
@@ -1251,8 +1340,15 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
                 label(y,line,muted)
             end
         elseif selected.note then
-            y=y+13
-            label(y,selected.note,muted)
+            if katanaNotes then
+                for _,line in ipairs(katanaNotes) do
+                    y=y+13
+                    label(y,line,muted)
+                end
+            else
+                y=y+13
+                label(y,selected.note,muted)
+            end
         end
         y=y+15
         if model.order_active then
@@ -1428,6 +1524,8 @@ local function slot_uses(slot,doseCapacity)
     local red=NHRedRelics.types[kind]
     if red and view.remaining~=nil then return view.remaining,red.item.remaining end
     if NHFirearms.rigs[kind] then return view.reserve or 0,NHFirearms.rigs[kind].capacity end
+    local blade=NHKatanas.types[kind]
+    if blade and blade.magazine then return view.rounds or blade.magazine,blade.magazine end
     local firearm=NHFirearms.items[kind]
     if firearm and firearm.magazine and view.rounds~=nil then return view.rounds,firearm.magazine end
 
@@ -2095,7 +2193,10 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         tip[#tip+1]=hovered.key=="warehouse" and tr("Shift + 左键取出一件","Shift + click to transfer one")
             or tr("Shift + 左键快速转移","Shift + click to transfer")
     end
-    if tip then cursor_tip(tip,mx,my,sw,sh,scale) end
+    if tip then
+        local katana=not source and hovered and hovered.key~="native" and NHKatanas.types[hovered.kind]
+        cursor_tip(tip,mx,my,sw,sh,scale,katana)
+    end
     if standalone and model.surgery then
         draw_surgery(model.surgery,tr,ox+8*scale,oy+49*scale,(pw-16)*scale,scale)
     elseif standalone then
@@ -2302,6 +2403,60 @@ local function draw_deployment(p,sw,sh)
     GuiZSet(gui,-80)
 end
 
+local function drawModeWheel(a,sw,sh,tr)
+    local positions={{0,-28},{66,0},{0,28},{-66,0}}
+    GuiZSetForNextWidget(gui,-80)
+    GuiImageNinePiece(gui,7810,sw/2-114,sh/2-37,228,77,0.94)
+    for index,entry in ipairs(a.modes) do
+        local label=tr(entry.zh,entry.en)
+        if not a.powered then label=label.." · "..(entry.costs and table.concat(entry.costs,"/") or entry.cost) end
+        if entry.interval then label=label..tr("/秒","/s") end
+        if index==a.hover then label="> "..label.." <" end
+        GuiZSetForNextWidget(gui,-81)
+        tint(index==a.hover and gold or index==a.index and green or white)
+        GuiText(gui,sw/2+positions[index][1]-GuiGetTextDimensions(gui,label)/2,sh/2+positions[index][2]-3,label)
+    end
+    local center=tr("松开确认","Release")
+    GuiZSetForNextWidget(gui,-81)
+    tint(muted)
+    GuiText(gui,(sw-GuiGetTextDimensions(gui,center))/2,sh/2-3,center)
+end
+
+local function drawKatana(k,a,sw,tr)
+    local d=NHKatanas.types[k.kind]
+    local mode=a and a.modes[a.index]
+    local title,details
+    if mode then
+        title=("%s  %d/%d  ·  %s %d"):format(tr(mode.zh,mode.en),a.rounds,a.max,tr("备弹","Reserve"),a.reserve)
+        details=mode.interval and tr("%d 点/秒","%d ammo/s"):format(mode.cost) or tr("%d 点/次","%d ammo/use"):format(mode.cost)
+    elseif d.durability then
+        title=tr("时停冲刺","Stasis dash")..tr("  ·  耐久 %d/%d","  ·  Durability %d/%d"):format(k.remaining or 0,d.durability)
+    else title=tr(d.zh,d.en) end
+    local parts={}
+    if k.preparing and k.charge and k.charge*(k.chargeFrames or NHKatanas.zandatsu.chargeFrames)>=6 then
+        parts[1]=d.durability and tr("1 耐久","1 durability") or tr("半格护盾","Half a shield cell")
+    elseif details then parts[1]=details end
+    if a and a.loading then parts[#parts+1]=tr("装填 %.1f 秒","Reload %.1fs"):format(a.loading/60) end
+    if k.plunder then parts[#parts+1]=tr("斩夺 %.1f 秒","Blade Mode %.1fs"):format(k.plunder/60)
+    elseif k.stasis then parts[#parts+1]=tr("静滞 %.1f 秒","Stasis %.1fs"):format(k.stasis/60)
+    elseif k.flurry then parts[#parts+1]=tr("乱舞中","Flurry active")
+    elseif k.charge and k.charge*(k.chargeFrames or d.chargeFrames)>=6 then
+        local label=k.preparing and tr("斩夺","Blade Mode") or tr("蓄力","Charge")
+        parts[#parts+1]=("%s %d%%"):format(label,math.floor(k.charge*100))
+    end
+    if k.aura then parts[#parts+1]=tr("剑气 %d 秒","Aura %ds"):format(math.ceil(k.aura/60)) end
+    if k.slaying then
+        parts[#parts+1]=k.plunder and tr("斩龙","Dragon Slayer") or tr("斩龙 %d 秒","Dragon Slayer %ds"):format(math.ceil(k.slaying/60))
+    end
+    tint(white)
+    GuiText(gui,sw-10-GuiGetTextDimensions(gui,title),62,title)
+    if #parts>0 then
+        local line=table.concat(parts,"  ·  ")
+        tint(k.plunder and green or gold)
+        GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),73,line)
+    end
+end
+
 function NHUI.draw(model, dispatch)
     last_inventory_layout=nil
     local at_home=model.open and model.near and model.mode=="case"
@@ -2352,40 +2507,10 @@ function NHUI.draw(model, dispatch)
     if model.fireSupport then draw_fire_support(gui,model.fireSupport,sw,sh,tr) end
     if model.travel and not model.travel.rows and not model.open then drawTravel(gui,model.travel,sw,sh,tr) end
     if model.katana and not model.open then
-        local k=model.katana
-        local d=NHKatanas.types[k.kind]
-        local exhausted=d.durability and k.remaining==0
-        local leftHint=d.chargeAttack=="stasis_dash" and tr("左键快斩 / 蓄力时停后松开冲刺","LMB slash / charge stasis, release dash")
-            or d.chargeAttack=="dash" and tr("左键快斩 / 蓄满自动冲刺（5 备弹）","LMB slash / full charge: dash (5 ammo)")
-            or tr("左键快斩 / 蓄满松开重击","LMB slash / charge, release heavy")
-        -- Every quick click starts the same charge timer as a long hold. Keep
-        -- its stable hint for the first 0.1 seconds instead of flashing 0%.
-        local showCharge=k.charge and k.charge*(k.preparing and NHKatanas.zandatsu.chargeFrames or d.chargeFrames)>=6
-        local preparing=k.preparing and (k.charge==nil or showCharge)
-        local status=k.plunder and tr("斩夺 %.1f 秒","Blade Mode %.1fs"):format(k.plunder/60)
-            or preparing and (exhausted and tr("耐久耗尽 · 左键技能仍可用","No durability · left skills available")
-                or d.durability and tr("斩夺蓄势 · 1 耐久 / 30 秒","Preparing · 1 durability / 30s")
-                or tr("斩夺蓄势 · 半格护盾","Preparing · half a shield cell"))
-            or k.stasis and tr("时停 %.1f 秒 · 松开冲刺","Stasis %.1fs · release to dash"):format(k.stasis/60)
-            or k.heavyReady and k.releaseDash and tr("蓄力完成 · 松开冲刺","Charged · release to dash")
-            or k.heavyReady and tr("蓄力完成 · 松开重击","Charged · release")
-            or showCharge and tr("蓄力 %d%%","Charging %d%%"):format(math.floor(k.charge*100))
-            or leftHint
-        local hint=k.plunder and (d.freeMovement and tr("自由移动 · 按住左键连斩 · 右键退出","Free movement · hold LMB slashes · RMB exits")
-                or tr("移动 30% · 按住左键连斩 · 右键退出","30% movement · hold LMB slashes · RMB exits"))
-            or exhausted and tr("右键斩夺不可用 · 左键免费","RMB unavailable · left skills free")
-            or d.durability and tr("长按右键：1 耐久，斩夺 30 秒","Hold RMB: 1 durability, Blade Mode 30s")
-            or tr("长按右键扣半格，每 5 点维持 1 秒","Hold RMB · half a cell · 1s per 5 points")
-        local name=tr(d.zh,d.en)
-        if k.remaining~=nil then name=name..tr(" · 耐久 %d/%d"," · Durability %d/%d"):format(k.remaining,d.durability) end
-        tint(white)
-        GuiText(gui,sw-10-GuiGetTextDimensions(gui,name),62,name)
-        tint(k.plunder and green or gold)
-        GuiText(gui,sw-10-GuiGetTextDimensions(gui,status),73,status)
-        tint(muted)
-        GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),84,hint)
+        drawKatana(model.katana,model.ammo,sw,tr)
+        if model.ammo and model.ammo.menu then drawModeWheel(model.ammo,sw,sh,tr) end
     end
-    if model.ammo then
+    if model.ammo and not model.ammo.katana then
         local a=model.ammo
         if a.mimicTarget then drawMimicTarget(a.mimicTarget,sw,sh,tr) end
         local mode=a.modes[a.index]
@@ -2408,23 +2533,7 @@ function NHUI.draw(model, dispatch)
         hint=hint..tr("  备弹 ","  Reserve ")..a.reserve
         tint(gold)
         GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
-        if a.menu then
-            local positions={{0,-28},{66,0},{0,28},{-66,0}}
-            GuiZSetForNextWidget(gui,-80)
-            GuiImageNinePiece(gui,7810,sw/2-114,sh/2-37,228,77,0.94)
-            for index,entry in ipairs(a.modes) do
-                local label=tr(entry.zh,entry.en)
-                if not a.powered then label=label.." · "..(entry.costs and table.concat(entry.costs,"/") or entry.cost) end
-                if index==a.hover then label="> "..label.." <" end
-                GuiZSetForNextWidget(gui,-81)
-                tint(index==a.hover and gold or index==a.index and green or white)
-                GuiText(gui,sw/2+positions[index][1]-GuiGetTextDimensions(gui,label)/2,sh/2+positions[index][2]-3,label)
-            end
-            local center=tr("松开确认","Release")
-            GuiZSetForNextWidget(gui,-81)
-            tint(muted)
-            GuiText(gui,(sw-GuiGetTextDimensions(gui,center))/2,sh/2-3,center)
-        end
+        if a.menu then drawModeWheel(a,sw,sh,tr) end
     end
     local shieldLabelRight=model.shield and draw_shield(model.shield,sw)
     if model.rescue then draw_rescue(model.rescue,sw,tr,shieldLabelRight) end

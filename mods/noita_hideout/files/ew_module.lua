@@ -12,6 +12,7 @@ local hostPreference,rescuePolicy
 local lastPodParty
 local peers={}
 local grant,serial,repair,complete=nil,0,"-",false
+local berth,committed,searchFrom=nil,false,1
 local sentRequest,lastHello,lastAnnounce,lastStatus
 local function get(k) return GlobalsGetValue("nh_ew."..k,"") end
 local function put(k,v) GlobalsSetValue("nh_ew."..k,v) end
@@ -129,23 +130,27 @@ local function publishShip(id)
     elseif complete then mode="done" end
     local token=grant and tostring(grant.serial) or "0"
     if id==ctx.my_id then
+        if cabin.deep then put("ship_berth",table.concat({key(),berth or 0,committed and 1 or 0,searchFrom},"|")) end
         put("ship_state",table.concat({key(),repair,mode,token},"|"))
         if mode=="done" and get("ship_request"):find("|ack|",1,true) then put("ship_request","") end
     else
-        rpc.snapshot(id,member.boot,boot,room,ng,ready==true,repair,mode,token,rescuePolicy or "native")
+        rpc.snapshot(id,member.boot,boot,room,ng,ready==true,repair,mode,token,rescuePolicy or "native",berth or 0,committed,searchFrom)
     end
 end
 
 rpc.opts_reliable()
-function rpc.snapshot(id,challenge,hostBoot,world,count,all,round,mode,token,policy)
+function rpc.snapshot(id,challenge,hostBoot,world,count,all,round,mode,token,policy,index,settled,start)
     if ctx.is_host or sender()~=ctx.host_id or id~=ctx.my_id or challenge~=boot or count~=ng then return end
     if not peers[ctx.host_id] or peers[ctx.host_id].boot~=hostBoot then return end
     if not valid(world,170) or not valid(round,28) or not valid(token,35)
         or (mode~="build" and mode~="copy" and mode~="done" and mode~="wait")
         or (policy~="pod" and policy~="native") then return end
+    if cabin.deep and ((index~=0 and not cabin.berths[index]) or not cabin.berths[start]
+        or type(settled)~="boolean" or (settled and index==0)) then return end
     if room~=world or policy~="pod" then lastPodParty=nil end
     room,roomSeen,hostOK=world,now(),all==true
     rescuePolicy=policy
+    if cabin.deep then put("ship_berth",table.concat({key(),index,settled and 1 or 0,start},"|")) end
     if not hostOK then ready=false; put("status",""); lastStatus="" end
     put("ship_state",table.concat({key(),round,mode,token},"|"))
     if mode=="done" and get("ship_request"):find("|ack|",1,true) then put("ship_request","") end
@@ -154,7 +159,26 @@ end
 local function decide(id,world,count,round,action,token)
     if not ctx.is_host or not ready or not peers[id] or not online(id)
         or world~=room or count~=ng or round~=repair then return end
-    if action=="ack" and grant and grant.id==id and grant.boot==peers[id].boot and tostring(grant.serial)==token then
+    local holder=grant and grant.id==id and grant.boot==peers[id].boot and tostring(grant.serial)==token
+    local claim=cabin.deep and type(action)=="string" and tonumber(action:match("^claim(%d+)$"))
+    local reject=cabin.deep and type(action)=="string" and tonumber(action:match("^reject(%d+)$"))
+    if claim and cabin.berths[claim] and not berth and holder and grant.mode=="build" then
+        berth=claim
+        put("cabin_pending."..key(),tostring(berth))
+        lastAnnounce=nil
+    elseif reject and reject==berth and not committed and holder and grant.mode=="build" then
+        searchFrom=cabin.berths[berth+1] and berth+1 or 1
+        berth=nil
+        put("cabin_pending."..key(),"")
+        serial=serial+1
+        grant.serial,grant.since=serial,now()
+        lastAnnounce=nil
+    elseif action=="ack" and holder and (not cabin.deep or berth) then
+        if cabin.deep and not committed then
+            put("cabin_berth."..key(),tostring(berth))
+            put("cabin_pending."..key(),"")
+            committed=true
+        end
         put("cabin_complete."..key(),repair)
         complete,grant,lastAnnounce=true,nil,nil
     elseif not grant and ((action=="ask" and not complete) or (action=="copy" and complete)) then
@@ -167,10 +191,11 @@ rpc.opts_reliable()
 function rpc.ship(world,count,round,action,token) decide(sender(),world,count,round,action,token) end
 
 local function clear()
-    room,ready,hostOK,roomSeen,ng,boot,issuer=nil,false,nil,nil,nil,nil,nil
+    room,ready,hostOK,roomSeen,ng,boot,issuer,berth=nil,false,nil,nil,nil,nil,nil,nil
     rescuePolicy,lastPodParty=nil,nil
+    committed,searchFrom=false,1
     peers,grant,sentRequest,lastHello,lastAnnounce={},nil,nil,nil,nil
-    put("status",""); put("ship_state",""); put("ship_request",""); put("ship_repair","")
+    put("status",""); put("ship_state",""); put("ship_request",""); put("ship_repair",""); put("ship_berth","")
     lastStatus=""
 end
 -- Saved Globals can contain the last heartbeat of an earlier process.
@@ -205,6 +230,15 @@ function hook.on_world_update()
             end
             repair=get("cabin_round."..key()); if repair=="" then repair="-" end
             complete=get("cabin_complete."..key())==repair
+            if cabin.deep then
+                local saved=tonumber(get("cabin_berth."..key()))
+                if cabin.berths[saved] then berth,committed=saved,true
+                else
+                    complete=false
+                    local pending=tonumber(get("cabin_pending."..key()))
+                    if cabin.berths[pending] then berth=pending end
+                end
+            end
             put("world_mark",room)
         end
     end
@@ -244,9 +278,10 @@ function hook.on_world_update()
     if ready then
         local pending=get("ship_request")
         if pending~="" and (not sentRequest or sentRequest.data~=pending or f-sentRequest.at>=30) then
-            local marker,round,action,token=pending:match("^([^|]+)|([^|]+)|(%a+)|(%d+)$")
+            local marker,round,action,token=pending:match("^([^|]+)|([^|]+)|(%w+)|(%d+)$")
             local age=f-(tonumber(get("ship_touch")) or -1000)
-            if marker==key() and (action=="ack" or ((action=="ask" or action=="copy") and age>=0 and age<=45)) then
+            local selectSite=cabin.deep and action and (action:match("^claim%d+$") or action:match("^reject%d+$"))
+            if marker==key() and (action=="ack" or ((action=="ask" or action=="copy" or selectSite) and age>=0 and age<=45)) then
                 if ctx.is_host then decide(ctx.my_id,room,ng,round,action,token)
                 else rpc.ship(room,ng,round,action,token) end
             end

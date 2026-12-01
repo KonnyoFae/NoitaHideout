@@ -7,7 +7,7 @@ local frame,selected,leftMouse,rightMouse,failCommit,wallDistance,prePostGap
 local state,entities,events,fieldCreates,fieldCancels,spent,poses
 local liveCharge,liveEpoch,ensureCount,rewardHits,rewarded,movementActive,movementApplies,movementReleases
 local nativeDown,nativeStamp,combatTarget,fieldPayments,guiHpMultiplier,fxEvents,fxFollows
-local rewards
+local rewards,ammoRuntime,keys,ammoView,dartCount,dartFails,flurryTarget,sprinting
 local function copy(value)
     if type(value)~="table" then return value end
     local result={};for k,v in pairs(value) do result[k]=copy(v) end;return result
@@ -21,6 +21,7 @@ local shieldRuntime={
     end,
 }
 local combat={
+    flurryAim=function() if flurryTarget then return 0,-1 end end,
     apply=function(player,event,hit)
         assert(player==1 and type(hit)=="table")
         events[#events+1]=copy(event)
@@ -68,6 +69,7 @@ end,follow=function(entity,x,y,angle,scale,flip)
     fxFollows[#fxFollows+1]={entity=entity,x=x,y=y,angle=angle,scale=scale,flip=flip}
 end}
 local movement={
+    sprint=function(_,on) sprinting=on end,
     factor=0.3,
     apply=function(player)
         movementActive,movementApplies=true,movementApplies+1
@@ -79,6 +81,11 @@ local movement={
     reset=function() movementActive=false end,
 }
 function dofile(path)
+    if path==root.."bow/shoot.lua" then return {volley=function(owner,path,x,y,dx,dy,speed,count)
+        assert(owner==1 and path==root.."projectiles/sedative_dart.xml" and speed==300 and count==1)
+        if dartFails then return false end
+        dartCount=dartCount+1;return true
+    end} end
     if path==root.."shield_runtime.lua" then return shieldRuntime end
     if path==root.."katana_combat.lua" then return combat end
     if path==root.."katana_field.lua" then return fields end
@@ -92,6 +99,7 @@ function dofile_once(path) return dofile(path) end
 rewards=originalDofile(root.."katana_rewards.lua")
 function ModIsEnabled() return false end
 function GlobalsGetValue(_,default) return default end
+function GlobalsSetValue(k,v) assert(k=="nh_ew.loot_bonuses_dirty" and v=="1") end
 function GameGetFrameNum() return frame end
 function MagicNumbersGetValue(key) assert(key=="GUI_HP_MULTIPLIER");return tostring(guiHpMultiplier) end
 function InputIsMouseButtonDown(button) return button==1 and leftMouse or button==2 and rightMouse or false end
@@ -112,6 +120,12 @@ function EntityAddComponent2(id,kind,fields)
     entities[id].comps[kind..(fields._tags or "")]=c
     return c
 end
+function EntityRemoveComponent(id,c)
+    for key,component in pairs(entities[id].comps) do
+        if component==c then entities[id].comps[key]=nil;return end
+    end
+    error("missing component")
+end
 function ComponentGetValue2(c,key)
     local v=c[key]
     if type(v)=="table" then return unpack(v) end
@@ -125,6 +139,15 @@ end
 function EntitySetTransform(id,x,y,r,sx,sy)
     local e=entities[id]
     e.x,e.y,e.rotation,e.sx,e.sy=x,y,r or 0,sx or 1,sy or 1
+end
+local originBlasts,blastFails
+function EntityLoad(path,x,y)
+    assert(path==root.."katana_draw_blast.xml")
+    if blastFails then return 0 end
+    local id=1500+#originBlasts
+    originBlasts[#originBlasts+1]=id
+    entities[id]={x=x,y=y,tags={},alive=true,comps={ProjectileComponent={}}}
+    return id
 end
 function GamePlaySound() end
 NHNative={held=function() return selected end}
@@ -165,7 +188,15 @@ local function step(left,right,blocked,enabled,inputAge,mapped)
     c.mButtonDownLeftClick,c.mButtonDownRightClick=leftMouse,rightMouse
     runtime.capture(1,blocked==true)
     frame=frame+(inputAge~=nil and inputAge or prePostGap)
-    local view=runtime.update(state,1,commit,enabled~=false)
+    local view
+    if selected and (EntityHasTag(selected,"noita_hideout_hf_blade") or EntityHasTag(selected,"noita_hideout_hf_murasama")) then
+        keys.enabled=enabled~=false and not blocked
+        keys.updateKatana=function(ctx) view=runtime.update(state,1,commit,enabled~=false,ctx) end
+        ammoView=ammoRuntime.update(state,1,commit,keys)
+        keys={}
+    else
+        view=runtime.update(state,1,commit,enabled~=false)
+    end
     if not blocked and selected and NHKatanas.kind(selected) then
         assert(c.mButtonDownFire==false and c.mButtonDownThrow==false)
     end
@@ -198,12 +229,19 @@ local function reset(kind)
     entities={
         [1]={alive=true,x=0,y=0,rotation=0.1,sx=-1.2,sy=1.1,tags={player_unit=true},
             comps={ControlsComponent={},DamageModelComponent={hp=4,max_hp=10},CharacterDataComponent={mVelocity={100,-100}},
-                CharacterPlatformingComponent={run_velocity=154}}},
-        [7]={alive=true,x=0,y=0,parent=1,tags={["noita_hideout_"..(kind or "hf_blade")]=true},
-            comps={ItemComponent={uses_remaining=NHKatanas.types[kind or "hf_blade"].durability or -1}}},
-        [8]={alive=true,x=0,y=0,parent=1,tags={noita_hideout_hf_murasama=true},comps={}},
+                CharacterPlatformingComponent={run_velocity=154,jump_velocity_x=56,jump_velocity_y=-95,pixel_gravity=350}}},
+        [7]={alive=true,x=0,y=0,parent=1,tags={nh_katana=true,["noita_hideout_"..(kind or "hf_blade")]=true},
+            comps={AbilityComponent={mana=60},ItemComponent={uses_remaining=NHKatanas.types[kind or "hf_blade"].durability or -1}}},
+        [8]={alive=true,x=0,y=0,parent=1,tags={nh_katana=true,noita_hideout_hf_murasama=true},comps={AbilityComponent={mana=90}}},
     }
     aimX,aimY=1,0
+    keys,dartCount,dartFails,flurryTarget,sprinting={},0,false,false,false
+    originBlasts,blastFails={},false
+    ammoRuntime=originalDofile(root.."ammo_runtime.lua")
+    if (kind or "hf_blade")=="hf_blade" then
+        -- Existing movement/input cases exercise the charged melee technique.
+        NHKatanas.magazine(7,NHKatanas.types.hf_blade).value_float=4
+    end
     runtime=originalDofile(root.."katana_runtime.lua")
     step(false,false)
 end
@@ -226,35 +264,58 @@ step(true,false)
 advance(NHKatanas.types.hf_murasama.chargeFrames-1,true,false)
 assert(#events==0 and state.gearRig.item.reserve==20)
 advance(1,true,false)
-assert(state.gearRig.item.reserve==15 and #attacks()==1)
+assert(#attacks()==0 and poses[#poses].action.flash)
 advance(80,true,false)
-assert(state.gearRig.item.reserve==15 and #attacks()==1 and entities[1].x==120)
-assert(entities[1].rotation==0.1 and entities[1].sx==-1.2 and entities[1].sy==1.1,"Dash reset player rotation or skin scale")
+assert(#attacks()==0 and #originBlasts==0)
 step(false,false)
+advance(10,false,false)
+assert(state.gearRig.item.reserve==20 and ammoView.rounds==85 and #attacks()==1 and entities[1].x==120)
+assert(#originBlasts==1 and entities[originBlasts[1]].x==0 and entities[originBlasts[1]].comps.ProjectileComponent.mWhoShot==1)
+assert(entities[1].rotation==0.1 and entities[1].sx==-1.2 and entities[1].sy==1.1)
 step(true,false)
 advance(NHKatanas.types.hf_murasama.chargeFrames+8,true,false)
-assert(state.gearRig.item.reserve==10 and #attacks()==2)
+step(false,false)
+assert(ammoView.rounds==80 and #attacks()==2)
 
-for _,reason in ipairs({"ammo","write","wall"}) do
+for _,reason in ipairs({"ammo","blast"}) do
     reset("hf_murasama")
-    if reason=="ammo" then state.gearRig.item.reserve=4
-    elseif reason=="write" then failCommit=true
-    else wallDistance=0 end
-    local before=state.gearRig.item.reserve
+    if reason=="ammo" then NHKatanas.magazine(7,NHKatanas.types.hf_murasama).value_int=4
+    else blastFails=true end
     step(true,false)
     advance(NHKatanas.types.hf_murasama.chargeFrames+15,true,false)
-    assert(state.gearRig.item.reserve==before and #events==0 and entities[1].x==0)
+    step(false,false)
+    assert(state.gearRig.item.reserve==20 and #events==0 and entities[1].x==0)
+    assert(ammoView.rounds==(blastFails and 90 or 4) and #originBlasts==0)
     local guard=entities[1].comps.VariableStorageComponentnh_katana_dash_guard
     assert(not guard or guard.value_int==0)
 end
 
 reset("hf_murasama")
+wallDistance=0
+step(true,false);advance(45,true,false);step(false,false);advance(6,false,false)
+assert(entities[1].x==0 and ammoView.rounds==85 and #attacks()==1)
+assert(#events==6 and events[1].x2-events[1].fxX==60 and entities[1].comps.CharacterDataComponent.mVelocity[1]==0)
+assert(entities[1].comps.CharacterDataComponent.mVelocity[2]==-100,"wall cancelled tangential momentum")
+
+reset("hf_murasama")
 wallDistance=7
 step(true,false)
 advance(NHKatanas.types.hf_murasama.chargeFrames+20,true,false)
-assert(entities[1].x==7 and state.gearRig.item.reserve==15 and #attacks()==1)
+step(false,false);advance(7,false,false)
+assert(entities[1].x==7 and ammoView.rounds==85 and #attacks()==1)
 local guard=entities[1].comps.VariableStorageComponentnh_katana_dash_guard
 assert(guard and guard.value_int==0)
+
+-- A prop can move after the first hit; the original action pays only once.
+reset("hf_murasama")
+wallDistance=0
+step(true,false);advance(NHKatanas.types.hf_murasama.chargeFrames,true,false);step(false,false)
+assert(#events==1 and entities[1].x==0)
+wallDistance=nil
+advance(12,false,false)
+assert(math.abs(entities[1].x-(120-120*2/42))<0.00001)
+assert(#events==6 and #attacks()==1 and ammoView.rounds==85)
+assert(entities[1].comps.VariableStorageComponentnh_katana_dash_guard.value_int==0)
 
 reset("hf_blade")
 step(false,true)
@@ -295,11 +356,12 @@ end
 reset("hf_murasama")
 step(true,false)
 advance(NHKatanas.types.hf_murasama.chargeFrames,true,false)
+step(false,false)
 local x=entities[1].x
 selected=nil
 step(false,false)
 advance(10,false,false)
-assert(entities[1].x==x and state.gearRig.item.reserve==15)
+assert(entities[1].x==x and state.gearRig.item.reserve==20)
 assert(entities[1].comps.VariableStorageComponentnh_katana_dash_guard.value_int==0)
 
 reset("hf_blade")
@@ -559,14 +621,14 @@ for _,kind in ipairs({"hf_blade","hf_murasama"}) do
     assert(fieldCancels==1,"a genuinely re-pressed right button must still exit during left attacks")
 end
 
--- Murasama fires once on a full hold, even with overlapping native actions.
+-- Murasama fires once on release after a full hold, even with overlapping native actions.
 reset("hf_murasama")
 mappedStep(true,false,{throw=true,fire2=true})
 mappedAdvance(120,true,false,{throw=true,fire2=true})
-assert(#attacks()==1 and entities[1].x==120 and state.gearRig.item.reserve==15 and spent==1)
+assert(#attacks()==0 and ammoView.rounds==90)
 mappedStep(false,false,{throw=true,fire2=true})
 mappedAdvance(45,false,false,{throw=true,fire2=true})
-assert(#attacks()==1 and fieldCreates==0 and spent==1)
+assert(#attacks()==1 and fieldCreates==0 and spent==0 and ammoView.rounds==85 and entities[1].x==120)
 
 -- Dragon King's entire left action is free, including at zero durability,
 -- with no equipped shield or ammo rig. Holding does not auto-dash or respawn.
@@ -641,13 +703,48 @@ dragonView=step(false,false)
 assert(dragonView.plunder and not movementActive and movementApplies==0 and fields.active(101))
 dragonView=advance(longDeadline-frame-1,false,false)
 assert(dragonView.plunder==1 and entities[101].untilFrame==longDeadline)
-step(false,false)
+assert(dragonView.slaying and attacks()[1].slaying)
+assert(step(false,false).slaying==1800)
 assert(fieldCreates==1 and fieldCancels==1 and fieldPayments==1 and entities[7].comps.ItemComponent.uses_remaining==89)
 assert(liveCharge==90001 and state.gearRig.item.reserve==20 and spent==0)
+do
+    local loot=originalDofile(root.."loot_bonuses.lua")
+    assert(not loot.rerolls(1,"enemy_kill"))
+    step(true,false);advance(18,true,false);step(false,false)
+    assert(attacks()[#attacks()].slaying and not attacks()[#attacks()].plunder)
+    frame=longDeadline+1798
+    assert(step(false,false).slaying==1 and not step(false,false).slaying)
+    step(true,false);step(false,false)
+    assert(not attacks()[#attacks()].slaying)
+    for _,why in ipairs({"cancel","radius","inventory","switch","lost_controller"}) do
+        reset("dragon_king")
+        step(false,true);advance(36,false,true);step(false,false)
+        assert(loot.remaining(1,"dragon_king_plunder")==1799)
+        if why=="cancel" then step(false,true)
+        elseif why=="radius" then entities[1].x=200;step(false,false)
+        elseif why=="inventory" then step(false,false,true)
+        elseif why=="switch" then selected=8;step(false,false)
+        else runtime=originalDofile(root.."katana_runtime.lua");step(false,false) end
+        assert(not loot.rerolls(1,"enemy_kill"))
+        local ended=frame
+        if why=="switch" then
+            step(true,false);step(false,false)
+            assert(not attacks()[1].slaying)
+            selected=7
+        end
+        local v=step(false,false)
+        assert(v.slaying==ended+1800-frame-(why=="lost_controller" and 1 or 0) and not v.plunder)
+        step(false,true);v=advance(36,false,true)
+        if why~="lost_controller" then
+            assert(v.plunder==1800 and v.slaying==1800 and loot.remaining(1,"dragon_king_plunder")==1800)
+        end
+    end
+end
 reset("dragon_king")
 entities[7].comps.ItemComponent.uses_remaining=0
 step(false,true);advance(80,false,true)
 assert(fieldCreates==0 and entities[7].comps.ItemComponent.uses_remaining==0 and spent==0)
+assert(not originalDofile(root.."loot_bonuses.lua").rerolls(1,"enemy_kill") and not step(false,true).slaying)
 step(false,false);step(true,false);advance(18,true,false)
 assert(fieldCreates==1,"zero durability blocks only the paid right skill")
 step(false,false);advance(7,false,false)
@@ -761,7 +858,7 @@ for _,variant in ipairs({{"hf_blade","quick"},{"hf_blade","heavy"},{"hf_murasama
     local def=NHKatanas.types[kind]
     step(true,false)
     if prefix~="quick" then advance(def.chargeFrames,true,false) end
-    if prefix~="dash" or kind=="dragon_king" then step(false,false) end
+    step(false,false)
     local duration=def[prefix.."Frames"]
     advance(duration-1,false,false)
     local distance=def[prefix.."Lunge"] or def[prefix.."Distance"]
@@ -783,11 +880,116 @@ for _,variant in ipairs({{"hf_blade","quick"},{"hf_blade","heavy"},{"hf_murasama
     for _,follow in ipairs(fxFollows) do assert(follow.entity==fxEvents[1].entity) end
 end
 
+do
+    -- All three kinds of input resolve groundedness on the firing frame.
+    for _,kind in ipairs({"hf_blade","hf_murasama","dragon_king"}) do
+        for _,charged in ipairs({false,true}) do
+            reset(kind)
+            local body=entities[1].comps.CharacterDataComponent
+            body.mVelocity={0,0}
+            aimX,aimY=-0.6,0.8
+            step(true,false)
+            if charged then advance(NHKatanas.types[kind].chargeFrames-1,true,false) end
+            assert(#events==0 and body.mVelocity[2]==0)
+            body.is_on_ground=true
+            if charged then step(true,false) end
+            step(false,false)
+            assert(#events==1 and events[1].levelTakeoff and body.mVelocity[1]<=-42 and body.mVelocity[2]==-118.75)
+            body.mVelocity[2]=-75
+            advance(9,false,false)
+            assert(body.mVelocity[2]==-75 and entities[1].y==0,"swing reapplied lift or drove the jump into the floor")
+            assert(events[1].y2>events[1].fxY,"ground projection changed the blade angle")
+        end
+    end
+    reset("hf_blade")
+    local body=entities[1].comps.CharacterDataComponent
+    local platform=entities[1].comps.CharacterPlatformingComponent
+    platform.jump_velocity_x,platform.jump_velocity_y=72,-144
+    body.is_on_ground,body.mVelocity=true,{0,15}
+    step(true,false);step(false,false)
+    assert(body.mVelocity[1]==90 and body.mVelocity[2]==-180,"takeoff ignored the current jump stats")
+    advance(12,false,false)
+    body.mVelocity={150,-210}
+    step(true,false);step(false,false)
+    assert(body.mVelocity[1]==150 and body.mVelocity[2]==-210,"takeoff reduced faster existing momentum")
+    advance(12,false,false)
+    step(true,false)
+    body.is_on_ground,body.mVelocity=false,{0,15}
+    step(false,false)
+    assert(body.mVelocity[2]==15,"an airborne release received the grounded impulse")
+    body.is_on_ground=true
+    advance(3,false,false)
+    assert(body.mVelocity[2]==15,"landing mid-swing triggered a late launch")
+
+    reset("hf_murasama")
+    body=entities[1].comps.CharacterDataComponent
+    body.is_on_ground,body.mVelocity=true,{0,0}
+    state.gearRig.item.reserve=0
+    NHKatanas.magazine(7,NHKatanas.types.hf_murasama).value_int=0
+    step(true,false);advance(NHKatanas.types.hf_murasama.chargeFrames+1,true,false);step(false,false)
+    assert(#events==0 and body.mVelocity[2]==0,"unpaid dash launched the player")
+
+    reset("dragon_king")
+    step(false,true);advance(36,false,true);step(false,false)
+    body=entities[1].comps.CharacterDataComponent
+    body.is_on_ground,body.mVelocity=true,{0,0}
+    step(true,false)
+    assert(body.mVelocity[1]==0 and body.mVelocity[2]==-118.75,"field slash failed to use its own stride with a jump")
+    advance(10,false,false)
+    entities[1].x=159.75
+    body.mVelocity={0,0}
+    step(true,false)
+    assert(body.mVelocity[2]==0 and entities[1].x<160,"ground slash ejected the player from the field")
+end
+
 -- At zero aim the attack follows facing, matching the idle blade.
 reset("hf_blade")
 aimX,aimY=0,0
 step(true,false);step(false,false);advance(6,false,false)
 assert(math.abs(entities[1].x+NHKatanas.types.hf_blade.quickLunge)<0.000001 and entities[1].y==0)
+
+-- Let a mock native tick consume the horizontal velocity between callbacks.
+-- That travel belongs to the sweep, not an extra scripted stride.
+for _,variant in ipairs({{"hf_blade","quick"},{"hf_blade","heavy"},{"hf_murasama","dash"},{"dragon_king","dash"}}) do
+    local kind,prefix=unpack(variant)
+    reset(kind)
+    local def=NHKatanas.types[kind]
+    local motion=entities[1].comps.CharacterDataComponent
+    motion.mVelocity={0,-20}
+    step(true,false)
+    if prefix~="quick" then advance(def.chargeFrames,true,false) end
+    step(false,false)
+    local early=motion.mVelocity[1]
+    local moving=def[prefix.."LungeFrames"] or def[prefix.."Frames"]
+    for tick=2,moving do
+        local from=entities[1].x
+        entities[1].x=from+motion.mVelocity[1]/60
+        step(false,false)
+        assert(math.abs(events[#events].x1-from)<0.00001,"native travel left a gap in the sweep")
+    end
+    local total=def[prefix.."Lunge"] or def[prefix.."Distance"]
+    assert(math.abs(entities[1].x-total)<0.00001 and motion.mVelocity[1]>early and early>0)
+    assert(motion.mVelocity[1]<=180 and motion.mVelocity[2]==-20,"finish erased jump speed or amplified the dash")
+end
+
+-- Sliding against terrain preserves the configured tangent speed even while
+-- native movement is advancing between scripted callbacks.
+local normalStep=combat.safeStep
+combat.safeStep=function(x,y,dx,dy,distance) return x+dx*distance,y,distance,0,0 end
+reset("hf_murasama")
+aimX,aimY=0.6,0.8
+local slidingMotion=entities[1].comps.CharacterDataComponent
+slidingMotion.mVelocity={0,0}
+step(true,false);advance(NHKatanas.types.hf_murasama.chargeFrames,true,false)
+step(false,false)
+for tick=2,NHKatanas.types.hf_murasama.dashFrames do
+    local previousX=entities[1].x
+    entities[1].x=previousX+slidingMotion.mVelocity[1]/60
+    step(true,false)
+    assert(math.abs(events[#events].x1-previousX)<0.00001,"native sliding left a gap in the blade sweep")
+end
+assert(math.abs(entities[1].x-0.6*120)<0.00001,"native tangent velocity inflated the scripted slide")
+combat.safeStep=normalStep
 
 -- The same collision limiter also stops ordinary heavy/quick attack movement.
 for _,heavy in ipairs({false,true}) do
@@ -839,5 +1041,82 @@ assert(edgeView.plunder and fields.active(101) and entities[1].x^2+entities[1].y
 local swing=events[#events]
 assert(math.abs(swing.y2-swing.fxY-aimY*NHKatanas.types.dragon_king.quickReach)<0.00001)
 combat.safeStep=oldStep
+for _,kind in ipairs({"hf_blade","hf_murasama"}) do
+    reset(kind)
+    local d=NHKatanas.types[kind]
+    local mag=NHKatanas.magazine(7,d)
+    mag.value_float,mag.value_int=2,2
+    step(true,false);advance(14,true,false)
+    assert(not sprinting and mag.value_int==2)
+    local v=step(true,false)
+    assert(sprinting and v.flurry and mag.value_int==1 and #attacks()==0)
+    flurryTarget=true
+    advance(59,true,false)
+    assert(mag.value_int==1 and #attacks()>0 and attacks()[1].y2<attacks()[1].fxY)
+    step(true,false)
+    assert(mag.value_int==0 and sprinting)
+    advance(60,true,false)
+    assert(not sprinting and ammoView.loading==60)
+    advance(61,true,false)
+    assert(not sprinting and mag.value_int==20 and state.gearRig.item.reserve==0)
+    local stopped=#events
+    step(false,false)
+    assert(#events==stopped,"empty flurry resumed or attacked on release")
+
+    mag.value_int=1
+    step(true,false);advance(15,true,false);step(false,false)
+    assert(not sprinting and mag.value_int==0)
+    advance(15,false,false)
+    step(true,false);step(false,false)
+    assert(attacks()[#attacks()].damage==d.quickDamage,"empty magazine blocked free parry")
+
+    reset(kind);mag=NHKatanas.magazine(7,d)
+    mag.value_float=3
+    step(true,false);advance(30,true,false)
+    assert(mag.value_int==d.magazine)
+    v=step(false,false)
+    assert(v.aura==1800 and mag.value_int==d.magazine-30)
+    local startX=entities[1].x
+    step(true,false);step(false,false);advance(12,false,false)
+    assert(attacks()[1].damage==d.quickDamage*1.5 and math.abs(entities[1].x-startX-2*d.quickLunge)<0.00001)
+    mag.value_float=4
+    startX=entities[1].x
+    step(true,false);advance(d.modes[4].chargeFrames,true,false);step(false,false);advance(12,false,false)
+    local last=attacks()[2]
+    assert(last.burst==d.heavyBurst and last.empowered and last.damage==d.heavyDamage*1.5)
+    assert(math.abs(entities[1].x-startX-2*d.heavyLunge)<0.0001 and last.x2-last.fxX==d.heavyReach)
+    assert(mag.value_int==d.magazine-30-d.modes[4].cost)
+    frame=frame+1800
+    step(true,false);v=step(false,false)
+    assert(not v.aura and attacks()[3].damage==d.quickDamage)
+
+    reset(kind);mag=NHKatanas.magazine(7,d)
+    mag.value_float,mag.value_int=2,0
+    keys={reload=true};step(false,false)
+    assert(ammoView.loading==60)
+    step(true,false);step(false,false)
+    assert(#attacks()==1 and ammoView.loading and mag.value_int==0)
+    advance(60,false,false)
+    assert(mag.value_int==20 and state.gearRig.item.reserve==0)
+    step(true,false);advance(15,true,false)
+    assert(sprinting)
+    keys={pressed=true,down=true};step(true,false)
+    keys={down=false};step(true,false)
+    assert(not sprinting and mag.value_float==3 and mag.value_int==19)
+    advance(40,true,false);v=step(false,false)
+    assert(not v.aura and mag.value_int==19,"mode switch inherited held attack")
+end
+reset("hf_blade")
+local dartMag=NHKatanas.magazine(7,NHKatanas.types.hf_blade)
+dartMag.value_float=1
+state.gearRig=nil
+step(false,false)
+step(true,false);advance(30,true,false)
+assert(dartCount==0)
+step(false,false)
+assert(dartCount==1 and dartMag.value_int==57)
+dartFails=true
+step(true,false);advance(30,true,false);step(false,false)
+assert(dartCount==1 and dartMag.value_int==57)
 dofile=originalDofile
 print("Katana runtime: native inputs, paid-duration snapshots, accelerated capsule sweeps, single following slash art and Blade Mode boundary lunges passed.")

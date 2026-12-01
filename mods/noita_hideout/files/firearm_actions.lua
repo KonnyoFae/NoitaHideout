@@ -17,10 +17,10 @@ local function contactProjectile(path,impact)
     EndProjectile()
 end
 
-local function ammunition(kind,icon)
+local function ammunition(kind,d)
     table.insert(actions,{
-        id="NH_"..kind:upper(),name="$nh_hideout_"..kind,description="$nh_hideout_"..kind.."_desc",
-        sprite=icon,type=ACTION_TYPE_PROJECTILE,spawn_level="0",spawn_probability="0",price=0,mana=0,
+        id=d.action,name="$nh_hideout_"..kind,description="$nh_hideout_"..kind.."_desc",
+        sprite=d.actionIcon,type=ACTION_TYPE_PROJECTILE,spawn_level="0",spawn_probability="0",price=0,mana=0,
         never_unlimited=true,
         action=function()
             local mode=modes.guns[kind][1]
@@ -46,7 +46,7 @@ local function ammunition(kind,icon)
                 if not powered then ComponentSetValue2(mag,"value_int",points-mode.cost) end
                 if mode.pellets then
                     local posX,posY=EntityGetTransform(owner)
-                    GamePlaySound(modes.soundBank,modes.sounds[mode.id].."/create",posX,posY)
+                    GamePlaySound(modes.soundBank,mode.sound.."/create",posX,posY)
                 end
             end
             c.fire_rate_wait=mode.wait
@@ -55,10 +55,10 @@ local function ammunition(kind,icon)
             local core,trajectory=impact and impact.id,flight and flight.id
             local path=modes.path(mode,core,trajectory)
             if trajectory=="speed" then c.speed_multiplier=c.speed_multiplier*1.5
-            elseif trajectory=="cursor" or (trajectory=="homing" and mode.id~="missile") then
+            elseif trajectory=="cursor" or (trajectory=="homing" and mode.behavior~="missile") then
                 c.extra_entities=c.extra_entities.."data/entities/misc/"..(trajectory=="cursor" and "homing_cursor" or "homing")..".xml,"
             end
-            local effect=status[core or (mode.id=="spray" and "fire" or "")]
+            local effect=status[core or (mode.behavior=="spray" and "fire" or "")]
             if effect then c.game_effect_entities=c.game_effect_entities.."data/entities/misc/effect_"..effect..".xml," end
             for pellet=1,mode.pellets or 1 do
                 if core then contactProjectile(path,core) else add_projectile(path) end
@@ -66,14 +66,16 @@ local function ammunition(kind,icon)
         end,
     })
 end
-ammunition("scatter_revolver","data/ui_gfx/gun_actions/buckshot.png")
-ammunition("marksman_rifle","data/ui_gfx/gun_actions/light_bullet.png")
-table.insert(actions,{id="NH_HUNTING_BOW",name="$nh_hideout_hunting_bow",description="$nh_hideout_hunting_bow_desc",
-    sprite="mods/noita_hideout/files/items/hunting_bow_icon.png",type=ACTION_TYPE_UTILITY,spawn_level="0",spawn_probability="0",price=0,mana=0,
-    action=function() end})
-table.insert(actions,{id="NH_BATTLE_STAFF",name="$nh_hideout_battle_staff",description="$nh_hideout_battle_staff_desc",
-    sprite="data/ui_gfx/gun_actions/energy_shield.png",type=ACTION_TYPE_UTILITY,spawn_level="0",spawn_probability="0",price=0,mana=0,
-    action=function() end})
+for _,kind in ipairs(modes.catalog.order) do
+    local d=modes.catalog.items[kind]
+    if d.controller then
+        table.insert(actions,{id=d.action,name="$nh_hideout_"..kind,description="$nh_hideout_"..kind.."_desc",
+            sprite=d.actionIcon,type=ACTION_TYPE_UTILITY,spawn_level="0",spawn_probability="0",price=0,mana=0,
+            action=function() end})
+    else
+        ammunition(kind,d)
+    end
+end
 local katanas=dofile(files.."katanas.lua")
 for _,kind in ipairs(katanas.order) do
     local d=katanas.types[kind]

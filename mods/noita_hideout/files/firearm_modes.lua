@@ -1,37 +1,19 @@
-local modes={
-    scatter_revolver={
-        {id="pistol",zh="速射",en="Auto pistol",cost=1,damage=10,wait=8,speed=640,life=22,spread=2},
-        {id="magnum",zh="马格南",en="Magnum",cost=3,damage=33,wait=18,speed=810,life=28,semi=true,trail="spark",shake=1.6},
-        {id="scatter",zh="霰弹",en="Scatter",cost=6,damage=8,wait=25,speed=580,life=16,spread=9,pellets=8,shake=2},
-        {id="spray",zh="喷枪",en="Sprayer",cost=1,damage=5,wait=6,speed=185,life=20,spread=5},
-    },
-    marksman_rifle={
-        {id="rifle",zh="自动步枪",en="Auto rifle",cost=1,damage=15,wait=16,speed=980,life=60,trail="spark"},
-        {id="sniper",zh="狙击",en="Sniper",cost=6,damage=95,wait=56,speed=1800,life=60,trail="spark_white",shake=3},
-        {id="missile",zh="微型导弹",en="Micro missile",cost=12,damage=0,blast=120,radius=26,wait=48,speed=280,life=180,trail="fire",shake=2},
-        {id="beam",zh="光束",en="Beam",cost=3,damage=30,blast=20,radius=13,wait=21,speed=2100,life=37,trail="spark_blue",shake=1},
-    },
-}
+local catalog=dofile("mods/noita_hideout/files/weapons/catalog.lua")
+local modes=catalog.guns
 local root="mods/noita_hideout/files/projectiles/"
 local soundBank="data/audio/Desktop/projectiles.bank"
-local sounds={
-    pistol="projectiles/bullet_smg_enemy",magnum="player_projectiles/bullet_heavy_fast",
-    scatter="projectiles/shotgun",spray="player_projectiles/flamethrower",
-    rifle="projectiles/minigun",sniper="projectiles/bullet_sniper_enemy",
-    missile="projectiles/rocket_tiny",beam="player_projectiles/megalaser",
-}
 local clouds={fire="fire",frost="spark_white",shock="spark_electric",toxin="poison",plasma="plasma_fading",blast="spark"}
 
 local function variant(mode,impact,flight)
     local loss=(impact and 1 or 0)+(flight and 1 or 0)
     local path=root.."multi_"..mode.id..loss
-    if flight=="pierce" or (mode.id=="missile" and flight=="homing") then path=path.."_"..flight end
-    if mode.id=="spray" then path=path.."_"..(impact or "fire") end
+    if flight=="pierce" or (mode.behavior=="missile" and flight=="homing") then path=path.."_"..flight end
+    if mode.behavior=="spray" then path=path.."_"..(impact or "fire") end
     return path..".xml",loss
 end
 
 local function projectile(mode,loss,impact,flight)
-    local missile,sniper,spray=mode.id=="missile",mode.id=="sniper",mode.id=="spray"
+    local missile,sniper,spray=mode.behavior=="missile",mode.behavior=="sniper",mode.behavior=="spray"
     local trail=spray and clouds[impact or "fire"] or mode.trail
     local pierce=sniper or flight=="pierce"
     local damage=math.max(0,mode.damage-loss)/25
@@ -53,13 +35,13 @@ local function projectile(mode,loss,impact,flight)
         fragments[#fragments+1]=('<HomingComponent target_tag="homing_target" detect_distance="%d" homing_targeting_coeff="%d" homing_velocity_multiplier="1" />'):format(strong and 210 or 120,strong and 105 or 40)
     end
     if trail then
-        fragments[#fragments+1]=('<ParticleEmitterComponent emitted_material_name="%s" is_trail="1" trail_gap="%s" count_min="%d" count_max="%d" x_pos_offset_min="-%d" x_pos_offset_max="%d" y_pos_offset_min="-%d" y_pos_offset_max="%d" lifetime_min="0.09" lifetime_max="%s" emission_interval_min_frames="1" emission_interval_max_frames="1" create_real_particles="0" emit_cosmetic_particles="1" is_emitting="1" />'):format(trail,mode.id=="beam" and 0.7 or 2,spray and 4 or 1,spray and 7 or 1,spray and 5 or 0,spray and 5 or 0,spray and 5 or 0,spray and 5 or 0,spray and 0.32 or 0.15)
+        fragments[#fragments+1]=('<ParticleEmitterComponent emitted_material_name="%s" is_trail="1" trail_gap="%s" count_min="%d" count_max="%d" x_pos_offset_min="-%d" x_pos_offset_max="%d" y_pos_offset_min="-%d" y_pos_offset_max="%d" lifetime_min="0.09" lifetime_max="%s" emission_interval_min_frames="1" emission_interval_max_frames="1" create_real_particles="0" emit_cosmetic_particles="1" is_emitting="1" />'):format(trail,mode.behavior=="beam" and 0.7 or 2,spray and 4 or 1,spray and 7 or 1,spray and 5 or 0,spray and 5 or 0,spray and 5 or 0,spray and 5 or 0,spray and 0.32 or 0.15)
     end
     if spray and (not impact or impact=="fire") then
         fragments[#fragments+1]='<ParticleEmitterComponent emitted_material_name="fire" count_min="1" count_max="2" lifetime_min="0.2" lifetime_max="0.45" emission_interval_min_frames="4" emission_interval_max_frames="4" create_real_particles="1" emit_cosmetic_particles="0" is_emitting="1" />'
     end
     if not mode.pellets then
-        fragments[#fragments+1]='<AudioComponent file="'..soundBank..'" event_root="'..sounds[mode.id]..'" />'
+        fragments[#fragments+1]='<AudioComponent file="'..soundBank..'" event_root="'..mode.sound..'" />'
     end
     fragments[#fragments+1]='</Entity>'
     return table.concat(fragments)
@@ -79,4 +61,4 @@ local function register(mods)
         end end
     end end
 end
-return {guns=modes,path=variant,register=register,soundBank=soundBank,sounds=sounds}
+return {guns=modes,path=variant,register=register,soundBank=soundBank,catalog=catalog}

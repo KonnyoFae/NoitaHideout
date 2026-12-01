@@ -10,3 +10,6 @@
 # Local captures and reference images
 /work/
 /resources/MinaReference/
+
+# Private save snapshots created by the optional backup tool
+/backups/

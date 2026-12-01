@@ -4,6 +4,23 @@ local platformTag="nh_katana_movement_scaled"
 local fields={"run_velocity","fly_velocity_x","velocity_min_x","velocity_max_x","velocity_min_y","velocity_max_y",
     "fly_speed_max_up","fly_speed_max_down","jump_velocity_x","jump_velocity_y","pixel_gravity"}
 local tracked={}
+local sprintTag="nh_katana_sprint"
+local sprintFields={run_velocity=1.6,velocity_max_x=1.6,velocity_min_x=1.6,jump_velocity_x=1.4,jump_velocity_y=1.4}
+function M.sprint(player,enabled)
+    if not player or not EntityGetIsAlive(player) then return end
+    if not enabled and not EntityHasTag(player,sprintTag) then return end
+    local platform=EntityGetFirstComponentIncludingDisabled(player,"CharacterPlatformingComponent")
+    for _,c in ipairs(EntityGetComponentIncludingDisabled(player,"CharacterPlatformingComponent",sprintTag) or {}) do
+        if enabled and c==platform then return end
+        for field,factor in pairs(sprintFields) do ComponentSetValue2(c,field,ComponentGetValue2(c,field)/factor) end
+        ComponentRemoveTag(c,sprintTag)
+    end
+    if enabled and platform then
+        for field,factor in pairs(sprintFields) do ComponentSetValue2(platform,field,ComponentGetValue2(platform,field)*factor) end
+        ComponentAddTag(platform,sprintTag)
+        EntityAddTag(player,sprintTag)
+    else EntityRemoveTag(player,sprintTag) end
+end
 local function record(player)
     return EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent",tag)
 end
@@ -80,6 +97,7 @@ function M.apply(player)
     return true
 end
 function M.reset()
+    for _,player in ipairs(EntityGetWithTag(sprintTag) or {}) do M.sprint(player,false) end
     -- Entity/component tags survive save/load even though this Lua table does
     -- not. Reversing our ratio preserves later companion and perk multipliers.
     for _,player in ipairs(EntityGetWithTag(tag) or {}) do tracked[player]=true end

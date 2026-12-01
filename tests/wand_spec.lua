@@ -495,6 +495,181 @@ do
     NHEW,NHEWItems=nil,nil
 end
 
+-- Deepend's root callback runs on the ground. Its enabled flag changes as
+-- the engine moves the wand in and out of inventory; its configuration must
+-- be stock, and handling a deposit must never rewrite the original.
+do
+    local vanillaLoad,oldEnabled,oldRemove=EntityLoad,ModIsEnabled,EntityRemoveTag
+    local enabled=true
+    ModIsEnabled=function(name) return enabled and name=="deep_end" end
+    local prefix="data/entities/items/"
+    local spin="data/scripts/gun/procedural/wand_spin_by_speed.lua"
+    local tower=prefix.."wands/wand_good/wand_good_1"
+    local choice=prefix.."wands/wand_good/wand_good_pickup.lua"
+    local level=prefix.."wand_level_100.xml"
+    local ordinary=prefix.."wand_level_04.xml"
+    local oldTransform,oldSet,oldApply=EntityGetTransform,EntitySetTransform,EntityApplyTransform
+    local sizes={}
+    EntityGetTransform=function(id)
+        local s=sizes[id] or {1,-1}
+        return 0,0,0,s[1],s[2]
+    end
+    function EntitySetTransform(id,x,y,r,sx,sy) sizes[id]={sx,sy} end
+    EntityApplyTransform=EntitySetTransform
+    function EntityRemoveTag(id,tag)
+        local rest={}
+        for v in EntityGetTags(id):gmatch("[^,]+") do if v~=tag then rest[#rest+1]=v end end
+        ents[id].tags=table.concat(rest,",")
+    end
+    function EntityLoad(path)
+        local e=vanillaLoad(path)
+        local c=EntityGetFirstComponentIncludingDisabled(e,"LuaComponent")
+        if path==tower..".xml" then
+            EntityAddTag(e,"wand_good")
+            ComponentSetValue2(c,"script_source_file",tower..".lua")
+            EntityAddComponent2(e,"LuaComponent",{script_item_picked_up=choice,remove_after_executed=true})
+        elseif path==level or (enabled and path==ordinary) then
+            if path==level then ComponentSetValue2(c,"script_source_file","data/scripts/gun/procedural/wand_level_100.lua") end
+            EntityAddComponent2(e,"LuaComponent",{_tags="enabled_in_world",script_source_file=spin,execute_every_n_frame=1})
+            EntityAddComponent2(e,"LightComponent",{r=255,g=178,b=118})
+        end
+        return e
+    end
+    local e=EntityLoad(level)
+    local hooks=EntityGetComponentIncludingDisabled(e,"LuaComponent")
+    local _,reason=NHWand.capture(e)
+    assert(reason:find("still generating",1,true) and EntityGetIsAlive(e))
+    EntitySetComponentIsEnabled(e,hooks[1],false)
+    _,reason=NHWand.capture(e)
+    assert(reason:find("still generating",1,true),"inventory must not make an unfinished generator safe to discard")
+    EntityRemoveComponent(e,hooks[1])
+    EntityAddTag(e,"abyss_wand")
+    local item=EntityGetFirstComponentIncludingDisabled(e,"ItemComponent")
+    ComponentSetValue2(item,"is_all_spells_book",true)
+    local light=EntityGetFirstComponentIncludingDisabled(e,"LightComponent")
+    ComponentSetValue2(light,"g",0)
+    ComponentSetValue2(light,"update_properties",false)
+    EntitySetComponentIsEnabled(e,hooks[2],false)
+    local snapshot=assert(NHWand.capture(e))
+    assert(snapshot.deepend.spin and snapshot.deepend.allSpellsBook and snapshot.light.g==0)
+    assert(not ComponentGetIsEnabled(hooks[2]) and EntityGetIsAlive(e))
+    local copy=assert(NHWand.restore(snapshot,0,0))
+    assert(#EntityGetComponentIncludingDisabled(copy,"LuaComponent")==1)
+    assert(ComponentGetValue2(EntityGetFirstComponentIncludingDisabled(copy,"LightComponent"),"update_properties")==false)
+    enabled=false
+    assert(not NHWand.restore(snapshot,0,0))
+    enabled=true
+    ComponentSetValue2(hooks[2],"script_damage_received","mods/example/damage.lua")
+    assert(not NHWand.capture(e) and EntityGetIsAlive(e))
+    comps[hooks[2]].data.script_damage_received=nil
+    ComponentSetValue2(hooks[2],"execute_every_n_frame",2)
+    assert(not NHWand.capture(e))
+
+    -- A wand that predates Deepend can coexist with the mod's newer factory.
+    -- Record the missing hook explicitly and preserve both display scales on
+    -- withdrawal. It is still a vanilla wand when Deepend is later disabled.
+    local plain=EntityLoad(ordinary)
+    for _,c in ipairs(EntityGetComponentIncludingDisabled(plain,"LuaComponent")) do EntityRemoveComponent(plain,c) end
+    sizes[plain]={0.872,-0.872}
+    local noSpin=assert(NHWand.capture(plain))
+    assert(noSpin.deepend.spin==false and noSpin.deepend.scale[2]==0.872)
+    local plainCopy=assert(NHWand.restore(noSpin,0,0))
+    assert(sizes[plainCopy][1]==0.872 and sizes[plainCopy][2]==-0.872)
+    assert(#EntityGetComponentIncludingDisabled(plainCopy,"LuaComponent")==0)
+    enabled=false
+    local noDeep=noSpin
+    -- Both factories have the same native ground light in the real game.
+    local load=EntityLoad
+    function EntityLoad(path)
+        local id=load(path)
+        if path==ordinary then EntityAddComponent2(id,"LightComponent",{r=255,g=178,b=118}) end
+        return id
+    end
+    assert(NHWand.restore(noDeep,0,0))
+    EntityLoad=load
+    enabled=true
+    -- An actual prior-version record, which says nothing about Deepend,
+    -- inherits the newly installed factory's visual hook.
+    noSpin.deepend=nil
+    local preUpdate=assert(NHWand.restore(noSpin,0,0))
+    assert(#EntityGetComponentIncludingDisabled(preUpdate,"LuaComponent")==1)
+    ComponentSetValue2(hooks[2],"execute_every_n_frame",1)
+    EntityAddComponent2(e,"LuaComponent",comps[hooks[2]].data)
+    assert(not NHWand.capture(e))
+
+    e=EntityLoad(tower..".xml")
+    hooks=EntityGetComponentIncludingDisabled(e,"LuaComponent")
+    EntityRemoveComponent(e,hooks[1])
+    _,reason=NHWand.capture(e)
+    assert(reason:find("Pick up this item",1,true))
+    EntityRemoveComponent(e,hooks[2])
+    assert(not NHWand.capture(e),"unclaimed choice tag must also refuse direct storage")
+    EntityRemoveTag(e,"wand_good")
+    local selected=assert(NHWand.capture(e))
+    copy=assert(NHWand.restore(selected,0,0))
+    assert(#EntityGetComponentIncludingDisabled(copy,"LuaComponent")==0 and not EntityHasTag(copy,"wand_good"))
+    assert(#EntityGetAllChildren(copy)==#EntityGetAllChildren(e))
+
+    local adapter=dofile("mods/noita_hideout/files/deepend_wands.lua")
+    local anonymous=entity("??sav/player.xml")
+    local asset="data/items_gfx/wands/wand_0012.png"
+    local ability=EntityAddComponent2(anonymous,"AbilityComponent",{ui_name="Rapid bolt wand",gun_level=101,sprite_file=asset})
+    local item=EntityAddComponent2(anonymous,"ItemComponent",{item_name="saved affix"})
+    for _,kind in ipairs({"Sprite","Hotspot","ItemAlchemy","ManaReloader","MaterialAreaChecker","SpriteParticleEmitter","Velocity"}) do
+        EntityAddComponent2(anonymous,kind.."Component",{})
+    end
+    local lamp=EntityAddComponent2(anonymous,"LightComponent",{r=255,g=0,b=0})
+    for i=1,2 do for _,kind in ipairs({"spray","digger"}) do
+        EntityAddComponent2(anonymous,"AudioLoopComponent",{file="data/audio/Desktop/projectiles.bank",event_name="player_projectiles/"..kind.."/loop"})
+    end end
+    assert(adapter.legacy(anonymous,ability,item)==level)
+    ComponentSetValue2(lamp,"b",10)
+    assert(not adapter.legacy(anonymous,ability,item))
+    ComponentSetValue2(ability,"gun_level",3)
+    local dormant=EntityAddComponent2(anonymous,"LuaComponent",{script_source_file="data/scripts/gun/procedural/wand_level_01.lua",
+        execute_on_added=true,remove_after_executed=true})
+    assert(not adapter.legacy(anonymous,ability,item))
+    EntitySetComponentIsEnabled(anonymous,dormant,false)
+    assert(adapter.legacy(anonymous,ability,item)==prefix.."wand_empty.xml")
+    ComponentSetValue2(dormant,"script_kick","mods/example/kick.lua")
+    assert(not pcall(adapter.legacy,anonymous,ability,item))
+
+    local sword=entity(adapter.sword)
+    local hand=EntityAddComponent2(sword,"LuaComponent",{_tags="enabled_in_hand",script_source_file=adapter.swordScript,execute_every_n_frame=1})
+    local function emitter(id)
+        return EntityAddComponent2(id,"ParticleEmitterComponent",{_tags="enabled_in_hand",gravity={0,0},
+            create_real_particles=false,emitted_material_name="spark_blue",m_next_emit_frame=397})
+    end
+    function EntityLoad(path)
+        assert(path=="mods/noita_hideout/files/deepend_sword_emitter.xml")
+        local probe=entity(path)
+        emitter(probe)
+        return probe
+    end
+    local fx=emitter(sword)
+    ComponentSetValue2(fx,"m_next_emit_frame",723)
+    local seen={}
+    assert(adapter.script(hand,adapter.sword,seen) and adapter.particle(fx,adapter.sword,seen))
+    assert(not pcall(adapter.finish,sword,adapter.sword,seen))
+    for i,action in ipairs({"DE_F_T_L","NOLLA","DE_TELEPORT_PROJECTILE_GRENADE"}) do
+        local variable=EntityAddComponent2(sword,"VariableStorageComponent",{name="always_cast_action_"..i,
+            _tags="always_cast_action",value_string=action,value_int=0,value_float=0,value_bool=false})
+        assert(adapter.variable(variable,adapter.sword,seen))
+        assert(not pcall(adapter.variable,variable,adapter.sword,seen))
+        ComponentSetValue2(variable,"value_string","BOMB")
+        assert(not pcall(adapter.variable,variable,adapter.sword,{}))
+    end
+    assert(adapter.finish(sword,adapter.sword,seen))
+    ComponentSetValue2(fx,"gravity",0,2)
+    assert(not pcall(adapter.particle,fx,adapter.sword,{}))
+    ComponentSetValue2(fx,"gravity",0,0)
+    ComponentSetValue2(fx,"create_real_particles",true)
+    assert(not pcall(adapter.particle,fx,adapter.sword,{}))
+    assert(not adapter.particle(fx,level,{}))
+    EntityLoad,ModIsEnabled,EntityRemoveTag=vanillaLoad,oldEnabled,oldRemove
+    EntityGetTransform,EntitySetTransform,EntityApplyTransform=oldTransform,oldSet,oldApply
+end
+
 -- New Enemies can leave repeated hitbox backups on loose cards and wands.
 -- A snapshot must match an ordinary one while the original remains untouched.
 do

@@ -3,7 +3,9 @@
 -- Call loot_bonuses.activate(player, id) on successful use by the local player.
 -- Reusing an id refreshes it. EW mirrors the timer to the enemy's simulator.
 -- Other reward producers can query rerolls(player, event) under their own event.
+local salvageRates={enemy_kill={bag=0.25,tarot=0.25,red=0.25}}
 return {
     {id="salvage_bell",duration=15*60*60,tag="nh_salvage_bell",
-        events={enemy_kill={bag=0.25,tarot=0.25,red=0.25}}},
+        events=salvageRates},
+    {id="dragon_king_plunder",duration=30*60,events=salvageRates},
 }

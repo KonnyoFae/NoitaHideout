@@ -144,7 +144,8 @@ function NHNative.registerTranslations()
     for _,kind in ipairs(katanas.order) do
         local d=katanas.types[kind]
         labels[#labels+1]={"nh_hideout_"..kind,d.en,d.zh}
-        labels[#labels+1]={"nh_hideout_"..kind.."_desc",d.noteEn,d.noteZh}
+        -- Native wand panels measure this text even when they hide it.
+        labels[#labels+1]={"nh_hideout_"..kind.."_desc",d.briefEn,d.briefZh}
     end
     for _,d in ipairs(firearms.mods.order) do
         local zh,en=firearms.mods.description(d)

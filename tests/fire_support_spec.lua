@@ -315,6 +315,25 @@ do
         assert(not step() and not view() and shooter.eating_cells_per_frame==4)
     end
     assert(notices==#positions)
+    do
+        local enabled,readGlobal=ModIsEnabled,GlobalsGetValue
+        ModIsEnabled=function(name) return name=="deep_end" end
+        local deepSupport=dofile("mods/noita_hideout/files/fire_support.lua")
+        local reads=0
+        GlobalsGetValue=function(key,default)
+            if key=="nh_travel.deep_berth_live" then reads=reads+1; return "2" end
+            return readGlobal(key,default)
+        end
+        playerX,playerY=241,-1135
+        ctrl,pressCtrl=false,false
+        for _=1,60 do assert(not deepSupport.input(state,100,false)) end
+        assert(reads==0,"an idle data link should not look up the berth")
+        ctrl,pressCtrl=true,true
+        assert(not deepSupport.input(state,100,false) and notices==#positions+1 and reads==1,
+            "opening the data link inside a relocated ship must use the current berth")
+        ctrl,pressCtrl=false,false
+        ModIsEnabled,GlobalsGetValue=enabled,readGlobal
+    end
     -- Empty space below the stern is outside. Exiting with Ctrl held needs a new press.
     playerX,playerY=cabin.left+316,cabin.top+135
     assert(not step() and not view())

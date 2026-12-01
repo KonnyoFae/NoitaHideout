@@ -9,22 +9,6 @@ local function finite(n)
 end
 
 local function position(entity,x,y,angle,scale,flip)
-    -- The four animation frames occupy y=-15..13 relative to the grip.
-    -- Check the tip and both outer edges so an oblique wall also shortens
-    -- the visible arc, using the same terrain query as blade contact.
-    local dx,dy=math.cos(angle),math.sin(angle)
-    local ratio=1
-    for edge=-1,1 do
-        local vx=(64*dx-15*edge*dy)*scale
-        local vy=(64*dy+15*edge*dx)*scale
-        local blocked,hx,hy=RaytracePlatforms(x,y,x+vx,y+vy)
-        if blocked then
-            local length=math.sqrt(vx*vx+vy*vy)
-            local along=((hx-x)*vx+(hy-y)*vy)/length
-            ratio=math.min(ratio,math.max(0,(along-1)/length))
-        end
-    end
-    scale=math.max(0.0001,scale*ratio)
     local scaleY=(flip and flip<0 and -1 or 1)*scale
     EntitySetTransform(entity,x,y,angle,scale,scaleY)
     EntityApplyTransform(entity,x,y,angle,scale,scaleY)

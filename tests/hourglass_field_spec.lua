@@ -42,7 +42,15 @@ function EntityGetFirstComponent(id,kind,tag)
     for _,i in ipairs(EntityGetComponentIncludingDisabled(id,kind,tag)) do if components[i].enabled then return i end end
 end
 function EntityGetIsAlive(e) return entities[e] and entities[e].alive end
-function EntityGetRootEntity(e) return entities[e].parent end
+function EntityGetParent(e) return entities[e].parent~=e and entities[e].parent or 0 end
+function EntityGetRootEntity(e) return entities[e].parent==e and e or EntityGetRootEntity(entities[e].parent) end
+function EntityGetAllChildren(e)
+    local kids={}
+    for id,node in ipairs(entities) do if id~=e and node.alive and node.parent==e then kids[#kids+1]=id end end
+    return kids
+end
+function EntityGetName(e) return entities[e].name or "" end
+function EntitySetTransform(e,x,y) entities[e].x=x end
 function EntityHasTag(id,tag) return entities[id].tags[tag] or false end
 function EntityAddTag(e,t) entities[e].tags[t]=true end
 function EntityRemoveTag(e,t) entities[e].tags[t]=nil end

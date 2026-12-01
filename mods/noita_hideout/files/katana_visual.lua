@@ -126,6 +126,23 @@ function M.pose(player,weapon,kind,frame,action)
     -- positive avoids native matrix decomposition changing a left-facing angle.
     EntitySetTransform(record.mount,x,y,angle,1,1)
     EntityApplyTransform(record.mount,x,y,angle,1,1)
+    if action.flash then
+        if not record.light then
+            record.light=EntityAddComponent2(record.mount,"LightComponent",{r=255,g=16,b=12,radius=28,update_properties=true})
+            record.flashStart=frame
+        end
+        local phase=(frame-record.flashStart)%16
+        ComponentSetValue2(record.light,"radius",phase<7 and 28 or 8)
+        if phase==0 or phase==3 then
+            for offset=5,25,4 do
+                GameCreateCosmeticParticle("spark_red",x-math.cos(angle)*offset,y-math.sin(angle)*offset,
+                    2,0,-5,0,0.05,0.12,true,true,false,false,0,0)
+            end
+        end
+    elseif record.light then
+        EntityRemoveComponent(record.mount,record.light)
+        record.light=nil
+    end
     return x,y,angle
 end
 

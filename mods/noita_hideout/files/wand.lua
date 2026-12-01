@@ -8,7 +8,13 @@ local source_marker = "noita_hideout_wand_template"
 local transfer_marker = "noita_hideout_transfer_id"
 local unseen=dofile("mods/noita_hideout/files/unseen_hitbox.lua")
 local itemAI=dofile("mods/noita_hideout/files/item_ai_knowledge.lua")
+local deep=dofile("mods/noita_hideout/files/deepend_wands.lua")
 local templates = { [broom] = true }
+local proc="data/scripts/gun/procedural/"
+local generators={}
+for _,name in ipairs({"level_1_wand","starting_wand","starting_bomb_wand","starting_wand_daily","starting_bomb_wand_daily"}) do
+    generators[proc..name..".lua"]=true
+end
 local bases = {}
 for _, suffix in ipairs({"", "_rng", "_rng_daily"}) do
     templates[items .. "starting_wand" .. suffix .. ".xml"] = true
@@ -17,22 +23,29 @@ end
 for _, level in ipairs({"01", "02", "03", "04", "05", "06", "10"}) do
     templates[items .. "wand_level_" .. level .. ".xml"] = true
     templates[items .. "wand_unshuffle_" .. level .. ".xml"] = true
+    generators[proc.."wand_level_"..level..".lua"]=true
+    generators[proc.."wand_unshuffle_"..level..".lua"]=true
     if level ~= "10" then
         templates[items .. "wand_level_" .. level .. "_p.xml"] = true
         templates[items .. "wand_level_" .. level .. "_better.xml"] = true
         templates[items .. "wand_unshuffle_" .. level .. "_p.xml"] = true
+        generators[proc.."wand_level_"..level.."_better.lua"]=true
     end
 end
 
 local function supported(path)
     -- Fixed first-biome wands use numbered XMLs, separate from procedural templates.
-    return path and (templates[path] or path:match("^data/entities/items/wands/level_%d%d/wand_%d+%.xml$"))
+    return path and (templates[path] or path:match("^data/entities/items/wands/level_%d%d/wand_%d+%.xml$")
+        or (deep.templates[path] and deep.enabled()))
 end
 
 function NHWand.registerTemplates()
     -- Noita can serialize an inline wand under its parent's filename. A marker
     -- on the template follows that exact entity through pickup and save/reload.
-    for path in pairs(templates) do
+    local paths={}
+    for path in pairs(templates) do paths[path]=true end
+    if deep.enabled() then for path in pairs(deep.templates) do paths[path]=true end end
+    for path in pairs(paths) do
         if ModDoesFileExist(path) then
             local xml = ModTextFileGetContent(path) or ""
             local plain = xml:gsub("<!%-%-.-%-%->", "")
@@ -157,6 +170,8 @@ local function source(entity, ability, item)
     end
     local marked = marked_source(entity)
     if marked then return marked end
+    local special=deep.legacy(entity,ability,item)
+    if special then return special end
     local label = get(item, "item_name")
     if label == "$item_wand_varpuluuta" then
         for _, comp in ipairs(EntityGetComponentIncludingDisabled(entity, "LuaComponent") or {}) do
@@ -198,9 +213,9 @@ local function source(entity, ability, item)
     error("Unknown wand template: " .. (path ~= "" and path or "<inline>") .. " (" .. tostring(label) .. ", " .. sprite .. ")")
 end
 
-local function generator(c)
+local function generator(c,path)
     local src = get(c, "script_source_file") or ""
-    return src:match("^data/scripts/gun/procedural/[%w_]+%.lua$")
+    return (generators[src] or deep.initializer(path,src))
         and get(c, "execute_on_added") and get(c, "remove_after_executed")
 end
 
@@ -254,8 +269,10 @@ local function check_script(c, path)
             local file = get(c, key)
             if type(file) == "string" and file ~= "" then
                 found = true
-                if key == "script_source_file" and generator(c) then
-                    assert(not ComponentGetIsEnabled(c) or (get(c, "mTimesExecuted") or 0) > 0,
+                if key == "script_source_file" and generator(c,path) then
+                    -- Picking up a just-spawned item can disable a pending
+                    -- initializer before it has generated the actual deck.
+                    assert((not deep.enabled() and not ComponentGetIsEnabled(c)) or (get(c, "mTimesExecuted") or 0) > 0,
                         "Wand is still generating: " .. file)
                 else
                     local valid = wand_callbacks[key] == file or (key == "script_source_file" and path == broom and file == broom_script)
@@ -268,7 +285,7 @@ local function check_script(c, path)
     assert(found or not ComponentGetIsEnabled(c), "Unsupported empty wand script")
 end
 
-local function check_root(entity, path)
+local function check_root(entity, path, plainVariant)
     local editor,backups,hasHelper,shop
     local seen={}
     for _, c in ipairs(EntityGetAllComponents(entity)) do
@@ -279,7 +296,8 @@ local function check_root(entity, path)
             seen.aiKnowledge=itemAI.capture(c,seen.aiKnowledge)
         elseif t == "LuaComponent" then
             if get(c,"script_item_picked_up")==shop_pickup then shop=wand_shop_component(c,shop)
-            elseif unseen.restoreScript(c) then hasHelper=true else check_script(c, path) end
+            elseif unseen.restoreScript(c) then hasHelper=true
+            elseif not deep.script(c,path,seen) then check_script(c, path) end
         elseif t == "ItemCostComponent" then
             assert(get(c, "cost") == 0, "Cannot store a wand with an outstanding shop price")
         elseif t == "VariableStorageComponent" then
@@ -294,17 +312,21 @@ local function check_root(entity, path)
                 values._tags = ComponentGetTags(c) or ""
                 editor = editor or {}
                 editor[#editor + 1] = {values = values, enabled = ComponentGetIsEnabled(c)}
-            else
+            elseif not deep.variable(c,path,seen) then
                 assert(name == source_marker or name == transfer_marker, "Unsupported wand variable: " .. tostring(name))
             end
+        elseif t=="ParticleEmitterComponent" and deep.particle(c,path,seen) then
+            -- The native sword template restores this verified cosmetic emitter.
         else
             assert(root_types[t], "Unsupported wand component: " .. t)
         end
     end
     unseen.check(entity,true,backups,hasHelper)
-    return editor,shop and ComponentGetIsEnabled(shop),itemAI.forStorage(seen.aiKnowledge,"wand",entity,path)
+    local variant=(deep.enabled() or plainVariant) and deep.finish(entity,path,seen) or nil
+    return editor,shop and ComponentGetIsEnabled(shop),itemAI.forStorage(seen.aiKnowledge,"wand",entity,path),variant
 end
 
+local deepCards=dofile("mods/noita_hideout/files/deepend_cards.lua")
 local stock_pickups,stock_card_templates = {},{}
 
 local function card_pickup(c, id)
@@ -324,14 +346,15 @@ local function card_pickup(c, id)
     return file, settings
 end
 
-local function card_scripts(entity,capturing)
+local function card_scripts(entity,capturing,id)
     local all=EntityGetComponentIncludingDisabled(entity,"LuaComponent") or {}
     local ew=NHEWItems and NHEWItems.enabled()
-    if not (capturing or ew) then return all end
+    local spec=deepCards.spec(id)
+    if not (spec or capturing or ew) then return all end
     local scripts,hasHelper={},false
     for _,c in ipairs(all) do
         if capturing and unseen.restoreScript(c) then hasHelper=true
-        elseif not (ew and NHEWItems.metadata(c,"LuaComponent")) then scripts[#scripts+1]=c end
+        elseif not deepCards.script(spec,c) and not (ew and NHEWItems.metadata(c,"LuaComponent")) then scripts[#scripts+1]=c end
     end
     return scripts,hasHelper
 end
@@ -342,7 +365,7 @@ local function default_pickups(id, x, y)
     assert(probe and probe ~= 0, "Unavailable spell: " .. id)
     local ok, profile, stockTemplate = pcall(function()
         local result = {}
-        for _, c in ipairs(card_scripts(probe)) do
+        for _, c in ipairs(card_scripts(probe,false,id)) do
             local file, settings = card_pickup(c, id)
             assert(not result[file], "Duplicate spell pickup callback: " .. id)
             result[file] = settings
@@ -363,7 +386,7 @@ end
 
 local function pickup_states(entity, id, backups)
     local states
-    local scripts,hasHelper=card_scripts(entity,true)
+    local scripts,hasHelper=card_scripts(entity,true,id)
     if unseen.check(entity,false,backups,hasHelper) then
         -- A reloaded inventory card can inherit the player's virtual XML
         -- filename. Check what this action actually creates on withdrawal.
@@ -394,7 +417,9 @@ local function capture_card(entity, action)
     assert(not first(entity, "ItemCostComponent"), "Cannot store a shop spell")
     local id = get(action, "action_id")
     assert(type(id) == "string" and id ~= "", "Spell has no action ID")
-    assert(not (EntityGetAllChildren(entity) or {})[1], "Unsupported spell attachment: " .. id)
+    local spec=deepCards.spec(id)
+    local deepend=spec and deepCards.capture(entity,id,spec) or nil
+    assert(spec or not (EntityGetAllChildren(entity) or {})[1], "Unsupported spell attachment: " .. id)
     local stack,backups
     local seen={}
     for _, var in ipairs(EntityGetComponentIncludingDisabled(entity,"VariableStorageComponent") or {}) do
@@ -405,7 +430,7 @@ local function capture_card(entity, action)
         elseif name == "stackable_spells_count" then
             stack = get(var,"value_int")
             assert(stack >= 1 and stack == math.floor(stack), "Invalid spell stack")
-        else assert(name == transfer_marker or (NHEWItems and NHEWItems.metadata(var,"VariableStorageComponent",seen)),
+        else assert(deepCards.counter(spec,var) or name == transfer_marker or (NHEWItems and NHEWItems.metadata(var,"VariableStorageComponent",seen)),
             "Unsupported spell variable: " .. tostring(name)) end
     end
     local item = required(entity, "ItemComponent")
@@ -414,14 +439,15 @@ local function capture_card(entity, action)
     if NHEWItems and NHEWItems.enabled() then
         data.permanently_attached=NHEWItems.originalPermanent(entity,data.permanently_attached)
     end
-    return {id = id, stack = stack, x = x, y = y, item = data, pickups = pickup_states(entity, id, backups)}
+    return {id = id, stack = stack, x = x, y = y, item = data, pickups = pickup_states(entity, id, backups),deepend=deepend}
 end
 
-local function capture(entity)
+local function capture(entity,plainVariant)
     local ability, item = required(entity, "AbilityComponent"), required(entity, "ItemComponent")
     assert(get(ability, "use_gun_script"), "Hold a wand")
     local path = source(entity, ability, item)
-    local editor,shopPickup,aiKnowledge = check_root(entity, path)
+    local editor,shopPickup,aiKnowledge,variant = check_root(entity, path, plainVariant)
+    if variant and get(item,"is_all_spells_book")==true then variant.allSpellsBook=true end
     local sprite = required(entity, "SpriteComponent", "item")
     local hotspot = required(entity, "HotspotComponent", "shoot_pos")
     local tip_x, tip_y = get(hotspot, "offset")
@@ -450,9 +476,10 @@ local function capture(entity)
     local frame = GameGetFrameNum()
     local name = get(item, "always_use_item_name_in_ui") and get(item, "item_name") or get(ability, "ui_name")
     -- Native generation can tint the ground light purple on a rare wand.
-    local light=path:match("^data/entities/items/wand_level_0[123]%.xml$") and first(entity,"LightComponent")
+    local light=(variant or path:match("^data/entities/items/wand_level_0[123]%.xml$")) and first(entity,"LightComponent")
+    if light and variant and get(light,"update_properties")==false then variant.updateLight=false end
     return {kind = "wand", name = name, template = path, editor = editor, shopPickup = shopPickup, aiKnowledge=aiKnowledge,
-        cards = cards, cleaner = cleaner, tags = wand_tags(entity),
+        cards = cards, cleaner = cleaner, tags = wand_tags(entity), deepend=variant,
         light=light and fields(light,{"r","g","b"}) or nil,
         entity_name = EntityGetName(entity), ability = fields(ability, ability_fields),
         item = fields(item, item_fields), sprite = canonical_sprite(fields(sprite, sprite_fields)), tip = {tip_x, tip_y},
@@ -467,11 +494,11 @@ function NHWand.capture(entity)
     return nil, tostring(result)
 end
 
-local function prepare(entity)
+local function prepare(entity,path)
     -- Depending on load timing, procedural setup may already have made cards
     -- or its execute_on_added script may still be waiting for the next tick.
     for _, c in ipairs(EntityGetComponentIncludingDisabled(entity, "LuaComponent") or {}) do
-        if generator(c) then
+        if (generator(c,path) and not deep.dormant(path,c)) or (deep.tower(path) and get(c,"script_item_picked_up")==deep.choice) then
             EntityRemoveComponent(entity, c)
         end
     end
@@ -495,8 +522,9 @@ local function configure_card(child, card, restoring)
     EntitySetComponentsWithTagEnabled(child, "enabled_in_hand", false)
     EntitySetComponentsWithTagEnabled(child, "enabled_in_world", false)
     if restoring then
+        if card.deepend then deepCards.restore(child,card.id,card.deepend) end
         local needs_shop = card.pickups and card.pickups[shop_pickup] ~= nil
-        for _, c in ipairs(card_scripts(child)) do
+        for _, c in ipairs(card_scripts(child,false,card.id)) do
             local file = card_pickup(c, card.id)
             if file == shop_pickup then needs_shop = false end
             local enabled = card.pickups and card.pickups[file]
@@ -513,6 +541,7 @@ local function configure_card(child, card, restoring)
 end
 
 local function add_card(entity, card, x, y, restoring)
+    assert(not card.deepend or deepCards.spec(card.id),"Deepend must be enabled to restore this spell.")
     local child = CreateItemActionEntity(card.id, x, y)
     assert(child and child ~= 0, "Unavailable spell: " .. card.id)
     EntityAddChild(entity, child)
@@ -536,6 +565,9 @@ function NHSpell.capture(entity)
 end
 
 function NHSpell.restore(record,x,y)
+    if record.card.deepend and not deepCards.spec(record.card.id) then
+        return nil,"Deepend must be enabled to restore this spell."
+    end
     local child = CreateItemActionEntity(record.card.id,x,y)
     if not child or child == 0 then return nil, "Unavailable spell: " .. record.card.id end
     -- A crafted card uses the factory's pickup scripts. Captured cards replay their saved script state.
@@ -551,7 +583,7 @@ local function build(path, x, y, configure)
         assert(supported(path), "Unsupported wand template: " .. tostring(path))
         entity = EntityLoad(path, x, y)
         assert(entity and entity ~= 0, "Wand template unavailable")
-        configure(entity, prepare(entity))
+        configure(entity, prepare(entity,path))
     end)
     if ok then return entity end
     if entity and entity ~= 0 then EntityKill(entity) end
@@ -603,6 +635,7 @@ local function restore_wand_shop(entity,enabled)
 end
 
 function NHWand.restore(data, x, y)
+    if deep.required(data) and not deep.enabled() then return nil,"Deepend must be enabled to restore this wand." end
     if data.discovery then
         local preset=NHDragonLoot.wandItem(data.discovery)
         if not preset then return nil,"Unknown dragon nest wand." end
@@ -624,7 +657,7 @@ function NHWand.restore(data, x, y)
         if data.light then
             local light=required(entity,"LightComponent")
             apply(light,data.light)
-            set(light,"update_properties",true)
+            set(light,"update_properties",not (data.deepend and data.deepend.updateLight==false))
         end
         apply(ability, data.ability)
         for _, object in ipairs({"gun_config", "gunaction_config"}) do
@@ -632,7 +665,12 @@ function NHWand.restore(data, x, y)
         end
         set(ability, "mNextFrameUsable", GameGetFrameNum() + data.cast_wait)
         set(ability, "mReloadNextFrameUsable", GameGetFrameNum() + data.reload_wait)
-        apply(required(entity, "ItemComponent"), data.item)
+        local item=required(entity,"ItemComponent")
+        apply(item, data.item)
+        if data.deepend then
+            deep.restore(entity,data.deepend,data.template)
+            if data.deepend.allSpellsBook then set(item,"is_all_spells_book",true) end
+        end
         local sprite = required(entity, "SpriteComponent", "item")
         apply(sprite, data.sprite)
         EntityRefreshSprite(entity, sprite)
@@ -662,10 +700,18 @@ function NHWand.restore(data, x, y)
         -- Some setters report engine errors without raising a Lua error.
         -- Re-read the actual clone before the transfer retires its stash entry.
         itemAI.restore(entity,data.aiKnowledge)
-        local actual=capture(entity)
+        local actual=capture(entity,data.deepend~=nil)
+        -- Older records predate Deepend support. The loaded template now
+        -- supplies its stock behavior, just as it would on a fresh drop.
+        if not data.deepend then actual.deepend=nil end
         if not data.light then actual.light=nil end -- Older records omit the native ground light.
         -- AI fields and tags were verified on the entity above, accounting for implicit defaults.
         actual.aiKnowledge=data.aiKnowledge
+        -- Earlier records contain the native card fields only. The current
+        -- spell factory supplies any newly installed passive effect.
+        for i,card in ipairs(data.cards) do
+            if not card.deepend and actual.cards[i] then actual.cards[i].deepend=nil end
+        end
         verify_values(data,actual,"wand")
     end)
 end

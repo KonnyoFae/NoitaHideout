@@ -1,7 +1,7 @@
 dofile("data/scripts/lib/mod_settings.lua")
 
 local mod_id = "noita_hideout"
-mod_settings_version = 1
+mod_settings_version = 2
 mod_settings = {
     {
         id = "ew_rescue_mode",
@@ -9,7 +9,7 @@ mod_settings = {
         ui_description = "重启联机后全房生效。增援模式下死亡后直接等待空投；原生模式下由队友击败替身复活。\nApplies to the lobby on restart. Wait for a drop pod in reinforcement mode, or defeat the Notplayer to revive in EW mode.",
         value_default = "pod",
         values = {{"pod","呼叫增援 / Call Reinforcements"},{"native","EW 原生救援 / EW revival"}},
-        scope = MOD_SETTING_SCOPE_RESTART,
+        scope = MOD_SETTING_SCOPE_RUNTIME_RESTART,
     },
     {
         id = "return_key",
@@ -26,11 +26,20 @@ mod_settings = {
         scope = MOD_SETTING_SCOPE_RUNTIME,
     },
     {
-        id = "test_tools",
-        ui_name = "测试物资 / Test supplies",
-        ui_description = "在出生点或圣山存取点领取召唤卡、空卡片夹、测试针剂包或魔杖与混合瓶。",
-        value_default = true,
-        scope = MOD_SETTING_SCOPE_RUNTIME,
+        category_id = "development",
+        ui_name = "开发与测试 / Development and testing",
+        ui_description = "测试入口默认隐藏；开启不会重置已有存档。 / Test tools are hidden by default; enabling them does not reset your save.",
+        foldable = true,
+        _folded = true,
+        settings = {
+            {
+                id = "developer_tools",
+                ui_name = "显示测试物资页 / Show test supplies",
+                ui_description = "仅在需要测试时开启。出生点或圣山终端将显示测试物资页，提供测试针剂包、召唤卡和样品。\nEnable only for testing. Adds test supplies to the hideout panel at a terminal.",
+                value_default = false,
+                scope = MOD_SETTING_SCOPE_RUNTIME,
+            },
+        },
     },
 }
 

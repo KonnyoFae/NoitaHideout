@@ -6,6 +6,7 @@ end
 local expeditions=dofile(files.."ew_expeditions.lua")
 dofile_once(files.."ew_items.lua")
 local storm = dofile(files .. "storm/runtime.lua")
+local deependDay,deependDayPending
 dofile_once(files .. "store.lua")
 dofile_once(files .. "bank.lua")
 dofile_once(files .. "workshop_clock.lua")
@@ -72,7 +73,7 @@ function OnModInit()
     dofile(files .. "storm/register.lua")
     ModRegisterAudioEventMappings(files.."reactor_audio/events.txt")
     dofile(files .. "loot_spawn_sources.lua")()
-    ammoRuntime.registerStaff()
+    ammoRuntime.registerControllers()
     NHFirearms.modes.register(NHFirearms.mods)
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."firearm_actions.lua")
     ModLuaFileAppend("data/scripts/items/gold_pickup.lua",files.."ammo_gold.lua")
@@ -89,6 +90,11 @@ function OnModInit()
 end
 
 function OnModPostInit()
+    if ModIsEnabled("deep_end") then
+        deependDay=dofile(files.."deepend_day.lua")
+        deependDay.patchRewards()
+        deependDayPending=true
+    end
     dofile(files.."tarot_sight_shader.lua")
     if not ModIsEnabled("new_enemies") then return end
     dofile(files.."tarot_sight_ne.lua")()
@@ -139,6 +145,15 @@ local function tr(zh, en)
 end
 
 local error_translations = {
+    ["Committed hideout data missing; restore matching settings and save data."]="已保存的藏身处档案数据缺失，已停止读取。请恢复同一份完整存档备份。",
+    ["Latest committed hideout snapshot unavailable; restore a matching backup"]="最新藏身处档案无法通过校验，已停止读取。请保留现状并恢复完整备份。",
+    ["Hideout revision missing; restore a matching backup"]="藏身处档案记录不完整，已停止读取。请恢复匹配的完整备份。",
+    ["Save profile directory missing. Restore matching settings."]="当前存档与藏身处档案目录不匹配，请恢复同一份完整备份。",
+    ["Newer hideout profile. Update the mod."]="档案由更新版本的藏身处创建，请先更新模组。",
+    ["Settings readback failed"]="本次保存未通过读回校验，操作未完成。请保留存档并检查游戏保存状态。",
+    ["Profile changed. Reload and retry."]="档案已被其他操作更新，请重新打开藏身处后重试。",
+    ["Prototype profile exceeds 1 MiB"]="个人档案已达 1 MiB 上限。请先取出物品腾出空间，再重试。",
+    ["Hideout profile needs room to finish its deposit (1 MiB)"]="个人档案空间不足，需为待完成的入库保留空间。请先取出仓库物品后重试。",
     ["A charged shield is required."]="请装备至少还有半格充能的护盾。",
     ["Not enough shield charge."]="护盾充能不足，开启斩夺需要半格护盾。",
     ["Pick up this item before storing it."]="请先用原版交互拾取，再从自己的物品栏存入。",
@@ -297,6 +312,13 @@ local error_translations = {
     ["Unsupported wand template"] = "未适配的魔杖模板",
     ["Unknown wand template"] = "未能识别魔杖模板",
     ["Unsupported wand script"] = "魔杖带有无法还原的脚本",
+    ["Deepend must be enabled to restore this wand."] = "请启用深渊模组后再取出这根魔杖，仓库记录已保留。",
+    ["Deepend must be enabled to restore this spell."] = "请启用深渊模组后再取出这张法术，仓库记录已保留。",
+    ["Deepend sword is missing its native behavior."] = "深渊剑杖缺少原有的手持效果，已保留原杖。",
+    ["Could not verify Deepend sword particles"] = "无法确认深渊剑杖的粒子组件",
+    ["Could not verify Deepend wand script"] = "无法确认深渊魔杖的脚本设置",
+    ["Unsupported Deepend spell configuration"] = "这张深渊法术的组件与原有模板不符",
+    ["Deepend scope has a pending shot"] = "深渊瞄准镜正准备射击，请等射击结束后再存入。",
     ["Duplicate wand shop pickup effect."] = "魔杖带有重复的商店拾取特效。",
     ["Could not verify the shop pickup effect."] = "无法核实商店拾取特效。",
     ["Invalid wand shop pickup state."] = "魔杖的商店拾取特效状态无效。",
@@ -657,7 +679,7 @@ local function stored_view(entry)
         end
     end
     return {id=entry.id,kind=item.kind,name=item_label(entry),potion=potion,relic=item.relic,capacity=wallet and wallet.capacity,
-        actionId=item.card and item.card.id,relics=relics,charge=item.charge,reserve=item.reserve,rounds=item.rounds,
+        actionId=item.card and item.card.id,relics=relics,charge=item.charge,reserve=item.reserve,rounds=item.rounds,mode=item.mode,
         icon=potion and NHPotion.inventoryIcon(potion) or (item.kind=="dose" and NHInjectors.get(item.subtype).icon)
             or (wallet and wallet.icon) or (equipment and equipment.icon) or (NHLootBags.types[item.kind] or {}).icon
             or (NHStormProducts.types[item.kind] or {}).icon or item.icon or (item.sprite and item.sprite.image_file) or NHProducts.icons[item.kind],
@@ -1312,7 +1334,7 @@ local function workshop_action(player,action,index)
         if commit_edit(NHStore.craft,"合成完成，成品已入库。","Craft complete. Output delivered to storage.",index and index.id) then
             NHClock.observe(state,GameGetFrameNum())
         end
-    elseif ModSettingGet("noita_hideout.test_tools") ~= false then
+    elseif ModSettingGet("noita_hideout.developer_tools") == true then
         if action == "restock" then
             commit_edit(NHStore.restock, "测试针剂包已重发，内有两支。", "Test pouch reissued with two doses.")
         elseif action == "test_cards" then
@@ -1768,6 +1790,7 @@ local function suppress_item_input(player)
 end
 
 function OnWorldInitialized()
+    deependDayPending=deependDay~=nil
     tarotSight.reset(true)
     storm.preloadAudio()
     local newBagsOnly = "noita_hideout.floating_bags_from_start"
@@ -1875,7 +1898,8 @@ function OnWorldPreUpdate()
         if migrateSupportGuns and GameGetFrameNum()%180==0 then migrateSupportGuns(player) end
         NHNative.refreshLinkArt()
         NHStormProducts.refreshLegacyItems(player)
-        for _,kind in ipairs({"scatter_revolver","marksman_rifle","battle_staff","hunting_bow"}) do
+        NHKatanas.refreshLoadedCards()
+        for _,kind in ipairs(NHFirearms.weaponOrder) do
             for _,id in ipairs(EntityGetWithTag("noita_hideout_"..kind) or {}) do
                 NHFirearms.ensureBuiltInAction(id,kind)
                 if kind=="battle_staff" then NHFirearms.repairStaff(id,player)
@@ -1964,6 +1988,7 @@ function OnWorldPreUpdate()
 end
 
 function OnWorldPostUpdate()
+    if deependDayPending and deependDay.update() then deependDayPending=false end
     local player = current_player()
     if not player then katanaRuntime.reset() end
     fireSupport.finishInput()
@@ -2051,12 +2076,18 @@ function OnWorldPostUpdate()
     if not state then return end
     if not inventory_open and not opened then pickup_press(player,true) end
     if not ammoRuntime.gold(state,commit_edit) then return end
-    local katanaView=katanaRuntime.update(state,player,commit_edit,not inventory_open and not opened)
-    if not state then return end
+    local katanaView,katanaUpdated
+    local weaponEnabled=not inventory_open and not opened
+    local function updateKatana(ctx)
+        katanaUpdated=true
+        katanaView=katanaRuntime.update(state,player,commit_edit,weaponEnabled,ctx)
+    end
     local ammoKey=tonumber(ModSettingGet("noita_hideout.ammo_key")) or 5
     if ammoKey==21 then ammoKey=5 end
-    local ammoView,castMimic=ammoRuntime.update(state,player,commit_edit,{enabled=not inventory_open and not opened,canMimic=shieldRuntime.canMimic,
+    local ammoView,castMimic=ammoRuntime.update(state,player,commit_edit,{enabled=weaponEnabled,canMimic=shieldRuntime.canMimic,updateKatana=updateKatana,
         pressed=InputIsKeyJustDown(ammoKey),down=InputIsKeyDown and InputIsKeyDown(ammoKey),reload=InputIsKeyJustDown(21),keyName=string.char(65+ammoKey-4)})
+    if not state then return end
+    if not katanaUpdated then updateKatana() end
     if not state then return end
     pickup.finishPickups(state,player)
     fireSupport.update(state,player,commit_edit,report)
@@ -2101,6 +2132,7 @@ function OnWorldPostUpdate()
     -- Discoveries made outside the hideout can unlock vanilla spells without changing its inventory.
     if case_open and (not was_case_open or (nearby and model_cache and not model_cache.near)) then model_cache=nil end
     local model = opened and inventory_view() or {}
+    model.storageHealth = opened and NHStore.health() or nil
     model.fireSupport=not opened and fireSupport.view(state,player) or nil
     model.travel=(case_open or not opened) and travel.view() or nil
     model.ammo=ammoView
@@ -2163,7 +2195,7 @@ function OnWorldPostUpdate()
     model.surgery=NHSurgery.view()
 
     if case_open and NHPerks.enabled then NHPerks.view(state,player,model) end
-    model.debug = opened and ModSettingGet("noita_hideout.test_tools") ~= false
+    model.debug = opened and ModSettingGet("noita_hideout.developer_tools") == true
     NHUI.draw(model, function(action, index)
         -- Ignore transfers on the frame that opens the panel.
         if was_open and opened and (not case_open or was_case_open) then dispatch(player, action, index) end

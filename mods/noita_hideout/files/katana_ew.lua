@@ -4,6 +4,7 @@ local root="mods/noita_hideout/files/"
 local api=dofile_once("mods/quant.ew/files/api/ew_api.lua")
 local rpc=api.new_rpc_namespace("nh_katana")
 local combat=dofile_once(root.."katana_combat.lua")
+local terrain=dofile(root.."katana_terrain.lua")
 local fields=dofile_once(root.."katana_field.lua")
 local rewards=dofile_once(root.."katana_rewards.lua")
 local visual=dofile_once(root.."katana_visual.lua")
@@ -41,12 +42,16 @@ local function heldKatana(player)
 end
 local function attackProfile(a)
     local def=K.types[a.kind]
+    if a.slaying~=nil and (type(a.slaying)~="boolean" or (a.slaying and not def.slayingFraction)) then return end
     for _,prefix in ipairs({"quick","heavy","dash"}) do
         local damage,width,reach,visual=def[prefix.."Damage"],def[prefix.."Width"],def[prefix.."Reach"],def[prefix.."FxReach"]
+        if damage and a.empowered==true then damage=damage*K.aura.damageMult end
         if damage and width and reach and visual and math.abs(a.damage-damage)<0.0001
             and math.abs(a.width-width)<0.0001 and math.abs(a.fxReach-visual)<0.0001 then
             local distance=def[prefix.."Lunge"] or def[prefix.."Distance"] or 0
             local frames=def[prefix.."LungeFrames"] or def[prefix.."Frames"] or 1
+            if a.burst and (a.burst~=def.heavyBurst or prefix~="heavy" or a.plunder) then return end
+            if a.empowered==true then distance=distance*2 end
             return prefix,reach,2*distance/(frames+1)
         end
     end
@@ -59,36 +64,32 @@ rpc.opts_reliable()
 function rpc.attack(world,boot,sequence,a)
     local peer=accept("attack",world,boot,sequence)
     if not peer or type(a)~="table" or not K.types[a.kind] or type(a.token)~="string" or #a.token>100
-        or not a.token:match("^nh_katana/%d+/%d+/%d+$") or not finite(a.damage,8) or a.damage<=0
-        or not finite(a.width,24) or a.width<=0 or not finite(a.fxReach,150) or a.fxReach<=0 then return end
+        or not a.token:match("^nh_katana/%d+/%d+/%d+$") or not finite(a.damage,12) or a.damage<=0
+        or not finite(a.width,48) or a.width<=0 or not finite(a.fxReach,150) or a.fxReach<=0 then return end
     for _,key in ipairs({"x1","y1","x2","y2","fxX","fxY"}) do if not finite(a[key],10000000) then return end end
     local dx,dy=a.x2-a.fxX,a.y2-a.fxY
     local length=math.sqrt(dx*dx+dy*dy)
     local px,py=EntityGetTransform(peer.entity)
-    if length<0.0001 or length>150 or (a.x1-px)^2+(a.y1-py)^2>256^2 then return end
+    if length<0.0001 or length>181 or (a.x1-px)^2+(a.y1-py)^2>256^2 then return end
     local profile,reach,maxStep=attackProfile(a)
     if not profile then return end
     local nx,ny=dx/length,dy/length
     local mx,my=a.fxX-a.x1,a.fxY-a.y1
-    local moved=mx*nx+my*ny
-    local offAxis=math.abs(mx*ny-my*nx)
-    -- Terrain may project a shallow downward step onto the ground. The blade
-    -- still points from the new hand to its tip, independently of that motion.
-    -- Receipt-time terrain can differ, so validate its bounded projection cone.
-    -- Allow one pixel for native float positions at distant world coordinates.
-    if math.abs(length-reach)>1 or mx*mx+my*my>(maxStep+1)^2 then return end
-    local straight=moved>= -1 and moved<=maxStep+1 and offAxis<=1
-    local projected=false
-    if ny>0 and ny<=0.350001 then
-        local along=mx/nx -- This angle range guarantees |nx| >= 0.93.
-        projected=along>= -1 and along<=maxStep+1 and my>= -1 and my<=ny*math.max(0,along)+1
+    if math.abs(length-reach)>1 then return end
+    if a.levelTakeoff==true then
+        if ny< -1/reach then return end
+        maxStep=maxStep*math.abs(nx)
+        nx,ny=nx<0 and -1 or 1,0
     end
-    if not straight and not projected then return end
+    if not terrain.validTravel(mx,my,nx,ny,maxStep,reach) then return end
     local key=peer.peer_id.."/"..boot.."/"..a.token
     local entry=hits[key]
-    if entry and (entry.kind~=a.kind or entry.profile~=profile or entry.plunder~=(a.plunder==true)) then return end
+    if entry and (entry.kind~=a.kind or entry.profile~=profile or entry.plunder~=(a.plunder==true)
+        or entry.slaying~=(a.slaying==true) or entry.levelTakeoff~=(a.levelTakeoff==true)
+        or entry.empowered~=(a.empowered==true) or entry.burst~=a.burst) then return end
     if not entry then
-        entry={targets={},expires=GameGetFrameNum()+120,kind=a.kind,profile=profile,plunder=a.plunder==true}
+        entry={targets={},expires=GameGetFrameNum()+120,kind=a.kind,profile=profile,
+            plunder=a.plunder==true,slaying=a.slaying==true,levelTakeoff=a.levelTakeoff==true,empowered=a.empowered==true,burst=a.burst}
         hits[key]=entry
     end
     combat.apply(peer.entity,a,entry.targets)

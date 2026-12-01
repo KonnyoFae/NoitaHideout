@@ -113,6 +113,31 @@ local function packet(kind,prefix,x,y,step,dx,dy,index)
         fxX=x+dx*step,fxY=y+dy*step,fxReach=def[prefix.."FxReach"],
         width=def[prefix.."Width"],damage=def[prefix.."Damage"],showFx=true,plunder=false}
 end
+do
+    local base=calls.attack
+    local event=packet("dragon_king","quick",0,-4,0,1,0,950)
+    event.slaying=true;sendAttack(event)
+    assert(calls.attack==base+1 and lastAttack.slaying)
+    local fx=calls.follow
+    event.slaying=false;sendAttack(event)
+    assert(calls.follow==fx,"a swing cannot change its damage rule mid-flight")
+    local other=packet("hf_blade","quick",0,-4,0,1,0,951)
+    other.slaying=true;sendAttack(other)
+    event.token="nh_katana/2/200/952";event.slaying=0.34;sendAttack(event)
+    assert(calls.attack==base+1,"invalid percentage damage flag accepted")
+end
+for index,kind in ipairs({"hf_blade","hf_murasama"}) do
+    local d=K.types[kind]
+    local maxStep=4*d.heavyLunge/(d.heavyLungeFrames+1)
+    local e=packet(kind,"heavy",0,-4,maxStep,1,0,810+index)
+    e.burst,e.empowered,e.damage=d.heavyBurst,true,e.damage*K.aura.damageMult
+    local before=calls.attack
+    sendAttack(e)
+    assert(calls.attack==before+1,"replica rejected legitimate empowered explosive slash")
+    e.token="nh_katana/2/200/"..(820+index);e.burst=kind=="hf_blade" and "glitter" or "shock"
+    sendAttack(e)
+    assert(calls.attack==before+1,"replica accepted the other sword's delayed payload")
+end
 for index,variant in ipairs({{"hf_blade","quick"},{"hf_blade","heavy"},{"hf_murasama","quick"},
     {"hf_murasama","dash"},{"dragon_king","quick"},{"dragon_king","dash"}}) do
     local kind,prefix=unpack(variant)
@@ -172,7 +197,7 @@ for _,variant in ipairs({{"hf_blade","quick"},{"hf_blade","heavy"},{"hf_murasama
     end
 end
 local projectionInvalid={
-    function(e) e.fxY=e.y1-3;e.y2=e.fxY+0.3*80 end,
+    function(e) e.fxY=e.y1-8;e.y2=e.fxY+0.3*80 end,
     function(e) e.fxY=e.y1+18;e.y2=e.fxY+0.3*80 end,
     function(e) e.fxX=-5;e.x2=e.fxX+math.sqrt(1-0.3^2)*80 end,
     function(e) e.fxX=e.fxX+8;e.x2=e.x2+8 end,
@@ -190,7 +215,41 @@ for _,ny in ipairs({-0.3,0.36,0.8}) do
     local e=projectedPacket("dragon_king","dash",ny,1,0,320/9)
     local before=calls.attack
     sendAttack(e)
-    assert(calls.attack==before,"horizontal projection accepted for upward or steep downward aim")
+    assert(calls.attack==before+1,"horizontal slide was rejected at a ceiling or floor")
+end
+for _,offset in ipairs({-5,5}) do
+    local e=projectedPacket("dragon_king","dash",0,1,0,20)
+    e.fxY,e.y2=e.fxY+offset,e.y2+offset
+    local before=calls.attack
+    sendAttack(e)
+    assert(calls.attack==before+1,"bounded step around a ledge was rejected")
+end
+local diagonal=math.sqrt(0.5)+0.000001
+local e,nx,ny=projectedPacket("dragon_king","dash",diagonal,1,0,0)
+e.fxX,e.fxY=e.x1+4,e.y1-3
+e.x2,e.y2=e.fxX+80*nx,e.fxY+80*ny
+local beforeDiagonal=calls.attack
+sendAttack(e)
+assert(calls.attack==beforeDiagonal+1,"rounded diagonal aim rejected a valid step around a pixel")
+
+-- A downward grounded swing uses its horizontal stride, including paid
+-- clearance around a ledge. Its blade still points at the original target.
+do
+    local ny=math.sqrt(1-0.3^2)
+    local function groundEvent(id,forward,rise)
+        local e=packet("dragon_king","dash",0,-4,0,-0.3,ny,id)
+        e.levelTakeoff=true
+        e.fxX,e.fxY=-forward,-4-rise
+        e.x2,e.y2=e.fxX-24,e.fxY+80*ny
+        return e
+    end
+    local before=calls.attack
+    local event=groundEvent(710,5,4)
+    sendAttack(event)
+    assert(calls.attack==before+1 and math.abs(lastFx.angle-math.atan2(ny,-0.3))<0.00001)
+    sendAttack(groundEvent(711,15,0))
+    sendAttack(groundEvent(712,2,8))
+    assert(calls.attack==before+1,"ground takeoff enlarged the allowed horizontal stride or ledge clearance")
 end
 
 local invalid={
@@ -198,7 +257,7 @@ local invalid={
     function(p) p.fxY=0/0 end,
     function(p) p.fxReach=math.huge end,
     function(p) p.fxReach=p.fxReach+5 end,
-    function(p) p.fxY=p.fxY+4 end,
+    function(p) p.fxY=p.fxY+12 end,
     function(p) p.x2=p.x2+8 end,
     function(p) p.fxX=p.fxX+10;p.x2=p.x2+10 end,
     function(p) p.fxX=p.fxX-10;p.x2=p.x2-10 end,

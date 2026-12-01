@@ -1,13 +1,16 @@
 local root="mods/noita_hideout/files/"
 local targets=dofile(root.."field_targets.lua")
 local parry=dofile(root.."katana_parry.lua")
+local impact=dofile(root.."katana_impact.lua")
+local slayingFraction=(NHKatanas or dofile(root.."katanas.lua")).types.dragon_king.slayingFraction
 local M={}
 
-function M.hostile(player,entity)
-    if entity==player or not EntityGetIsAlive(entity) or not EntityHasTag(entity,"enemy")
+function M.hostile(player,entity,observe)
+    if entity==player or not EntityGetIsAlive(entity) or not (EntityHasTag(entity,"enemy") or targets.livingBody(entity))
         or EntityHasTag(entity,"nh_reinforcement") or EntityHasTag(entity,"noita_hideout_companion")
-        or EntityHasTag(entity,"nh_deployed_turret") or EntityHasTag(entity,"nh_decoy")
+        or EntityHasTag(entity,"nh_deployed_turret") or EntityHasTag(entity,"nh_decoy") or EntityHasTag(entity,"summon_player")
         or EntityGetHerdRelationSafe(player,entity)>=40 or GameGetGameEffectCount(entity,"CHARM")>0 then return false end
+    if observe then return EntityGetRootEntity(entity)==entity and not targets.friendly(player,entity) end
     return targets.canAffect(entity,ModIsEnabled("quant.ew"))
 end
 
@@ -84,9 +87,8 @@ local function contact(entity,a,pointX,pointY)
     local boxes=EntityGetComponentIncludingDisabled(entity,"HitboxComponent") or {}
     for _,box in ipairs(boxes) do
         if ComponentGetIsEnabled(box) then
-            local distance,px,py,x,y=closestHitbox(entity,box,a)
-            if distance and distance<=a.width/2 and not RaytracePlatforms(a.x1,a.y1,px,py)
-                and not RaytracePlatforms(px,py,x,y) then return x,y end
+            local distance,_,_,x,y=closestHitbox(entity,box,a)
+            if distance and distance<=a.width/2 then return x,y end
         end
     end
     -- Some native enemies (e.g. custom worm bodies) expose no normal hitbox.
@@ -96,9 +98,7 @@ local function contact(entity,a,pointX,pointY)
         if not x then x,y=EntityGetFirstHitboxCenter(entity) end
         if not x then x,y=EntityGetTransform(entity) end
         if x then
-            local distance,px,py=M.distanceToSegment(x,y,a.x1,a.y1,a.x2,a.y2)
-            if distance<=a.width/2 and not RaytracePlatforms(a.x1,a.y1,px,py)
-                and not RaytracePlatforms(px,py,x,y) then return x,y end
+            if M.distanceToSegment(x,y,a.x1,a.y1,a.x2,a.y2)<=a.width/2 then return x,y end
         end
     end
 end
@@ -120,21 +120,77 @@ local function flightContact(shape,x,y,tx,ty)
         if d<=radius then hi=t else lo=t end
     end
     bx,by=x+(bx-x)*hi,y+(by-y)*hi
-    local _,px,py=M.distanceToSegment(bx,by,shape.x1,shape.y1,shape.x2,shape.y2)
-    if not RaytracePlatforms(x,y,bx,by) and not RaytracePlatforms(shape.x1,shape.y1,px,py)
-        and not RaytracePlatforms(px,py,bx,by) then return bx,by end
+    if not RaytracePlatforms(x,y,bx,by) then return bx,by end
 end
 
-local function strikeEnemy(player,id,a,nx,ny,shape,oldBlade,newBlade)
-    if not M.hostile(player,id) then return false end
+local function looseProp(id)
+    return not EntityHasTag(id,"enemy") and not EntityHasTag(id,"nh_reinforcement")
+        and not EntityHasTag(id,"noita_hideout_companion") and not EntityHasTag(id,"nh_deployed_turret")
+        and not EntityHasTag(id,"nh_decoy") and not EntityHasTag(id,"summon_player")
+        and not EntityGetFirstComponentIncludingDisabled(id,"GenomeDataComponent")
+        and not EntityGetFirstComponentIncludingDisabled(id,"ProjectileComponent")
+end
+
+local function slayingHit(player,id,dm,a,nx,ny,x,y)
+    -- Native melee shatters frozen enemies immediately. Slice keeps the hit
+    -- attributed to the wielder and the original slash token at every HP.
+    local damage=ComponentGetValue2(dm,"max_hp")*slayingFraction
+    local resistance=ComponentObjectGetValue2(dm,"damage_multipliers","slice")
+    local hook
+    for _,c in ipairs(EntityGetComponent(id,"LuaComponent") or {}) do
+        local script=ComponentGetValue2(c,"script_damage_about_to_be_received")
+        if script and script~="" then
+            hook=EntityAddComponent2(id,"LuaComponent",{_tags="nh_dragon_hit_"..player,execute_every_n_frame=-1,
+                script_damage_about_to_be_received=root.."katana_slaying_damage.lua"})
+            break
+        end
+    end
+    if resistance~=1 then ComponentObjectSetValue2(dm,"damage_multipliers","slice",1) end
+    EntityInflictDamage(id,damage,"DAMAGE_SLICE",a.token,"NORMAL",nx*45,ny*45,player,x,y,1)
+    if EntityGetIsAlive(id) then
+        if hook and hook~=0 then EntityRemoveComponent(id,hook) end
+        if resistance~=1 and EntityGetFirstComponentIncludingDisabled(id,"DamageModelComponent")==dm
+            and ComponentObjectGetValue2(dm,"damage_multipliers","slice")==1 then
+            ComponentObjectSetValue2(dm,"damage_multipliers","slice",resistance)
+        end
+    end
+end
+
+local function strike(player,id,a,nx,ny,shape,oldBlade,newBlade,body,mp)
+    local enemy=M.hostile(player,id)
+    if not enemy and not body then
+        local loose=EntityGetFirstComponent(id,"ItemComponent") or
+            (EntityHasTag(id,"hittable") and EntityGetFirstComponent(id,"VelocityComponent"))
+        if not loose or not looseProp(id) or not targets.canAffect(id,mp)
+            or EntityGetFirstComponent(id,"PhysicsBodyComponent") or EntityGetFirstComponent(id,"PhysicsBody2Component") then return false end
+    end
     local dm=EntityGetFirstComponentIncludingDisabled(id,"DamageModelComponent")
-    if not dm or ComponentGetValue2(dm,"hp")<=0 then return false end
-    local x,y=contact(id,shape)
+    if enemy and (not dm or ComponentGetValue2(dm,"hp")<=0) then return false end
+    local x,y
+    if body then x,y=body.x,body.y else x,y=contact(id,shape) end
     if not x and oldBlade then x,y=contact(id,oldBlade) end
     if not x and newBlade then x,y=contact(id,newBlade) end
     if not x then return false end
-    if a.plunder then dofile_once(root.."katana_rewards.lua").mark(id,player,a.token) end
-    EntityInflictDamage(id,a.damage,"DAMAGE_MELEE",a.token,"NORMAL",nx*45,ny*45,player,x,y,1)
+    if not body then impact.pushMotion(id,nx,ny) end
+    if dm then
+        if enemy and a.burst then
+            local charge=EntityLoad(root.."katana_burst.xml",x,y)
+            if charge and charge~=0 then
+                local timer=EntityGetFirstComponentIncludingDisabled(charge,"VariableStorageComponent","nh_katana_burst")
+                ComponentSetValue2(timer,"value_string",a.burst)
+                ComponentSetValue2(timer,"value_int",GameGetFrameNum()+18)
+                local link=EntityGetFirstComponentIncludingDisabled(charge,"ProjectileComponent")
+                ComponentSetValue2(link,"mWhoShot",player)
+                ComponentSetValue2(link,"mEntityThatShot",id)
+            end
+        end
+        if enemy and a.plunder then dofile_once(root.."katana_rewards.lua").mark(id,player,a.token) end
+        if enemy and a.kind=="dragon_king" and a.slaying==true then
+            slayingHit(player,id,dm,a,nx,ny,x,y)
+        else
+            EntityInflictDamage(id,a.damage,"DAMAGE_MELEE",a.token,"NORMAL",nx*45,ny*45,player,x,y,1)
+        end
+    end
     return true
 end
 
@@ -142,6 +198,66 @@ local function flightStep(velocity)
     local vx,vy=ComponentGetValue2(velocity,"mVelocity")
     if type(vx)=="number" and type(vy)=="number" and math.abs(vx)<math.huge and math.abs(vy)<math.huge then
         return vx/60,vy/60
+    end
+end
+
+-- Aim from the hand at the nearest exposed hitbox or the point where a
+-- moving shot will enter reach this tick. The actual swing owns all hits.
+function M.flurryAim(player,reach)
+    local x,y=EntityGetTransform(player)
+    y=y-4
+    local hand={x1=x,y1=y,x2=x,y2=y}
+    local best,bx,by
+    local function consider(tx,ty)
+        if not tx then return end
+        local dx,dy=tx-x,ty-y
+        local d=dx*dx+dy*dy
+        if d<=reach*reach and (not best or d<best) then best,bx,by=d,dx,dy end
+    end
+    local function bullet(id)
+        if EntityHasTag(id,"nh_katana_reflected") then return end
+        local vel=EntityGetFirstComponent(id,"VelocityComponent")
+        if not vel then return end
+        local tx,ty=EntityGetTransform(id)
+        local ox,oy=tx-x,ty-y
+        local d=ox*ox+oy*oy
+        if d<=reach*reach then consider(tx,ty);return end
+        local vx,vy=flightStep(vel)
+        if not vx then return end
+        local speed=vx*vx+vy*vy
+        local toward=-(ox*vx+oy*vy)
+        local disc=toward*toward-speed*(d-reach*reach)
+        if toward<=0 or speed==0 or disc<0 then return end
+        local t=(toward-math.sqrt(disc))/speed
+        if t>=0 and t<=1 then
+            local cx,cy=tx+t*vx,ty+t*vy
+            if not RaytracePlatforms(tx,ty,cx,cy) then consider(x+(cx-x)*0.9999,y+(cy-y)*0.9999) end
+        end
+    end
+    local localRadius=reach+128
+    for _,id in ipairs(EntityGetInRadius(x,y,localRadius) or {}) do
+        if EntityGetFirstComponent(id,"ProjectileComponent") then bullet(id)
+        elseif M.hostile(player,id,true) then
+            local dm=EntityGetFirstComponent(id,"DamageModelComponent")
+            if dm and ComponentGetValue2(dm,"hp")>0 then
+                local boxes=EntityGetComponentIncludingDisabled(id,"HitboxComponent") or {}
+                if #boxes==0 then consider(EntityGetTransform(id)) end
+                for _,box in ipairs(boxes) do
+                    if ComponentGetIsEnabled(box) then
+                        local _,_,_,tx,ty=closestHitbox(id,box,hand)
+                        consider(tx,ty)
+                    end
+                end
+            end
+        end
+    end
+    for _,id in ipairs(EntityGetInRadiusWithTag(x,y,reach+1024,"projectile") or {}) do
+        local px,py=EntityGetTransform(id)
+        if (px-x)^2+(py-y)^2>localRadius^2 and EntityGetFirstComponent(id,"ProjectileComponent") then bullet(id) end
+    end
+    if best then
+        if best<0.0001 then return 1,0 end
+        return bx/math.sqrt(best),by/math.sqrt(best)
     end
 end
 
@@ -237,14 +353,20 @@ function M.apply(player,a,hit)
         oldBlade={x1=a.x1,y1=a.y1,x2=shape.x2-travelX,y2=shape.y2-travelY,width=a.width}
         newBlade={x1=handX,y1=handY,x2=shape.x2,y2=shape.y2,width=a.width}
     end
-    local count=0
     local extent=length/2+a.width/2
     local nearRadius=extent+128
-    for _,id in ipairs(EntityGetInRadius(mx,my,nearRadius) or {}) do
+    local nearby=EntityGetInRadius(mx,my,nearRadius) or {}
+    local kx,ky=impact.direction(nx,ny)
+    local mp=ModIsEnabled("quant.ew")
+    local function eligible(id)
+        return id~=player and (M.hostile(player,id) or (looseProp(id) and targets.canAffect(id,mp)))
+    end
+    local bodies,count=impact.bodies(nearby,hit,shape,oldBlade,newBlade,kx,ky,eligible,mp)
+    for _,id in ipairs(nearby) do
         if not hit[id] and (tryParry(player,id,nx,ny,shape,oldBlade,newBlade)
-            or strikeEnemy(player,id,a,nx,ny,shape,oldBlade,newBlade)) then
+            or strike(player,id,a,kx,ky,shape,oldBlade,newBlade,bodies[id],mp)) then
             hit[id]=true
-            count=count+1
+            if not bodies[id] then count=count+1 end
         end
     end
     -- The native velocity limit is 61440 px/s, or 1024 px per tick. Only
@@ -268,39 +390,5 @@ function M.apply(player,a,hit)
     return count,hit
 end
 
-local corners={{-3,-6},{0,-6},{3,-6},{-3,-2},{0,-2},{3,-2},{-3,2},{0,2},{3,2}}
-local function clearBody(x,y)
-    if not DoesWorldExistAt(math.floor(x)-4,math.floor(y)-7,math.ceil(x)+4,math.ceil(y)+3) then return false end
-    for dy=-6,2 do if RaytracePlatforms(x-3,y+dy,x+3,y+dy) then return false end end
-    -- RaytracePlatforms also sees many physics objects; query the remaining
-    -- bodies explicitly so a movable crate cannot be blinked through.
-    if PhysicsBodyIDQueryBodies then
-        if #(PhysicsBodyIDQueryBodies(x-3,y-6,x+3,y+2,true) or {})>0 then return false end
-    end
-    return true
-end
-
-local function clearStep(x,y,tx,ty)
-    if not clearBody(tx,ty) then return false end
-    for _,p in ipairs(corners) do
-        if RaytracePlatforms(x+p[1],y+p[2],tx+p[1],ty+p[2]) then return false end
-    end
-    return true
-end
-
--- Third return is the portion of the requested step completed. On level
--- ground a shallow downward lunge can spend it moving along the surface.
-function M.safeStep(x,y,dx,dy,distance)
-    local moved=0
-    while moved<distance do
-        local step=math.min(2,distance-moved)
-        local tx,ty=x+dx*step,y+dy*step
-        if not clearStep(x,y,tx,ty) then
-            if dy<=0 or dy>0.35 or not RaytracePlatforms(x,y+1,x,y+4) or not clearStep(x,y,tx,y) then break end
-            ty=y
-        end
-        x,y,moved=tx,ty,moved+step
-    end
-    return x,y,moved
-end
+M.safeStep=dofile(root.."katana_terrain.lua").advance
 return M

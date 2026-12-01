@@ -345,12 +345,28 @@ function NHTransfers.storageSlot(s,dest,item,preferred)
     return NHStore.freeSlot(s,dest,preferred,item.kind)
 end
 
+local function needsAbyssInventory(player,wand)
+    -- A save with the active Abyss player script destroys
+    -- previously picked up, frozen ground wands within 512px, and can curse
+    -- unmarked wands on the next tick. The installed perk, not the wand's
+    -- tag alone, determines whether a ground delivery is at risk.
+    if wand.kind~="wand" or not wand.item or not wand.item.has_been_picked_by_player
+        or not ModIsEnabled or not ModIsEnabled("deep_end") then return false end
+    local tags=wand.tags or {}
+    if tags.abyss_cursed and not (tags.abyss_frozen_wand or tags.abyss_wand) then return false end
+    for _,c in ipairs(EntityGetComponent(player,"LuaComponent") or {}) do
+        if ComponentGetValue2(c,"script_source_file")=="data/scripts/perks/abyss.lua" then return true end
+    end
+    return false
+end
+
 -- Both warehouse rows and individual wallet cards use this commit boundary.
 local function issue(s,changed,player,release,deliver,deferredSlot)
     local multiplayer=NHEWItems and NHEWItems.enabled()
     if multiplayer and not NHEWItems.ready() then return nil,"Waiting for item ownership. Try again." end
-    if multiplayer and not deliver then return nil,"A free personal inventory slot is required." end
     local row=release.row
+    local abyssInventory=needsAbyssInventory(player,row.item)
+    if (multiplayer or abyssInventory) and not deliver then return nil,"A free personal inventory slot is required." end
     local adapter=codec(row.item.kind)
     if not adapter then return nil,"Stored item type is unsupported." end
     local ticket=changed.nextItemId
@@ -367,7 +383,10 @@ local function issue(s,changed,player,release,deliver,deferredSlot)
     if deliver then
         local accepted
         accepted,finish=deliver(entity)
-        if not accepted or (multiplayer and not deferredSlot and not NHEWItems.held(player,entity,true)) then
+        local parent=abyssInventory and EntityGetParent(entity)
+        if not accepted or (multiplayer and not deferredSlot and not NHEWItems.held(player,entity,true))
+            or (abyssInventory and (not parent or parent==0 or EntityGetParent(parent)~=player
+                or EntityGetName(parent)~="inventory_quick")) then
             dispose(entity,player)
             return nil,"Inventory slot changed."
         end

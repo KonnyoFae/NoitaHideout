@@ -34,9 +34,11 @@ end
 function T.refillGuns(player)
     for _,id in ipairs(GameGetAllInventoryItems(player) or {}) do
         local mag=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent","nh_magazine")
-        local def=mag and NHFirearms.items[ComponentGetValue2(mag,"name")]
+        local kind=mag and ComponentGetValue2(mag,"name")
+        local blade=kind and NHKatanas and NHKatanas.types[kind]
+        local def=blade or NHFirearms.items[kind]
         if def and def.magazine then
-            NHFirearms.prepareMagazine(id,mag)
+            if not blade then NHFirearms.prepareMagazine(id,mag) end
             ComponentSetValue2(mag,"value_int",def.magazine)
             local ability=EntityGetFirstComponentIncludingDisabled(id,"AbilityComponent")
             if ability then ComponentSetValue2(ability,"mana",def.magazine) end

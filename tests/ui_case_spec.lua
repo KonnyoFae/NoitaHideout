@@ -142,64 +142,36 @@ do
     render({mimicFrames=61,lang="zh"});assert(drawn["拟态剩余 2 秒"])
     render({mimicFrames=1,lang="en"});assert(drawn["Mimic: 1s"])
 end
--- Katana HUD distinguishes automatic and release-triggered attacks, the two
--- field costs, and a retained zero-durability relic without exposing UI use.
+-- The two-line combat readout never masks the free-parry state with a control legend.
 do
-    local m={open=false,near=false,lang="zh",katana={kind="hf_blade"}}
-    render(m)
-    assert(drawn["左键快斩 / 蓄满松开重击"] and drawn["长按右键扣半格，每 5 点维持 1 秒"])
-    m.katana={kind="hf_murasama"};render(m)
-    assert(drawn["左键快斩 / 蓄满自动冲刺（5 备弹）"])
-    m.katana={kind="dragon_king",remaining=90};render(m)
-    assert(drawn["龙王 · 耐久 90/90"] and drawn["左键快斩 / 蓄力时停后松开冲刺"])
-    assert(drawn["长按右键：1 耐久，斩夺 30 秒"])
-    m.katana.stasis=90;render(m)
-    assert(drawn["时停 1.5 秒 · 松开冲刺"])
-    m.katana.stasis=nil;m.katana.plunder=1200;render(m)
-    assert(drawn["斩夺 20.0 秒"] and drawn["自由移动 · 按住左键连斩 · 右键退出"])
-    m.katana.plunder=nil;m.katana.remaining=0;render(m)
-    assert(drawn["龙王 · 耐久 0/90"] and drawn["右键斩夺不可用 · 左键免费"])
-    m.katana.preparing=true;render(m)
-    assert(drawn["耐久耗尽 · 左键技能仍可用"])
-    m.lang="en";m.katana={kind="dragon_king",remaining=1,preparing=true};render(m)
-    assert(drawn["Dragon King · Durability 1/90"] and drawn["Preparing · 1 durability / 30s"])
-    m.katana={kind="hf_blade",preparing=true};render(m)
-    assert(drawn["Preparing · half a shield cell"] and drawn["Hold RMB · half a cell · 1s per 5 points"])
-    m.katana={kind="hf_murasama",plunder=180};render(m)
-    assert(drawn["30% movement · hold LMB slashes · RMB exits"])
     for _,kind in ipairs({"hf_blade","hf_murasama"}) do
-        for _,lang in ipairs({"zh","en"}) do
-            m.lang=lang;m.katana={kind=kind};render(m)
-            assert(drawn[lang=="zh" and "长按右键扣半格，每 5 点维持 1 秒" or "Hold RMB · half a cell · 1s per 5 points"])
-            m.katana.preparing=true;render(m)
-            assert(drawn[lang=="zh" and "斩夺蓄势 · 半格护盾" or "Preparing · half a shield cell"])
-            assert(not drawn["斩夺蓄势 · 当前护盾的一半"] and not drawn["Preparing · half current shield"])
-        end
-    end
-    for _,kind in ipairs(NHKatanas.order) do
         local d=NHKatanas.types[kind]
-        m.katana={kind=kind,remaining=d.durability}
+        local k={kind=kind}
+        local a={katana=true,modes=d.modes,index=2,rounds=14,max=d.magazine,reserve=130}
+        local m={open=false,near=false,lang="zh",katana=k,ammo=a}
         render(m)
-        local idle
-        for text,entry in pairs(noticeText) do if entry.y==73 and drawn[text] then idle=text end end
-        assert(idle)
-        for _,heldFrames in ipairs({0,1,5}) do
-            m.katana.charge=heldFrames/d.chargeFrames
-            render(m)
-            assert(drawn[idle],"quick click flashed the weapon HUD charge label")
-            assert(not drawn[("Charging %d%%"):format(math.floor(m.katana.charge*100))])
+        local title=("乱舞冲刺  14/%d  ·  备弹 130"):format(d.magazine)
+        assert(drawn[title] and drawn["1 点/秒"])
+        a.menu,a.hover=true,2;render(m)
+        assert(drawn["> 乱舞冲刺 · 1/秒 <"] and drawn["松开确认"])
+        a.menu=nil
+        k.chargeFrames=15
+        for _,t in ipairs({0,1,5}) do
+            k.charge=t/15;render(m);assert(drawn["1 点/秒"])
         end
-        m.katana.charge=6/d.chargeFrames;render(m)
-        assert(drawn[("Charging %d%%"):format(math.floor(m.katana.charge*100))],"a deliberate hold lost charge feedback")
-        m.katana.charge=nil;render(m)
-        assert(drawn[idle],"quick-slash release did not restore its stable hint")
-        m.katana.preparing=true;m.katana.charge=5/NHKatanas.zandatsu.chargeFrames;render(m)
-        assert(drawn[idle],"short alternate tap flashed Blade Mode preparation")
-        m.katana.charge=6/NHKatanas.zandatsu.chargeFrames;render(m)
-        assert(drawn[d.durability and "Preparing · 1 durability / 30s" or "Preparing · half a shield cell"])
+        k.charge=0.4;render(m);assert(drawn["1 点/秒  ·  蓄力 40%"])
+        k.charge=nil;k.flurry=true;render(m);assert(drawn["1 点/秒  ·  乱舞中"])
+        k.flurry=nil;k.preparing=true;k.charge=0.5;k.chargeFrames=36;render(m)
+        assert(drawn["半格护盾  ·  斩夺 50%"])
+        k.preparing=nil;k.charge=nil;k.aura=70;a.loading=30;m.lang="en"
+        render(m);assert(drawn["1 ammo/s  ·  Reload 0.5s  ·  Aura 2s"])
     end
+    local m={open=false,near=false,lang="zh",katana={kind="dragon_king",remaining=0}}
+    render(m);assert(drawn["时停冲刺  ·  耐久 0/90"])
+    m.katana.stasis=90;render(m);assert(drawn["静滞 1.5 秒"])
+    m.katana.stasis=nil;m.katana.plunder=1200;render(m);assert(drawn["斩夺 20.0 秒"])
     for _,entry in pairs(noticeText) do
-        if entry.y==62 or entry.y==73 or entry.y==84 then assert(entry.x>=0,"Weapon HUD overflowed the viewport") end
+        if entry.y==62 or entry.y==73 then assert(entry.x>=0,"Weapon HUD overflowed the viewport") end
     end
 end
 -- Inspect through the same wheel input a player uses. Hidden controls are
@@ -2823,3 +2795,102 @@ do
     end
     GuiGetImageDimensions,GuiImage=dimensions,drawImage
 end
+
+-- Native wand cards get a brief; the hideout must still visibly expose every
+-- word of the original bilingual instructions, including their final clause.
+do
+    local drawText=GuiText
+    local textRuns={}
+    function GuiText(gui,x,y,value,scale)
+        textRuns[#textRuns+1]={text=value,x=x,y=y,scale=scale or 1,tip=tipbox}
+        return drawText(gui,x,y,value,scale)
+    end
+    local function compact(text) return (text:gsub("%s","")) end
+    local function covers(note,runs)
+        local expected=compact(note)
+        local covered={}
+        for _,run in ipairs(runs) do
+            local fragment=compact(run.text)
+            if fragment~="" then
+                local from=1
+                while true do
+                    local first,last=expected:find(fragment,from,true)
+                    if not first then break end
+                    local w,h=GuiGetTextDimensions(nil,run.text,run.scale)
+                    assert(run.x>=-0.01 and run.x+w<=width+0.01 and run.y>=-0.01 and run.y+h<=height+0.01,
+                        "katana detail text escaped the viewport")
+                    for byte=first,last do covered[byte]=true end
+                    from=last+1
+                end
+            end
+        end
+        for byte=1,#expected do if not covered[byte] then return false end end
+        return true
+    end
+    local function fixture(lang)
+        return {open=true,mode="case",lang=lang,near=true,capacity=1,secure_loot={},native_slots={},revision=1,
+            warehouse={},warehouse_capacity={wand=10,spell=10,containers=10,supplies=10,equipment=10,collection=10,materials=16},
+            docks={},materials={},essences={},progression={expansion={},upgrade={}},shopGoods={},recipes={},status=""}
+    end
+    for _,size in ipairs({{427,240},{300,180}}) do
+        width,height=size[1],size[2]
+        for _,lang in ipairs({"zh","en"}) do
+            for _,kind in ipairs(NHKatanas.order) do
+                dofile("mods/noita_hideout/files/ui.lua")
+                local d=NHKatanas.types[kind]
+                local note=lang=="zh" and d.noteZh or d.noteEn
+                local name=lang=="zh" and d.zh or d.en
+                local m=fixture(lang)
+                local category=d.warehouseCategory or "wand"
+                m.secure_loot={{id=1,kind=kind,name=name,rounds=7,mode=1,remaining=d.durability and 37}}
+                m.warehouse[category]={{id=2,kind=kind,name=name,rounds=7,mode=1,remaining=d.durability and 37}}
+                pointer={x=0,y=0}
+                render({open=false})
+                render(m,category=="collection" and 83 or 75)
+                render(m)
+                for _,tileId in ipairs({1001,1002}) do
+                    local tile=assert(tiles[tileId],"missing katana storage tile")
+                    pointer={x=tile.x+1,y=tile.y+1}
+                    textRuns,tipbox={},nil
+                    render(m)
+                    assert(tipbox,"stored katana did not expose its hideout details")
+                    assert(tipbox.x>=0 and tipbox.y>=0 and tipbox.x+tipbox.w<=width and tipbox.y+tipbox.h<=height,
+                        "full katana tooltip escaped the viewport")
+                    local detail={}
+                    for _,run in ipairs(textRuns) do
+                        if run.tip==tipbox then
+                            local w,h=GuiGetTextDimensions(nil,run.text,run.scale)
+                            assert(run.x+w<=tipbox.x+tipbox.w+0.01 and run.y+h<=tipbox.y+tipbox.h+0.01,
+                                "katana text escaped its tooltip panel")
+                            detail[#detail+1]=run
+                        end
+                    end
+                    assert(covers(note,detail),kind.." "..lang.." storage detail lost part of its full instructions")
+                end
+                -- Native wand hover remains owned by Noita, rather than
+                -- showing the full custom hideout paragraph over its card.
+                m.native_slots={native("wand",0,0,51,kind)}
+                pointer={x=21,y=22}
+                textRuns,tipbox={},nil
+                render(m)
+                assert(not tipbox,"native katana hover gained the full hideout tooltip")
+
+                if d.scrap then
+                    local recipe=assert(NHKatanas.recipe(kind))
+                    m.recipes={{id=kind,category="weapons",name=name,icon=d.icon,inputs={},output=1,duration=0,ready=true,
+                        note=lang=="zh" and recipe.noteZh or recipe.noteEn}}
+                    pointer={x=0,y=0}
+                    render(m,212)
+                    render(m,252)
+                    render(m,244)
+                    textRuns={}
+                    render(m)
+                    assert(seekWorkshop(m,function() return covers(note,textRuns) end),
+                        kind.." "..lang.." workshop cannot scroll through the complete instructions")
+                end
+            end
+        end
+    end
+    GuiText=drawText
+end
+print("Katana descriptions: bilingual hideout details and scrollable workshop retain the complete text on normal and narrow screens.")

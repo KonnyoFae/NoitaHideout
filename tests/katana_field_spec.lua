@@ -42,7 +42,15 @@ function EntityGetFirstComponent(id,kind,tag)
     for _,i in ipairs(EntityGetComponentIncludingDisabled(id,kind,tag)) do if components[i].enabled then return i end end
 end
 function EntityGetIsAlive(e) return entities[e] and entities[e].alive end
-function EntityGetRootEntity(e) return entities[e].parent end
+function EntityGetParent(e) return entities[e].parent~=e and entities[e].parent or 0 end
+function EntityGetRootEntity(e) return entities[e].parent==e and e or EntityGetRootEntity(entities[e].parent) end
+function EntityGetAllChildren(e)
+    local kids={}
+    for id,node in ipairs(entities) do if id~=e and node.alive and node.parent==e then kids[#kids+1]=id end end
+    return kids
+end
+function EntityGetName(e) return entities[e].name or "" end
+function EntitySetTransform(e,x,y) entities[e].x=x end
 function EntityHasTag(id,tag) return entities[id].tags[tag] or false end
 function EntityAddTag(e,t) entities[e].tags[t]=true end
 function EntityRemoveTag(e,t) entities[e].tags[t]=nil end
@@ -455,6 +463,77 @@ ComponentSetValue2(reflectedShot,"mWhoShot",player)
 assert(freeze.redirect(reflected,0,-300))
 assert(not components[reflectedVelocity].enabled and not EntityHasTag(reflected,"nh_hourglass_still"))
 blade.cancel(field)
+
+-- Untagged creatures, pickable enemies and their independently driven limbs.
+do
+    frame=frame+1801
+    local near=entities[player].x+8
+    local ghost=spawn("hittable,homing_target",near)
+    comp(ghost,"GenomeDataComponent");comp(ghost,"DamageModelComponent")
+    local driver=comp(ghost,"GhostComponent")
+    local mimic=spawn("mortal",near);comp(mimic,"ItemComponent");comp(mimic,"DamageModelComponent");comp(mimic,"AnimalAIComponent")
+    local arm=spawn("",near,ghost)
+    local leg=spawn("",near,arm)
+    local walk=comp(leg,"IKLimbWalkerComponent",{_tags="enabled_in_world"})
+    local tick=comp(leg,"LuaComponent",{script_source_file="limb_move.lua",execute_every_n_frame=1,script_death="drops.lua"})
+    local wand=spawn("",near,ghost);comp(wand,"ItemComponent")
+    local itemTick=comp(wand,"LuaComponent",{script_source_file="held.lua",execute_every_n_frame=1})
+    local friend=spawn("",near);comp(friend,"DamageModelComponent");comp(friend,"GenomeDataComponent");entities[friend].friendly=true
+    field=assert(blade.activate(player,{duration=40},pay))
+    assert(not components[driver].enabled and EntityHasTag(mimic,"nh_hourglass_still"))
+    assert(not EntityHasTag(friend,"nh_hourglass_still") and components[itemTick].execute_every_n_frame==1)
+    assert(not components[walk].enabled and components[tick].enabled and components[tick].execute_every_n_frame==-1)
+    assert(components[tick].script_death=="drops.lua")
+    components[walk].enabled=true
+    local late=comp(ghost,"WormPlayerComponent")
+    entities[ghost].x=near+5
+    for i=1,4 do frame=frame+1;freeze.checkTarget(leg);freeze.checkTarget(ghost) end
+    assert(entities[ghost].x==near and not components[walk].enabled and not components[late].enabled)
+    assert(hg.activate(player))
+    local hour=EntityGetWithTag("nh_hourglass_field")[1]
+    blade.cancel(field)
+    assert(not components[driver].enabled and not components[walk].enabled,"one field released another's limbs")
+    frame=frame+1800;hg.tick(hour)
+    assert(components[driver].enabled and components[walk].enabled and components[late].enabled)
+    assert(components[tick].execute_every_n_frame==1 and not EntityHasTag(leg,"nh_stasis_part"))
+    field=assert(blade.activate(player,{duration=10},pay))
+    entities[leg].parent=leg
+    freeze.checkTarget(leg)
+    assert(components[walk].enabled and not EntityHasTag(leg,"nh_hourglass_still"),"detached limb was left frozen")
+    blade.cancel(field)
+end
+
+-- Joint ownership, pose recovery and individual pre-freeze velocities.
+do
+    local target=spawn("mortal",0)
+    local dynamic=comp(target,"PhysicsBody2Component",{is_static=false})
+    comp(target,"PhysicsBodyComponent",{is_static=true})
+    local oldIds,oldGet,oldSet=PhysicsBodyIDGetFromEntity,PhysicsBodyIDGetTransform,PhysicsBodyIDSetTransform
+    local bodies={[301]={2,3,0.1,4,5,0.2},[302]={3,4,-0.2,6,-7,-0.3}}
+    function PhysicsBodyIDGetFromEntity(entity,c)
+        assert(entity==target and c==dynamic,"borrowed another component's bodies")
+        local ids={}
+        for id in pairs(bodies) do ids[#ids+1]=id end
+        return ids
+    end
+    function PhysicsBodyIDGetTransform(id) return unpack(bodies[id]) end
+    function PhysicsBodyIDSetTransform(id,...) assert(bodies[id]);bodies[id]={...} end
+    local poses=dofile(files.."stasis_joints.lua")
+    assert(poses.update(target,false) and bodies[301][4]==0 and bodies[302][6]==0)
+    bodies[301][1]=3.5
+    frame=frame+1
+    poses.update(target,false)
+    assert(bodies[301][1]==2)
+    -- Simulate the engine recreating its native handles on load in a new VM.
+    bodies[304],bodies[305],bodies[301],bodies[302]=bodies[302],bodies[301],nil,nil
+    poses=dofile(files.."stasis_joints.lua")
+    poses.update(target,false)
+    poses.update(target,true)
+    assert(bodies[305][4]==4 and bodies[305][5]==5 and bodies[305][6]==0.2)
+    assert(bodies[304][4]==6 and bodies[304][5]==-7 and bodies[304][6]==-0.3)
+    assert(#EntityGetComponentIncludingDisabled(target,"VariableStorageComponent","nh_stasis_joint_pose")==0)
+    PhysicsBodyIDGetFromEntity,PhysicsBodyIDGetTransform,PhysicsBodyIDSetTransform=oldIds,oldGet,oldSet
+end
 
 -- Bounded round-robin scans eventually reach a crowded query's tail.
 for n=1,400 do local e=spawn("enemy,mortal",20); comp(e,"AnimalAIComponent") end

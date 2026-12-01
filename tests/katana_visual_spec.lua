@@ -129,8 +129,7 @@ fx.follow(4,12,8,0.5,1,-1)
 assert(positions[4][1]==12 and positions[4][2]==8 and positions[4][5]==-1 and loads==3)
 barrier=22
 fx.follow(4,12,8,math.pi/4,1,-1)
-local visible=positions[4][4]
-assert(visible>0 and visible<1 and 12+visible*(64+15)/math.sqrt(2)<barrier)
+assert(positions[4][4]==1 and positions[4][5]==-1,"oblique terrain changed slash art size")
 barrier=nil
 fx.follow(4,12,8,math.pi/4,1,-1)
 assert(positions[4][4]==1 and positions[4][5]==-1)

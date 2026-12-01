@@ -1,11 +1,32 @@
 local R={}
-local staff=dofile("mods/noita_hideout/files/battle_staff.lua")
-local bow=dofile("mods/noita_hideout/files/bow/controller.lua")
-R.registerStaff=staff.register
-R.guardMimic=staff.guardMimic
+local catalog=(NHFirearms and NHFirearms.modes.catalog) or dofile("mods/noita_hideout/files/weapons/catalog.lua")
+local controllers={}
+for _,kind in ipairs(catalog.order) do
+    local path=catalog.items[kind].controller
+    if path then
+        local controller=dofile(path)
+        assert(type(controller.updateHeld)=="function" and type(controller.reset)=="function",kind..": incomplete weapon controller")
+        controllers[kind]=controller
+    end
+end
+
+function R.registerControllers()
+    for _,kind in ipairs(catalog.order) do
+        local controller=controllers[kind]
+        if controller and controller.register then controller.register() end
+    end
+end
+
+R.guardMimic=controllers.battle_staff.guardMimic
+local activeController
 local targetKey="nh_ammo_gold_target"
 local activeGun,activeRig,heldSince,due
 local rewind
+
+local function clearHeld()
+    if activeController then activeController.reset() end
+    activeController,activeGun,activeRig,heldSince,due=nil,nil,nil,nil,nil
+end
 
 local function goldKey(s)
     local row=s and s.gearRig
@@ -18,9 +39,7 @@ function R.bind(s)
 end
 
 function R.reset()
-    bow.reset()
-    staff.reset()
-    activeGun,activeRig,heldSince,due=nil,nil,nil,nil
+    clearHeld()
     R.bind(nil)
 end
 
@@ -62,27 +81,28 @@ end
 
 function R.update(s,player,commit,input)
     local gun=NHNative.held(player)
-    if not gun or not EntityHasTag(gun,"nh_firearm") then
-        bow.reset()
-        staff.reset()
-        activeGun,activeRig,heldSince,due=nil,nil,nil,nil
+    local blade=gun and EntityHasTag(gun,"nh_katana") and NHKatanas.types[NHKatanas.kind(gun)]
+    if blade and not blade.magazine then blade=nil end
+    if not gun or (not blade and not EntityHasTag(gun,"nh_firearm")) then
+        clearHeld()
         return
     end
-    local mag=EntityGetFirstComponentIncludingDisabled(gun,"VariableStorageComponent","nh_magazine")
+    local mag=blade and NHKatanas.magazine(gun,blade) or EntityGetFirstComponentIncludingDisabled(gun,"VariableStorageComponent","nh_magazine")
     local ability=EntityGetFirstComponentIncludingDisabled(gun,"AbilityComponent")
-    if not mag or not ability then return end
-    local kind=ComponentGetValue2(mag,"name")
-    local def=NHFirearms.items[kind]
-    local modes=NHFirearms.modeList(kind)
-    local index=NHFirearms.prepareMagazine(gun,mag)
+    local kind=mag and ComponentGetValue2(mag,"name")
+    local def=blade or NHFirearms.items[kind]
+    local modes=blade and blade.modes or NHFirearms.modeList(kind)
+    if not mag or not ability or not modes then clearHeld(); return end
+    local index=blade and ComponentGetValue2(mag,"value_float") or NHFirearms.prepareMagazine(gun,mag)
     local points=ComponentGetValue2(mag,"value_int")
     local row=s.gearRig
     local id=row and row.id
     local reserve=row and row.item.reserve or 0
-    if activeGun~=gun or activeRig~=id then
-        bow.reset()
-        staff.reset()
-        activeGun,activeRig,heldSince,due=gun,id,nil,nil
+    local rigChanged=activeGun==gun and activeRig~=id
+    if activeGun~=gun or rigChanged then
+        clearHeld()
+        activeController=controllers[kind]
+        activeGun,activeRig=gun,id
     end
     local frame=GameGetFrameNum()
     local powered=NHFirearms.modes.guns[kind] and EntityHasTag(player,"nh_reactor_active")
@@ -95,13 +115,17 @@ function R.update(s,player,commit,input)
         local x,y=EntityGetTransform(player)
         GamePlaySound("data/audio/Desktop/animals.bank","animals/shotgun_cock",x,y)
     end
-    local menu,hover
+    local menu,hover,selecting
     if not input.enabled then heldSince,due=nil,nil
     else
         if input.pressed then heldSince=frame end
         if heldSince then
+            selecting=true
             menu=frame-heldSince>=15
-            if menu then hover=aimedMode(player) end
+            if menu then
+                hover=aimedMode(player)
+                if not modes[hover] then hover=nil end
+            end
             if not input.down then
                 local selected=menu and hover or (not menu and index%#modes+1)
                 if selected and selected~=index then
@@ -138,20 +162,23 @@ function R.update(s,player,commit,input)
     end
     local blocked=due~=nil or heldSince~=nil or not input.enabled
     if ComponentGetValue2(mag,"value_bool")~=blocked then ComponentSetValue2(mag,"value_bool",blocked) end
-    local charge,cast,mimicTarget,needsReload
-    if kind=="hunting_bow" then
-        points,charge,needsReload=bow.update(player,gun,mag,index,points,frame,blocked or input.pressed or input.reload)
-    elseif kind=="battle_staff" then
-        local aiming=input.enabled and not heldSince and not input.pressed
-        points,charge,cast,mimicTarget,needsReload=staff.update(player,gun,mag,index,points,frame,blocked or input.pressed or input.reload,
-            aiming and due~=nil,input.canMimic)
-    end
-    if needsReload and reserve>0 then
-        beginReload()
-        ComponentSetValue2(mag,"value_bool",true)
+    local view={max=def.magazine,reserve=reserve,modes=modes,index=index,menu=menu,hover=hover,keyName=input.keyName,powered=powered,katana=blade and true}
+    local afterUpdate
+    if activeController or (blade and input.updateKatana) then
+        local ctx={player=player,gun=gun,mag=mag,index=index,mode=modes[index],points=points,frame=frame,
+            blocked=blocked or input.pressed or input.reload,
+            reloading=input.enabled and not heldSince and not input.pressed and due~=nil,canMimic=input.canMimic,
+            selecting=selecting,interrupt=rigChanged or input.reload}
+        if blade then input.updateKatana(ctx) else activeController.updateHeld(ctx) end
+        points=ComponentGetValue2(mag,"value_int")
+        view.charge,view.mimicTarget,afterUpdate=ctx.charge,ctx.mimicTarget,ctx.afterUpdate
+        if ctx.needsReload and canReload and not due then
+            beginReload()
+            ComponentSetValue2(mag,"value_bool",true)
+        end
     end
     if ComponentGetValue2(ability,"mana")~=points then ComponentSetValue2(ability,"mana",points) end
-    return {rounds=points,max=def.magazine,reserve=reserve,modes=modes,index=index,menu=menu,hover=hover,
-        loading=due and due-frame,keyName=input.keyName,charge=charge,mimicTarget=mimicTarget,powered=powered},cast
+    view.rounds,view.loading=points,due and due-frame
+    return view,afterUpdate
 end
 return R

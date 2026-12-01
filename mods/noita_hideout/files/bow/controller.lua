@@ -46,28 +46,29 @@ local function arrow(player,mode,level,x,y,dx,dy)
     return shoot.volley(player,scan and "scan" or "support",x,y,dx,dy,scan and (level==3 and 90 or 210) or 480,1,0,configure,true)
 end
 
-function bow.update(player,gun,mag,index,points,frame,blocked)
+function bow.updateHeld(ctx)
+    local player,gun,index,points,frame=ctx.player,ctx.gun,ctx.index,ctx.points,ctx.frame
     local clock=EntityGetFirstComponentIncludingDisabled(gun,"VariableStorageComponent","nh_bow_clock")
     local controls=EntityGetFirstComponentIncludingDisabled(player,"ControlsComponent")
-    if not clock or not controls then bow.reset(); return points end
+    if not clock or not controls then bow.reset(); return end
     local down=ComponentGetValue2(controls,"mButtonDownFire")
     local pressed=down and not wasDown
     wasDown=down
-    if blocked or (lastMode and lastMode~=index) then
+    if ctx.blocked or (lastMode and lastMode~=index) then
         started,lastMode=nil,index
         pose(gun,clock,"default",frame)
-        return points
+        return
     end
     lastMode=index
     local ready=ComponentGetValue2(clock,"value_int")
     if pressed and frame>=ready then started=frame end
     if not started then
         pose(gun,clock,frame<ready and "release" or "default",frame)
-        return points
+        return
     end
-    local mode=NHFirearms.bowModes[index]
+    local mode=ctx.mode
     local elapsed=frame-started
-    local level=math.min(#mode.costs-1,math.floor(elapsed/30))
+    local level=NHFirearms.chargeTier(mode,elapsed)
     local cost=mode.costs[level+1]
     local x,y=EntityGetTransform(player)
     local dx,dy=NHProducts.aim(player,x,y)
@@ -77,19 +78,20 @@ function bow.update(player,gun,mag,index,points,frame,blocked)
         if dx and mode.id=="move" and points>=1 and elapsed>0 and elapsed%6==0 then
             shoot.volley(player,"drill",x,y,dx,dy,1400,1,0,nil,false)
         end
-        return points,level
+        ctx.charge=level
+        return
     end
     started=nil
     if cost>points or not dx then
         pose(gun,clock,"default",frame)
-        return points,nil,cost>points
+        ctx.needsReload=cost>points
+        return
     end
     if arrow(player,mode,level,x,y,dx,dy) then
         points=points-cost
-        ComponentSetValue2(mag,"value_int",points)
+        ComponentSetValue2(ctx.mag,"value_int",points)
         ComponentSetValue2(clock,"value_int",frame+8)
         pose(gun,clock,"release",frame)
     else pose(gun,clock,"default",frame) end
-    return points
 end
 return bow

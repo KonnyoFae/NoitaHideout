@@ -65,7 +65,7 @@ function M.tick(field,fresh)
     local ew=ModIsEnabled("quant.ew")
     for _,e in ipairs(nearby or {}) do
         if (not broad or EntityHasTag(e,"projectile") or EntityHasTag(e,"mortal")
-            or EntityHasTag(e,"enemy") or EntityGetFirstComponent(e,"ProjectileComponent")
+            or EntityHasTag(e,"enemy") or targets.livingBody(e) or EntityGetFirstComponent(e,"ProjectileComponent")
             or EntityGetFirstComponent(e,"ItemComponent") or EntityGetFirstComponent(e,"PhysicsThrowableComponent") or freeze.writableBody(e))
             and targets.canAffect(e,ew) then freeze.acquire(e,field) end
     end

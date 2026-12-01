@@ -811,23 +811,88 @@ end
 -- cached; a superseded slot keeps its verified revision without its tree.
 local snapshot_profile, verified_slots, warehouse_rows
 local draft_sources = setmetatable({}, {__mode = "k"})
+local depositReserve
+local operation_stage, operation_kind = "idle", "storage"
+local storage_health = {
+    state="unobserved",payload_bytes=0,reserve_bytes=0,max_bytes=max_bytes,free_bytes=max_bytes,
+    slots={a={present=false,valid=false,committed=false,status="missing"},
+           b={present=false,valid=false,committed=false,status="missing"}},marker="unmarked",
+}
+
+-- A snapshot of observations, not a disk-flush acknowledgement. In particular,
+-- this accessor neither binds a profile nor touches settings/persistent flags.
+function NHStore.health()
+    return copy_tree(storage_health)
+end
+
+local function phase(stage,kind)
+    operation_stage,operation_kind=stage,kind or "storage"
+end
+
+local function record_storage_error(message)
+    local kind=operation_kind
+    if operation_stage=="encode" and tostring(message):find("exceeds 1 MiB",1,true) then kind="capacity" end
+    storage_health.state="error"
+    storage_health.last_error={kind=kind,stage=operation_stage,message=tostring(message)}
+end
+
+local function committedFlag(profile)
+    return profile_flag..profile.."_committed_v1"
+end
+
+-- Enrol old valid NH1 profiles gradually. Failure to add this extra loss
+-- detector cannot undo a transaction whose head was already published.
+local function mark_committed(profile)
+    local ok,err=pcall(function()
+        local flag=committedFlag(profile)
+        if not HasFlagPersistent(flag) then
+            local written,reason=pcall(AddFlagPersistent,flag)
+            assert(HasFlagPersistent(flag),written and "Cannot verify the hideout data-loss marker." or tostring(reason))
+        end
+    end)
+    if ok then
+        storage_health.marker,storage_health.warning="verified",nil
+    else
+        storage_health.marker="warning"
+        storage_health.warning={kind="marker",stage="mark_committed",message=tostring(err)}
+    end
+end
+
+local function observed_capacity(state,bytes)
+    storage_health.profile,storage_health.revision=state.profile,state.revision
+    storage_health.payload_bytes=bytes
+    storage_health.reserve_bytes=depositReserve(state)
+    storage_health.free_bytes=math.max(0,max_bytes-bytes-storage_health.reserve_bytes)
+    storage_health.state=state.revision>0 and "ready" or "new"
+end
+
+local function slot_health(cached,head)
+    return {present=true,valid=cached.valid,revision=cached.revision,
+        committed=cached.valid and cached.revision==head or false,status=cached.status}
+end
 
 local function read_slot(index, raw, profile, head)
     local cached = verified_slots[index]
     if cached and cached.raw == raw then
+        if not cached.valid then return nil,slot_health(cached,head) end
         if cached.revision ~= head then
             cached.state = nil
-            return
+            return nil,slot_health(cached,head)
         end
-        if cached.state then return cached.state end
+        if cached.state then return cached.state,slot_health(cached,head) end
     end
     verified_slots[index] = nil
     local ok, state = pcall(unpack_slot, raw)
     if ok and state.profile == profile then
         local winner = state.revision == head and state or nil
-        verified_slots[index] = {raw = raw, revision = state.revision, state = winner}
-        return winner
+        local start=raw:match("^NH1:%d+:()")
+        cached={raw=raw,revision=state.revision,state=winner,valid=true,status="valid",bytes=#raw-start+1}
+        verified_slots[index]=cached
+        return winner,slot_health(cached,head)
     end
+    cached={raw=raw,valid=false,status=ok and "foreign" or "invalid"}
+    verified_slots[index]=cached
+    return nil,slot_health(cached,head)
 end
 
 local function revisionKey(profile) return "noita_hideout.p"..profile.."_revision" end
@@ -837,38 +902,72 @@ function NHStore.publishedRevision(profile)
 end
 
 local function read_slots()
+    phase("profile","profile")
     local profile = active_profile()
     if profile ~= snapshot_profile then
         snapshot_profile, verified_slots, warehouse_rows = profile, {}, {}
+        storage_health.last_error,storage_health.warning=nil,nil
     end
+    storage_health.profile=profile
+    storage_health.payload_bytes,storage_health.reserve_bytes,storage_health.free_bytes=0,0,max_bytes
+    storage_health.slots={a={present=false,valid=false,committed=false,status="unobserved"},
+        b={present=false,valid=false,committed=false,status="unobserved"}}
     local prefix = "noita_hideout.p" .. profile
     local slots = {prefix .. "_a", prefix .. "_b"}
     local head_key = revisionKey(profile)
+    phase("read_revision","corrupt")
     local head = ModSettingGet(head_key)
+    storage_health.revision=head
     assert(head == nil or whole(head), "Invalid hideout revision")
+    phase("read_marker","profile")
+    local marked=HasFlagPersistent(committedFlag(profile))
+    storage_health.marker=marked and "verified" or "unmarked"
+    if marked then storage_health.warning=nil end
     local winner, index = nil, nil
+    local missing_head,newer=false,false
     for i, key in ipairs(slots) do
+        phase("read_snapshot","corrupt")
         local raw = ModSettingGet(key)
+        local label=i==1 and "a" or "b"
         if raw ~= nil then
-            assert(head ~= nil, "Hideout revision missing; restore a matching backup")
+            missing_head=missing_head or head==nil
+            local version
             if type(raw) == "string" then
-                local version = raw:match("^NH(%d+):")
-                assert(not version or version == "1", "Newer hideout profile. Update the mod.")
+                version = raw:match("^NH(%d+):")
             end
-            local state = read_slot(i, raw, profile, head)
-            if state then winner, index = state, i end
+            if version and version~="1" then
+                newer=true
+                storage_health.slots[label]={present=true,valid=false,committed=false,status="newer"}
+                verified_slots[i]=nil
+            else
+                local state,detail = read_slot(i, raw, profile, head)
+                storage_health.slots[label]=detail
+                if state then winner, index = state, i end
+            end
         else
             verified_slots[i] = nil
+            storage_health.slots[label]={present=false,valid=false,committed=false,status="missing"}
         end
     end
+    phase("read_revision","missing")
+    assert(not missing_head, "Hideout revision missing; restore a matching backup")
+    phase("read_snapshot","format")
+    assert(not newer,"Newer hideout profile. Update the mod.")
+    phase("read_revision","missing")
+    assert(not marked or (head~=nil and head>0),
+        "Committed hideout data missing; restore matching settings and save data.")
+    phase("read_snapshot","corrupt")
     assert(head == nil or head == 0 or winner,
         "Latest committed hideout snapshot unavailable; restore a matching backup")
-    return winner or fresh(profile), index and verified_slots[index].raw, index, slots, head_key
+    local state=winner or fresh(profile)
+    observed_capacity(state,index and verified_slots[index].bytes or 0)
+    if winner and head>0 then mark_committed(profile) end
+    return state, index and verified_slots[index].raw, index, slots, head_key
 end
 
 function NHStore.load()
     local ok, state, raw = pcall(read_slots)
-    if not ok then return nil, tostring(state) end
+    if not ok then record_storage_error(state);return nil, tostring(state) end
     local draft = raw and copy_tree(state) or state
     draft_sources[draft] = raw or false
     return draft
@@ -953,7 +1052,7 @@ local function depositHeadroom(pending)
     -- of the freed space for a host acknowledgement and revision rollover.
     return pending.intent and 0 or 96
 end
-local function depositReserve(state,settling)
+depositReserve=function(state,settling)
     local bytes=settling and 0 or depositHeadroom(state.ewDepositPending)
     for _,expedition in pairs(state.ewExpeditions or {}) do
         bytes=bytes+depositHeadroom(expedition.ewDepositPending)
@@ -965,8 +1064,10 @@ end
 -- Check that base's source bytes and publish its new source at the same boundary.
 function NHStore.commit(state,settlingDeposit,base)
     local ok, result = pcall(function()
+        phase("validate","validation")
         validate(state)
         local saved, source, active, slots, head_key = read_slots()
+        phase("compare","conflict")
         assert(saved.profile == state.profile, "Save slot changed. Reload the hideout.")
         local expected = draft_sources[base or state]
         assert(saved.revision == state.revision and (expected == nil or expected == (source or false))
@@ -980,22 +1081,38 @@ function NHStore.commit(state,settlingDeposit,base)
             and (not pending or (pending.world==previous.world and pending.issuer==previous.issuer and pending.tx==previous.tx))
         if not settling then stageDeliveries(next_state) end
         compactEWReleases(next_state,saved)
+        phase("validate","validation")
         validate(next_state)
+        phase("encode","validation")
         local payload, next_rows = encode(next_state, warehouse_rows)
+        phase("capacity","capacity")
         assert(#payload+depositReserve(next_state,settling)<=max_bytes,"Hideout profile needs room to finish its deposit (1 MiB)")
         local raw = "NH1:" .. checksum(payload) .. ":" .. payload
-        local key = slots[active == 1 and 2 or 1]
+        local next_index=active==1 and 2 or 1
+        local key = slots[next_index]
         -- On the very first write, publish the empty revision first. An orphan
         -- first snapshot can then never be mistaken for a successful commit.
+        phase("initialize_head","readback")
         if saved.revision == 0 and ModSettingGet(head_key) == nil then write_verified(head_key, 0) end
+        phase("write_snapshot","readback")
+        local label=next_index==1 and "a" or "b"
+        storage_health.slots[label]={present=false,valid=false,committed=false,status="unverified"}
         write_verified(key, raw)
+        storage_health.slots[label]={present=true,valid=true,revision=next_state.revision,committed=false,status="valid"}
         -- This pointer is the commit boundary; a newer unpointed snapshot is staged.
+        phase("publish_head","readback")
         write_verified(head_key, next_state.revision)
         warehouse_rows, draft_sources[state] = next_rows, raw
         if base then draft_sources[base] = raw end
+        observed_capacity(next_state,#payload)
+        for _,detail in pairs(storage_health.slots) do detail.committed=false end
+        storage_health.slots[next_index==1 and "a" or "b"]={present=true,valid=true,
+            revision=next_state.revision,committed=true,status="valid"}
+        storage_health.last_error=nil
+        mark_committed(next_state.profile)
         return next_state
     end)
-    if not ok then return nil, tostring(result) end
+    if not ok then record_storage_error(result);return nil, tostring(result) end
     state.pendingChargerUses=result.pendingChargerUses
     state.revision,state.nextItemId=result.revision,result.nextItemId
     state.warehouse,state.summons,state.dragonLoot=result.warehouse,result.summons,result.dragonLoot

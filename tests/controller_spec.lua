@@ -1,5 +1,5 @@
 -- Simulate the game callbacks with real store, HUD case and syringe modules.
-local settings, flags, world = {}, {}, {}
+local settings, flags, world = {["noita_hideout.developer_tools"]=true}, {}, {}
 local frame,keys,inventory_open=1,{},false
 local left_mouse,right_mouse=false,false
 local opened_click, model, ending, fail_effect, fail_commit = nil, nil, false, false, false
@@ -574,7 +574,7 @@ tick(nil,"buy_upgrade",request)
 assert(state().safeCapacity==2 and state().materials.slime==1800)
 inventory_open=true
 tick()
-settings["noita_hideout.test_tools"]=false
+settings["noita_hideout.developer_tools"]=false
 tick(nil,"buy_upgrade",request)
 tick(nil,"buy_upgrade",request)
 local bought=state()
@@ -2016,11 +2016,13 @@ local function testCardSupplies()
     settings,flags={},{}
     new_world()
     inventory_open=true
-    settings["noita_hideout.test_tools"]=false
+    -- The legacy flag must not re-enable the default-hidden test entrance.
+    settings["noita_hideout.test_tools"]=true
+    assert(not tick().debug)
     tick()
     tick(nil,"test_cards")
     tick(nil,"test_wallet")
-    settings["noita_hideout.test_tools"]=true
+    settings["noita_hideout.developer_tools"]=true
     entities[player].x=400
     tick(nil,"test_cards")
     tick(nil,"test_wallet")
@@ -2075,7 +2077,7 @@ testCardSupplies()
 print("Controller: test-only supplies, failed delivery, all companion card stacks and card wallet passed.")
 
 local function testCompanionSwitch()
-    settings,flags={},{}
+    settings,flags={["noita_hideout.developer_tools"]=true},{}
     new_world()
     inventory_open=true
     tick()
@@ -2127,7 +2129,7 @@ testCompanionSwitch()
 print("Controller: test cards reach the quickbar and each fresh use switches companions for one charge.")
 
 local function testCardWalletController()
-    settings,flags={},{}
+    settings,flags={["noita_hideout.developer_tools"]=true},{}
     new_world()
     inventory_open=true
     tick()
@@ -3978,12 +3980,40 @@ end
 print("Relic controller: non-held activation, selected slot, stored payment, stale clicks and persisted zero durability passed.")
 
 do
+    new_world()
+    local originalDofile,originalEnabled=dofile,ModIsEnabled
+    local probes,patched,ready=0,0,false
+    ModIsEnabled=function(id) return id=="deep_end" end
+    dofile=function(path)
+        if path~="mods/noita_hideout/files/deepend_day.lua" then return originalDofile(path) end
+        return {
+            patchRewards=function() patched=patched+1 end,
+            update=function() probes=probes+1; return ready end,
+        }
+    end
+    OnModPostInit()
+    OnWorldInitialized()
+    OnPlayerSpawned(player)
+    tick(); ready=true; tick(); tick()
+    assert(patched==1 and probes==2,"wait for Deepend's first spawn, then stop probing")
+    OnWorldInitialized()
+    OnPlayerSpawned(player)
+    tick(); tick()
+    assert(patched==1 and probes==3,"the next world must also get its one-time clock check")
+    dofile,ModIsEnabled=originalDofile,originalEnabled
+    boot()
+end
+
+do
     local path = "data/entities/misc/healthbar_dummy.xml"
     local template = '<Entity><LifetimeComponent lifetime="1" />' ..
         '<DamageModelComponent hp="0" wait_for_kill_flag_on_death="1" other_mod="keep">' ..
         '<damage_multipliers fire="0" /></DamageModelComponent><BossHealthBarComponent in_world="1" /></Entity>'
     local enabled, xml, reads, writes = false, nil, 0, 0
-    function ModIsEnabled(id) assert(id == "new_enemies"); return enabled end
+    function ModIsEnabled(id)
+        if id=="deep_end" then return false end
+        assert(id == "new_enemies"); return enabled
+    end
     function ModDoesFileExist(file) return enabled and file == path and xml ~= nil end
     function ModTextFileGetContent(file)
         if file ~= path then return nil end

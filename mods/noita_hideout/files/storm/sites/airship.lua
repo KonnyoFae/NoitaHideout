@@ -50,6 +50,7 @@ local function probe(layout,left,py)
     if not hit then return end
     ground=math.floor(ground)
     local top=ground-g.groundY
+    if cabin.deep then cabin.followBerth() end
     if cabin.overlaps(left,top,left+g.width,ground+4,320) then return end
     if not DoesWorldExistAt(left-8,top-5,left+g.width+8,ground+6) then return end
     if GameGetSkyVisibility(x,ground-12)<0.5 then return end

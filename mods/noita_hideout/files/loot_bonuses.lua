@@ -44,11 +44,18 @@ local function setTimer(player,tag,deadline,pay)
     return true
 end
 
+local function changed()
+    GlobalsSetValue(M.dirtyField,"1")
+    if CrossCall and ModIsEnabled("quant.ew") and GlobalsGetValue("nh_ew.status","")~="" then
+        CrossCall("ew_hideout_loot_bonuses_publish")
+    end
+end
+
 function M.activate(player,id,pay)
     local s=byId[id]
     if not s or not eligible(player) or not EntityHasTag(player,"player_unit") or EntityHasTag(player,"ew_client") then return false end
     if not setTimer(player,s.tag,GameGetFrameNum()+s.duration,pay) then return false end
-    GlobalsSetValue(M.dirtyField,"1")
+    changed()
     return true
 end
 
@@ -56,6 +63,13 @@ function M.remaining(player,id)
     local s=byId[id]
     if not s or not eligible(player) then return 0 end
     return remaining(player,s,EntityHasTag(player,"ew_client"),GameGetFrameNum())
+end
+
+function M.deactivate(player,id)
+    local s=byId[id]
+    if not s or not player or not EntityGetIsAlive(player) or EntityHasTag(player,"ew_client") then return end
+    setTimer(player,s.tag,0)
+    changed()
 end
 
 -- Read-only. Each lane gets at most one retry with P = 1 - product(1 - q).

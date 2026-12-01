@@ -100,6 +100,40 @@ dofile("mods/noita_hideout/files/transfers.lua")
 local function state()
     return {warehouse = {}, safe = {}, pouches = {}, nextItemId = 1, runSerial = 1, revision = 0, profile = 1}
 end
+do
+    local listed,enabled=EntityGetComponent,ModIsEnabled
+    local active=true
+    ModIsEnabled=function(id) return id=="deep_end" end
+    EntityGetComponent=function(id,kind)
+        assert(id==player and kind=="LuaComponent")
+        return active and {{script_source_file="data/scripts/perks/abyss.lua"}} or {}
+    end
+    local function stored(tags)
+        local result=state()
+        result.warehouse={{id=1,slot=1,item={kind="wand",tags=tags,item={has_been_picked_by_player=true}}}}
+        result.nextItemId=2
+        return result
+    end
+    for _,tags in ipairs({{}, {abyss_wand=true}, {abyss_cursed=true,abyss_frozen_wand=true}}) do
+        local profile=stored(tags)
+        local before=next_entity
+        local ok,why=NHTransfers.withdraw(profile,player,1)
+        assert(not ok and why=="A free personal inventory slot is required." and next_entity==before)
+        assert(not NHTransfers.withdraw(profile,player,1,"warehouse",function() return true end))
+        assert(#profile.warehouse==1 and profile.revision==0 and not EntityGetIsAlive(next_entity))
+        assert(NHTransfers.withdraw(profile,player,1,"warehouse",function(id) pick(id); return true end))
+        assert(#profile.warehouse==0 and EntityGetParent(next_entity)==quick_id)
+        GameKillInventoryItem(player,next_entity)
+    end
+    -- An already rolled non-frozen curse is safe; an inactive curse script
+    -- also leaves the Deepend greed-die sniper's marked wand on the ground.
+    assert(NHTransfers.withdraw(stored({abyss_cursed=true}),player,1))
+    EntityKill(next_entity)
+    active=false
+    assert(NHTransfers.withdraw(stored({abyss_wand=true}),player,1))
+    EntityKill(next_entity)
+    EntityGetComponent,ModIsEnabled=listed,enabled
+end
 local s = state()
 do
     local single=state()

@@ -1,6 +1,6 @@
 local root="mods/noita_hideout/files/"
 local objects={}
-local wall,unloaded,crate,beam,shelf,floorY
+local wall,unloaded,crate,beam,shelf,floorY,ceilingY,nonblockingBody
 local hitCalls,marked,parryCalls={},{},{}
 local taggedQueries={}
 local bodyQueries={}
@@ -17,6 +17,7 @@ function EntityGetFirstComponentIncludingDisabled(id,kind,...)
     if kind=="DamageModelComponent" then return objects[id].dm end
     if kind=="ProjectileComponent" then return objects[id].shot end
     if kind=="VelocityComponent" then return objects[id].velocity end
+    if kind=="CharacterDataComponent" then return objects[id].motion end
     if kind=="ItemComponent" then return objects[id].item end
     if kind=="GenomeDataComponent" then return objects[id].genome end
     if tag=="nh_ew_deposit_lock" then return objects[id].lock end
@@ -29,6 +30,7 @@ function EntityGetComponentIncludingDisabled(id,kind,...)
     local tag=select(1,...)
     assert(select("#",...)==0 or tag~=nil,"Noita rejects an explicitly nil component tag")
     if kind=="HitboxComponent" and tag==nil then return objects[id].boxes or {} end
+    if kind=="PhysicsBody2Component" and objects[id].body then return {objects[id].body} end
     return {}
 end
 function ComponentGetIsEnabled(c) return c.enabled~=false end
@@ -36,6 +38,7 @@ function ComponentGetValue2(c,k)
     if type(c[k])=="table" then return unpack(c[k]) end
     return c[k]
 end
+function ComponentSetValue2(c,k,x,y) c[k]={x,y} end
 function EntityGetFirstHitboxCenter(id) return objects[id].x,objects[id].y end
 function EntityGetTransform(id)
     local o=objects[id];return o.x,o.y,o.rotation or 0,o.sx or 1,o.sy or 1
@@ -54,16 +57,28 @@ function EntityGetInRadiusWithTag(x,y,radius,tag)
     return found
 end
 function RaytracePlatforms(x1,y1,x2,y2)
+    if crate and y1==y2 and y1==crate.y and math.min(x1,x2)<=crate.x and math.max(x1,x2)>=crate.x then return true end
+    if beam and y1==y2 and y1>=beam.top and y1<=beam.bottom and math.max(x1,x2)>=beam.left and math.min(x1,x2)<=beam.right then return true end
     if floorY and math.max(y1,y2)>=floorY then return true,x2,floorY end
+    if ceilingY and math.min(y1,y2)<=ceilingY then return true,x2,ceilingY end
     if wall and math.min(x1,x2)<=wall and math.max(x1,x2)>=wall then return true,wall,y2 end
-    -- One terrain pixel row between the older hull's even-numbered probes.
-    if shelf and y1==shelf.y and y2==shelf.y
-        and math.max(x1,x2)>=shelf.left and math.min(x1,x2)<=shelf.right then return true,shelf.left,shelf.y end
+    if shelf then
+        -- Intersect a closed rectangular cluster of terrain pixels.
+        local t0,t1=0,1
+        local function axis(p,q,low,high)
+            if p==q then return p>=low and p<=high end
+            local a,b=(low-p)/(q-p),(high-p)/(q-p)
+            t0,t1=math.max(t0,math.min(a,b)),math.min(t1,math.max(a,b))
+            return t0<=t1
+        end
+        if axis(x1,x2,shelf.left,shelf.right) and axis(y1,y2,shelf.top,shelf.bottom) then return true end
+    end
     return false
 end
 function DoesWorldExistAt(x1) return not unloaded or x1<unloaded end
 function PhysicsBodyIDQueryBodies(x1,y1,x2,y2,includeStatic)
-    assert(includeStatic==true,"Dash collision query omitted static physics bodies")
+    assert(type(includeStatic)=="boolean")
+    if nonblockingBody then return {102} end
     -- A long beam intersects the player hull even when its centre lies far
     -- beyond the requested movement. Body intersection is the authority.
     if beam and x2>=beam.left and x1<=beam.right and y2>=beam.top and y1<=beam.bottom then return {101} end
@@ -75,8 +90,18 @@ function PhysicsBodyIDGetWorldCenter(id)
     return crate.x,crate.y
 end
 function PhysicsPosToGamePos(x,y) return x,y end
+local impulses={}
+function GameVecToPhysicsVec(x,y) return x,y end
+function PhysicsBodyIDGetFromEntity(id,component) return {component} end
+function PhysicsBodyIDApplyLinearImpulse(id,ix,iy,x,y)
+    impulses[#impulses+1]={body=id,ix=ix,iy=iy,x=x,y=y}
+end
 function EntityInflictDamage(id,damage,kind,message,_,ix,iy,owner,x,y)
-    assert(kind=="DAMAGE_MELEE" and owner==1 and damage>0)
+    assert(owner==1 and damage>0)
+    if kind=="DAMAGE_SLICE" then
+        local dm=objects[id].dm
+        dm.hp=dm.hp-damage*dm.slice
+    else assert(kind=="DAMAGE_MELEE") end
     hitCalls[#hitCalls+1]={id=id,damage=damage,message=message,x=x,y=y}
 end
 function dofile_once(path)
@@ -122,7 +147,7 @@ assert(combat.apply(1,event,hits)==1 and hits[4] and #marked==3)
 event={x1=0,y1=0,x2=24,y2=0,width=10,damage=1,token="ordinary",plunder=false}
 assert(combat.apply(1,event)==2 and #marked==3)
 wall=10
-assert(combat.apply(1,event)==1)
+assert(combat.apply(1,event)==2)
 wall=nil
 local distance,x,y=combat.distanceToSegment(5,3,0,0,10,0)
 assert(distance==3 and x==5 and y==0)
@@ -131,13 +156,18 @@ assert(distance==5 and x==0 and y==0)
 local tx,ty,moved=combat.safeStep(0,0,1,0,120)
 assert(tx==120 and ty==0 and moved==120)
 floorY=2.001
-for _,degrees in ipairs({1,3,15}) do
+for _,degrees in ipairs({1,3,15,50}) do
     local dx,dy=math.cos(math.rad(degrees)),math.sin(math.rad(degrees))
     tx,ty,moved=combat.safeStep(0,0,dx,dy,10)
     assert(math.abs(tx-dx*10)<0.00001 and ty==0 and moved==10)
 end
-tx,ty,moved=combat.safeStep(0,0,math.cos(math.rad(50)),math.sin(math.rad(50)),10)
-assert(tx==0 and ty==0 and moved==0,"a steep downward attack must stop at the floor")
+assert(select(3,combat.safeStep(0,0,0,1,10))==0,"head-on attack crossed the floor")
+floorY=2
+tx,ty,moved=combat.safeStep(0,0,1,0,10)
+assert(tx==9 and ty==-1 and moved==10,"contact with the starting floor pixel pinned the player")
+tx,ty,moved=combat.safeStep(0,0,0.6,0.8,10)
+assert(tx>0 and ty<0 and moved==10,"ground contact prevented a steep sliding slash")
+floorY=2.001
 wall=8
 tx,ty,moved=combat.safeStep(0,0,math.cos(math.rad(3)),math.sin(math.rad(3)),10)
 assert(tx>0 and tx+3<8 and ty==0 and moved<10,"floor projection cannot cross a wall")
@@ -147,16 +177,55 @@ tx,ty,moved=combat.safeStep(0,0,1,0,120)
 assert(tx<=16 and moved==tx and tx+3<wall)
 wall=3
 assert(select(3,combat.safeStep(0,0,1,0,120))==0)
+tx,ty,moved=combat.safeStep(0,0,0.8,-0.6,10)
+assert(tx<0 and ty<0 and moved==10,"wall contact froze an angled upward slash")
 wall=nil;unloaded=20
 assert(select(3,combat.safeStep(0,0,1,0,120))<30)
 unloaded=nil;crate={x=12,y=-2}
-assert(select(3,combat.safeStep(0,0,1,0,120))<=8)
+tx,ty,moved=combat.safeStep(0,0,1,0,120)
+assert(tx==115 and math.abs(ty)==5 and moved==120,"did not spend travel to skirt a loose pixel")
+assert(select(3,combat.safeStep(0,0,1,0,120,true))<=8,"a straight sweep penetrated a rigid body")
 crate=nil;beam={left=12,right=600,top=-4,bottom=0}
 assert(select(3,combat.safeStep(0,0,1,0,120))<=8,"Dash passed through a long beam with a distant centre")
 beam=nil
-shelf={left=12,right=16,y=-3}
-assert(select(3,combat.safeStep(0,0,1,0,120))<=8,"Dash crossed a one-pixel terrain ledge between hull probe rows")
+nonblockingBody=true
+assert(select(3,combat.safeStep(0,0,1,0,26,true))==26,"passable fungus or hanging chain blocked the character hull")
+wall=12
+assert(select(3,combat.safeStep(0,0,1,0,26,true))<=8,"passable decoration hid a real wall behind it")
+wall,nonblockingBody=nil,nil
+shelf={left=12,right=16,top=-3,bottom=-3}
+assert(select(3,combat.safeStep(0,0,1,0,120,true))<=8,"straight sweep missed a one-pixel ledge")
 shelf=nil
+local terrain=dofile(root.."katana_terrain.lua")
+for _,sign in ipairs({-1,1}) do
+    local edge=sign*8
+    floorY=2.01
+    for height=1,2 do
+        shelf={left=edge,right=edge+0.9,top=floorY-height,bottom=floorY}
+        tx,ty,moved=combat.safeStep(0,0,sign,0,24)
+        assert(tx==sign*(24-height) and ty==-height and moved==24,"ground pixel snagged the lunge")
+        assert(terrain.validTravel(tx,ty,sign,0,24))
+    end
+    ceilingY=-6.01
+    tx,ty,moved=combat.safeStep(0,0,sign,0,24)
+    assert(tx*sign<8 and ty==0 and moved<24,"squeezed through a gap smaller than the player")
+    floorY,ceilingY=nil,nil
+    shelf={left=edge,right=edge+0.9,top=-4.9,bottom=0.9}
+    tx,ty,moved=combat.safeStep(0,0,sign,0,24)
+    assert(tx*sign<8 and ty==0 and moved<24,"climbed an obstacle taller than the clearance budget")
+    shelf=nil
+    wall=sign*3.01
+    for _,vertical in ipairs({-0.8,0.8}) do
+        tx,ty,moved=combat.safeStep(0,0,sign*0.6,vertical,20)
+        assert(tx==0 and math.abs(ty-vertical*20)<0.00001 and moved==20,"lost wall-tangent speed")
+        assert(terrain.validTravel(tx,ty,sign*0.6,vertical,20))
+    end
+    wall=nil
+end
+ceilingY=-6.01
+tx,ty,moved=combat.safeStep(0,0,0.8,-0.6,20)
+assert(math.abs(tx-16)<0.00001 and ty==0 and moved==20,"ceiling cancelled tangential movement")
+ceilingY=nil
 
 local function box(minx,maxx,miny,maxy,enabled,offset)
     return {aabb_min_x=minx,aabb_max_x=maxx,aabb_min_y=miny,aabb_max_y=maxy,enabled=enabled,offset=offset or {0,0}}
@@ -169,6 +238,10 @@ local flat={x1=0,y1=-4,x2=30,y2=-4,width=12,damage=2,token="shape",plunder=true}
 scene(20,0,{box(-3,3,-6,3)})
 assert(combat.apply(1,flat)==1,"ordinary shotgunner body should still be hit")
 assert(hitCalls[1].x==17 and hitCalls[1].y==-4,"damage uses the near contact, not the hitbox centroid")
+objects[2].tags={hittable=true};objects[2].genome={herd_id=2}
+assert(combat.apply(1,flat)==1,"a frozen untagged hostile must also be hittable by the blade")
+objects[2].effects.CHARM=1
+assert(combat.apply(1,flat)==0,"untagged charmed creature was treated as hostile")
 scene(25,0,{box(-16,16,-50,12)})
 count,hits=combat.apply(1,flat)
 assert(count==1 and hitCalls[1].x==9 and hitCalls[1].y==-4,"the alchemist's abdomen intersects even though its centre is above the blade")
@@ -177,7 +250,7 @@ scene(20,13,{box(-3,3,-2,2)})
 assert(combat.apply(1,flat)==0,"candidate padding must not widen the blade")
 scene(25,0,{box(-16,16,-50,12)})
 wall=8
-assert(combat.apply(1,flat)==0,"large hitboxes must not bypass a wall before their near face")
+assert(combat.apply(1,flat)==1,"wall before near face shortened the blade")
 wall=nil
 scene(20,0,{box(-3,3,16,24),box(-3,3,-6,3)})
 assert(combat.apply(1,flat)==1,"a secondary enabled hitbox must be reachable")
@@ -237,7 +310,7 @@ mob(3,55,-4);objects[3].boxes={box(-1,1,-1,1)}
 swept.x1,swept.fxX,swept.x2=0,20,90
 wall=40
 count,hits=combat.apply(1,swept)
-assert(count==1 and hits[2] and not hits[3],"forward blade extension hit through a wall")
+assert(count==2 and hits[2] and hits[3],"wall shortened the sweep")
 wall=nil
 -- Event endpoints name the complete forward reach, including the capsule's
 -- rounded tip. Art has a modest allowance; width must not add extra reach.
@@ -260,9 +333,57 @@ for _,variant in ipairs({{"hf_blade","quick"},{"hf_blade","heavy"},{"hf_murasama
     assert(combat.apply(1,e)==0,"capsule half-width extended damage past declared reach: "..e.token)
     scene(handX+visual+2,handY,{box(-0.01,0.01,-0.01,0.01)})
     wall=handX+5
-    assert(combat.apply(1,e)==0,"extended reach pierced intervening terrain: "..e.token)
+    assert(combat.apply(1,e)==1,"obstacle changed the advertised reach: "..e.token)
     wall=nil
 end
+-- Horizontal blade through a wall and a crowd: kick enemies, a loose item,
+-- and the near end of a rigid prop exactly once. A companion is unaffected.
+scene(8,-4,{box(-1,1,-1,1)})
+objects[2].motion={mVelocity={0,-5}}
+mob(3,49,-4); objects[3].velocity={mVelocity={0,0}};objects[3].item={};objects[3].tags={}
+mob(4,115,-4,{});objects[4].body=101
+mob(5,12,-4,{enemy=true,noita_hideout_companion=true});objects[5].motion={mVelocity={0,0}}
+beam={left=27,right=125,top=-5,bottom=-3}
+wall=3
+count,hits=combat.apply(1,swept)
+assert(count==3 and hits[2] and hits[3] and hits[4] and not hits[5])
+assert(#marked==1 and #impulses==1 and impulses[1].body==101 and impulses[1].ix>0 and impulses[1].iy<0)
+assert(objects[2].motion.mVelocity[1]>0 and objects[3].velocity.mVelocity[2]<0 and objects[5].motion.mVelocity[1]==0)
+assert(combat.apply(1,swept,hits)==0 and #impulses==1)
+objects[4].tags={nh_reinforcement=true}
+combat.apply(1,swept,{})
+assert(#impulses==1,"owned friendly body was pushed as loose debris")
+objects[4].tags={ew_des=true}
+local oldOnce,oldEW,oldMod=dofile_once,NHEWItems,ModIsEnabled
+local ownsBody=false
+NHEWItems={gid=function(id)
+    if id==4 then return "crate",false,ownsBody end
+end}
+function dofile_once(path) if path~=root.."ew_items.lua" then return oldOnce(path) end end
+function ModIsEnabled(id) return id=="quant.ew" end
+combat.apply(1,swept,{})
+assert(#impulses==1,"replica applied the owner's impulse")
+ownsBody=true
+combat.apply(1,swept,{})
+assert(#impulses==2,"simulating peer missed the rigid body")
+dofile_once,NHEWItems,ModIsEnabled=oldOnce,oldEW,oldMod
+objects[4].body=nil
+combat.apply(1,swept,{})
+assert(#impulses==3,"unattached physics chunk was missed")
+beam=nil
+crate={x=28,y=flat.y1+flat.width} -- in the padded candidate search, outside the blade
+combat.apply(1,flat,{})
+assert(#impulses==3)
+crate,wall=nil,nil
+
+scene(0,26,{box(-1,1,-1,1)})
+floorY=1
+local down={x1=0,y1=-4,fxX=0,fxY=-4,x2=0,y2=32,width=12,damage=2,token="down"}
+assert(combat.apply(1,down)==1,"ground at the hand shortened a downward cut")
+objects[2].y=35
+assert(combat.apply(1,down)==0,"downward cut exceeded its fixed length")
+floorY=nil
+
 local function projectileScene()
     objects={};hitCalls={};marked={};parryCalls={};taggedQueries={};bodyQueries={}
     mob(1,0,0,{player_unit=true});objects[1].genome={herd_id=1}
@@ -316,7 +437,7 @@ e.fxX=0;e.x2=36
 projectileScene();bullet(2,10,-4);bullet(3,25,-4)
 wall=20
 count,hits=combat.apply(1,e)
-assert(count==1 and reflected(2) and not reflected(3),"blade parried through intervening terrain")
+assert(count==2 and reflected(2) and reflected(3),"terrain shortened the parry volume")
 wall=nil
 projectileScene();bullet(2,100,-4,-6000,0)
 wall=50
@@ -429,5 +550,38 @@ projectileScene();bullet(2,400,-4,-30000,0)
 wall=200
 assert(combat.apply(1,e)==0,"outer predicted path crossed intervening terrain")
 wall=nil
+
+-- Automatic slashes see the edge of a large body and a fast projectile
+-- entering the radius, even if its centre never spends a tick inside it.
+scene(90,-4,{box(-70,4,-2,2)})
+local ax,ay=combat.flurryAim(1,36)
+assert(ax==1 and ay==0)
+objects[2].tags.noita_hideout_companion=true
+assert(not combat.flurryAim(1,36))
+projectileScene();bullet(2,-400,-4,30000,0)
+ax,ay=combat.flurryAim(1,36)
+assert(ax< -0.99 and ay==0)
+wall=-200
+assert(not combat.flurryAim(1,36))
+wall=nil
+objects[2].tags.nh_katana_reflected=true
+assert(not combat.flurryAim(1,36))
+
+do
+    function EntityGetComponent(_,kind) assert(kind=="LuaComponent") end
+    function ComponentObjectGetValue2(c,object,key) assert(object=="damage_multipliers" and key=="slice");return c.slice end
+    function ComponentObjectSetValue2(c,object,key,value) assert(object=="damage_multipliers" and key=="slice");c.slice=value end
+    scene(7,-4,{box(-2,2,-2,2)})
+    local dm=objects[2].dm
+    dm.max_hp,dm.hp,dm.slice=50,50,0
+    local a={kind="dragon_king",slaying=true,empowered=true,token="slayer",x1=0,y1=-4,x2=26,y2=-4,width=10,damage=4.5}
+    local _,hit=combat.apply(1,a)
+    assert(combat.apply(1,a,hit)==0 and dm.hp==33 and dm.slice==0)
+    dm.slice=2
+    combat.apply(1,a);assert(dm.hp==16 and dm.slice==2)
+    combat.apply(1,a);assert(dm.hp==-1 and dm.slice==2)
+    dm.hp=50;a.kind="hf_murasama"
+    combat.apply(1,a);assert(dm.hp==50 and hitCalls[#hitCalls].damage==a.damage)
+end
 
 print("Katana combat: six attacks, Blade Mode, multi-projectile parries, paused/high-speed flight, terrain/body occlusion, hitbox sweeps and safe movement passed.")

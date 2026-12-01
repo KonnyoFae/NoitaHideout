@@ -270,4 +270,113 @@ do
     local name,detail=names.label(g[2].routes[1],zh)
     assert(name=="地下丛林入口圣山" and detail=="来自矿场")
 end
-print("Mothership: first visit, run-local registration, remote recall, one-way gate replacement, reload, blocked landing and rescue fallback passed.")
+-- Deep End moves the old vanilla cabin into a boss biome. Start in that
+-- cabin with an open outbound gate, then resume the game at a fallback berth.
+do
+    function ModIsEnabled(mod) return mod=="deep_end" end
+    local deep=dofile(root.."cabin.lua")
+    local blockedAll,foreign,neverLoads,wrongBiome=false,1,nil,nil
+    local landings={}
+    local scans=0
+    local function bottom() return deep.berths[tonumber(world["nh_travel.deep_berth_live"])] end
+    function DoesWorldExistAt(x,y)
+        return not neverLoads or y>=-400 or bottom()~=deep.berths[neverLoads]
+    end
+    function BiomeMapGetName(x,y)
+        if y<-20000 then return "$biome_boss_victoryroom" end
+        if wrongBiome and bottom()==deep.berths[wrongBiome] then return "$biome_clouds" end
+        return "_EMPTY_"
+    end
+    function Raytrace(l,y,r)
+        assert(l==deep.left-12 and r==deep.left+deep.width+11)
+        scans=scans+1
+        return blockedAll or (bottom()==deep.berths[2] and y==bottom()+10)
+    end
+    function EntityGetInRadius()
+        if foreign and bottom()==deep.berths[foreign] then return {player,entity(58,bottom(),"foreign_store")} end
+        return {player}
+    end
+    function EntityGetRootEntity(id) return id end
+    function LoadPixelScene(_,_,left,top)
+        assert(left==deep.left and top==bottom()-deep.height and top>-20000,"wrote the old boss biome")
+        landings[#landings+1]=bottom()
+    end
+    function RemovePixelSceneBackgroundSprite(bg,left,top) assert(top>-20000) end
+    function RaytracePlatforms(x,y,_,b)
+        local floor=0
+        if y<-500 then
+            local top=bottom()-deep.height
+            floor=y<=top+60 and top+60 or top+144
+        end
+        return y<=floor and b>=floor,x,floor
+    end
+    obstructed=false
+    world={["nh_travel.built"]="3",["nh_travel.stations"]="900,493;",
+        ["nh_travel.gate"]="159,-26439,landmark,900,493"}
+    for _,id in ipairs(EntityGetWithTag("nh_travel_gate")) do EntityKill(id) end
+    ng=0; position(ix,iy)
+    travel=dofile(root.."network.lua")
+    for _=1,110 do tick() end
+    assert(travel.inCabin(player) and #landings==1 and landings[1]==deep.berths[3])
+    assert(world["nh_travel.stations"]=="900,493;" and world["nh_travel.gate"]=="159,-2087,landmark,900,493")
+    assert(world["nh_travel.deep_berth"]=="3" and world["nh_travel.built"]=="3d")
+    local count=scans
+    position(hx,hy)
+    travel=dofile(root.."network.lua")
+    travel.rescue(player,hx,hy)
+    for _=1,4 do tick() end
+    assert(travel.inCabin(player) and #landings==1 and scans==count,"resume rescanned or stamped a second ship")
+    -- Mania's mountain slope has a safe foothold one pixel left of a
+    -- standard sample. Wait for the actual terminal, then find that column.
+    local platforms,liquids=RaytracePlatforms,RaytraceSurfacesAndLiquiform
+    local terminal=assert(EntityGetWithTag("nh_home_terminal")[1])
+    EntityKill(terminal)
+    local foot=21
+    function RaytracePlatforms(x,y,_,b)
+        if y<-400 then return platforms(x,y,x,b) end
+        if b-y>12 and x~=foot then return false end
+        return x>=foot-4 and x<=foot+4 and y<=0 and b>=0,x,0
+    end
+    function RaytraceSurfacesAndLiquiform() return false end
+    world["nh_travel.trip"]="home,0,-6,241,-2165,"..(frame+240)
+    for _=1,35 do tick() end
+    assert(world["nh_travel.trip"]:match("^home,"),"returned without the real terminal")
+    entity(10,-7,"nh_home_terminal")
+    for _=1,20 do tick() end
+    assert(world["nh_travel.trip"]=="" and entities[player].x==foot and entities[player].y==-6)
+    RaytracePlatforms,RaytraceSurfacesAndLiquiform=platforms,liquids
+    -- All candidates occupied. An ordinary boarding returns to its own gate;
+    -- a medical evacuation falls back to spawn. Neither touches any pixels.
+    ng=1; position(111,-6)
+    while frame%15~=0 do tick() end
+    tick()
+    blockedAll=true;neverLoads=1;wrongBiome=3
+    local scope="nh_travel.ng1."
+    world[scope.."trip"]="ship,241,-1653,111,-6,"..(frame+240)
+    for _=1,465 do tick() end
+    assert(entities[player].x==111 and world[scope.."trip"]=="" and #landings==1 and not world[scope.."deep_berth"])
+    travel.rescue(player,hx,hy)
+    for _=1,465 do tick() end
+    assert(entities[player].x==hx and world[scope.."trip"]=="" and #landings==1)
+    assert(notices[#notices]=="$nh_travel_rescue_fallback")
+    -- Disable Deep End in the older NG0 save with the player still aboard.
+    -- Return to the vanilla layout without applying a terrain clear mask.
+    function ModIsEnabled() return false end
+    ng=0
+    position(ix,deep.berths[3]-deep.height+54)
+    function DoesWorldExistAt() return true end
+    local normalStamps=0
+    function LoadPixelScene(material,_,left,top)
+        assert(material==cabin.material and left==cabin.left and top==cabin.top)
+        normalStamps=normalStamps+1
+    end
+    function RaytracePlatforms(x,y,_,b)
+        local floor=y<=cabin.top+60 and cabin.top+60 or cabin.top+144
+        return y<=floor and b>=floor,x,floor
+    end
+    travel=dofile(root.."network.lua")
+    for _=1,45 do tick() end
+    assert(travel.inCabin(player) and normalStamps==1 and world["nh_travel.built"]=="3")
+    assert(entities[player].y==cabin.top+54 and world["nh_travel.stations"]=="900,493;")
+end
+print("Mothership: vanilla and Deep End travel, fallback, occupied terrain, reload and medical evacuation passed.")

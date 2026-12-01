@@ -237,4 +237,71 @@ owner="owner_B"; px=600; tick(); assert(map[path().."stations"]=="600,700;")
 ng=1; frame=frame+(15-frame%15)-1; px=700; tick()
 assert(map[path().."stations"]=="700,700;" and map[old.."stations"]=="400,700;" and map["nh_travel.stations"]=="12,34;")
 assert(network.rescue(1,0,0)==false and not map[path().."trip"])
+-- Only the peer with the current terrain grant can select a Deep End berth.
+-- The host persists it for everybody, including after a process restart.
+do
+    function ModIsEnabled(id) return id=="deep_end" end
+    clients={}
+    host=install("host");guest=install("guest");advance(110)
+    local world=assert(host.env.nh_ew_session.world())
+    local marker=world..".0.3d"
+    local bridge=setfenv(assert(loadfile(root.."travel/ew_cabin.lua")),guest.env)()
+    bridge.ask(marker);advance(15)
+    local mode,token=bridge.authority(marker)
+    assert(mode=="build")
+    local function claimFrom(peer,action,serial)
+        host.sender=peer
+        host.handlers.ship(world,"0","-",action,serial)
+        host.sender=nil
+    end
+    claimFrom("host","claim1",token)
+    claimFrom("guest","claim2","000")
+    claimFrom("guest","claim990",token)
+    claimFrom("guest","ack",token)
+    assert(not host.save[P.."cabin_berth."..marker] and not host.save[P.."cabin_complete."..marker])
+    bridge.claim(marker,3);advance(15)
+    assert(not host.save[P.."cabin_berth."..marker] and host.save[P.."cabin_pending."..marker]=="3")
+    assert(host.save[P.."ship_berth"]==marker.."|3|0|1" and guest.save[P.."ship_berth"]==marker.."|3|0|1")
+    claimFrom("guest","claim1",token)
+    -- Restart before any stamp/ack. Another visitor streams two coincidental
+    -- floors and finds a foreign structure: release the pending site safely.
+    host=install("host",host.save);advance(110)
+    local hostEnv=host.env
+    local hbridge=setfenv(assert(loadfile(root.."travel/ew_cabin.lua")),hostEnv)()
+    local deep=dofile(root.."travel/cabin.lua");deep.selectBerth(3)
+    local verified,stamps,madeConsole=0,0,0
+    deep.siteLoaded=function() return true end
+    deep.hasHull=function() verified=verified+1;return false end
+    deep.siteEmpty=function() return false end
+    hostEnv.DoesWorldExistAt=function() return true end
+    hostEnv.RaytracePlatforms=function() return true end
+    hostEnv.LoadPixelScene=function() stamps=stamps+1 end
+    hostEnv.RemovePixelSceneBackgroundSprite=function() end
+    hostEnv.GameTextGetTranslatedOrNot=function(k) return k end
+    hostEnv.GamePrint=function() end
+    local function visitForeign(settled)
+        return hbridge.ensure(marker,deep,1,function() return "" end,
+            function() error("adopted foreign terrain") end,function() end,
+            function() madeConsole=madeConsole+1 end,settled)
+    end
+    hbridge.ask(marker);advance(15)
+    local hmode,htoken=hbridge.authority(marker)
+    assert(hmode=="build")
+    assert(not visitForeign(false) and verified==1 and stamps==0 and madeConsole==0)
+    advance(15)
+    assert(host.save[P.."ship_berth"]==marker.."|0|0|4" and host.save[P.."cabin_pending."..marker]=="")
+    claimFrom("host","claim2",htoken) -- old grant has been invalidated
+    hbridge.claim(marker,4);advance(15)
+    assert(host.save[P.."cabin_pending."..marker]=="4")
+    hmode,htoken=hbridge.authority(marker)
+    claimFrom("host","ack",htoken);advance(55)
+    assert(not visitForeign(true));advance(50);assert(not visitForeign(true))
+    assert(stamps==0 and madeConsole==0)
+    claimFrom("guest","ack",token);advance(55)
+    assert(host.save[P.."ship_state"]:find("|done|",1,true) and host.save[P.."cabin_berth."..marker]=="4")
+    host=install("host",host.save);advance(110)
+    assert(guest.save[P.."ship_berth"]==marker.."|4|1|1" and host.save[P.."cabin_complete."..marker]=="-")
+    host.ng=1;guest.ng=1;advance(120)
+    assert(host.save[P.."ship_berth"]==world..".1.3d|0|0|1" and not host.save[P.."cabin_berth."..world..".1.3d"])
+end
 print("EW: trusted handshakes, guest-only ship, storm arbitration, reconnects and per-person/world routes passed.")
