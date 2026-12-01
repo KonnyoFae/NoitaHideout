@@ -60,6 +60,7 @@ function OnModPreInit()
     if ModIsEnabled("quant.ew") then
         local modules="mods/quant.ew/files/api/extra_modules.lua"
         ModLuaFileAppend(modules,files.."ew_module.lua")
+        ModLuaFileAppend(modules,files.."terminals/beacon_rpc.lua")
         ModLuaFileAppend(modules,files.."ew_claim.lua")
         ModLuaFileAppend(modules,files.."ew_reinforce_rpc.lua")
         ModLuaFileAppend(modules,files.."ew_reinforce_fx.lua")
@@ -72,6 +73,9 @@ function OnModPreInit()
 end
 function OnModInit()
     dofile(files .. "storm/register.lua")
+    ModLuaFileAppend("data/scripts/biomes/lake_statue.lua",files.."terminals/beacon_lake_scene.lua")
+    ModLuaFileAppend("data/scripts/biomes/teleroom.lua",files.."terminals/beacon_portal_scene.lua")
+    ModLuaFileAppend("data/scripts/buildings/teleroom.lua",files.."terminals/beacon_portal_door.lua")
     ModRegisterAudioEventMappings(files.."reactor_audio/events.txt")
     dofile(files .. "loot_spawn_sources.lua")()
     ammoRuntime.registerControllers()

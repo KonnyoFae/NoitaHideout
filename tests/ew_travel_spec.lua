@@ -212,6 +212,7 @@ assert(host.env.nh_ew_session.rescue_policy()=="pod" and guest.env.nh_ew_session
 -- namespace. A stale outbound trip must not execute while a handshake waits.
 local routeRoom,owner,allow,ng,px,py="room_A","owner_A",true,0,400,700
 local map={["nh_travel.stations"]="12,34;"}
+function GetParallelWorldPosition() return 0,0 end
 function GameGetFrameNum() return frame end
 function GlobalsGetValue(k,d) return map[k] or d end
 function GlobalsSetValue(k,v) map[k]=v end

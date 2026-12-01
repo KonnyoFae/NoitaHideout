@@ -89,6 +89,7 @@ local function syncCycle(frame)
         write("exit","")
     end
     cycle,room,owner=ng,world,issuer
+    landmarks.reset()
     menu,held,startHold,latched,hint,lastMountain,lastLandmark=nil,nil,nil,false,nil,nil,nil
     access.invalidateAccess()
     if world then
@@ -458,7 +459,7 @@ function N.update(player,hx,hy,blocked)
         berthSettled=settled
     end
     if frame%15==0 then
-        landmarks.update(x,y,prefix)
+        landmarks.update(x,y,prefix,room,frame)
         access.invalidateAccess()
     end
     hint=nil
@@ -503,7 +504,7 @@ function N.update(player,hx,hy,blocked)
     if landmark~=lastLandmark then
         if landmark then
             syncCycle(frame)
-            if landmarks.unlock(prefix,site,world) then say(site.key.."_unlocked") end
+            if landmarks.unlock(prefix,site,world,landmark) then say(site.key.."_unlocked") end
         end
         lastLandmark=landmark
     end

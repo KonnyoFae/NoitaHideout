@@ -97,6 +97,13 @@ function EntityGetWithTag(tag)
     for id in pairs(entities) do if EntityHasTag(id,tag) then list[#list+1]=id end end
     return list
 end
+function EntityGetInRadius(x,y,r)
+    local list={}
+    for id,e in pairs(entities) do
+        if (x-e.x)^2+(y-e.y)^2<=r*r then list[#list+1]=id end
+    end
+    return list
+end
 function EntityGetInRadiusWithTag(x,y,r,tag)
     local list={}
     for _,id in ipairs(EntityGetWithTag(tag)) do
@@ -160,6 +167,7 @@ function EntityLoad(path,x,y)
     next_id=next_id+1
     entities[next_id]={x=x,y=y,parent=0,tags={["noita_hideout_"..file]=true},comps={}}
     if file=="station" then EntityAddTag(next_id,"nh_home_terminal") end
+    if file=="beacon_tall" or file=="beacon_low" then EntityAddTag(next_id,"nh_beacon_mast") end
     if file=="console" then EntityAddTag(next_id,"nh_travel_console") end
     if file=="gate" then EntityAddTag(next_id,"nh_travel_gate") end
     if file=="transit_protection" then EntityAddTag(next_id,"nh_transit_protection") end
@@ -999,6 +1007,7 @@ do
     assert(atLocker.near and atLocker.at_station and not atLocker.open and #EntityGetWithTag(tag)==1)
     local first=EntityGetWithTag(tag)[1]
     assert(entities[first].x==x and entities[first].y==y)
+    assert(#EntityGetAllChildren(first,"nh_beacon_mast")==0)
     assert(#EntityGetWithTag("noita_hideout_home_wand_edit")==1)
     inventory_open=true
     tick()
@@ -1018,11 +1027,14 @@ do
     boot()
     assert(stand(x+48,y).near and #EntityGetWithTag(tag)==1 and EntityGetIsAlive(first))
     assert(stand(secondX,secondY).at_station and #EntityGetWithTag(tag)==2)
+    local westLocker=EntityGetInRadiusWithTag(secondX,secondY,1,tag)[1]
+    assert(westLocker and #EntityGetAllChildren(westLocker,"nh_beacon_mast")==0)
     tick(nil,"move_pouch",withdraw)
     assert(starter().location=="safe")
     EntityKill(firstRoom)
     boot()
     assert(stand(x,y).at_station and #EntityGetWithTag(tag)==2)
+    assert(EntityGetIsAlive(first) and #EntityGetAllChildren(first,"nh_beacon_mast")==0)
     entities[player].x=x+49
     tick(nil,"move_pouch",deposit)
     assert(starter().location=="safe")
@@ -1032,6 +1044,8 @@ do
     EntityAddTag(secret,"coop_respawn")
     entities[secret].biome=holy
     assert(stand(8104,3034).at_station and #EntityGetWithTag(tag)==3)
+    local secretLocker=EntityGetInRadiusWithTag(8104,3034,1,tag)[1]
+    assert(secretLocker and #EntityGetAllChildren(secretLocker,"nh_beacon_mast")==0)
     assert(not state().checkpoints["8000,3000"] and #EntityGetWithTag("noita_hideout_home_wand_edit")==1)
     local cabin=dofile("mods/noita_hideout/files/travel/cabin.lua")
     local cx,cy=cabin.point(cabin.terminal)
@@ -1100,6 +1114,7 @@ do
     light=1
     visit(-9460,-42)
     local cliff=assert(EntityGetWithTag("nh_landmark_snowcliff")[1])
+    assert(EntityHasTag(EntityGetAllChildren(cliff,"nh_beacon_mast")[1],"noita_hideout_beacon_tall"))
     local cx,cy=EntityGetTransform(cliff)
     assert(cx> -9700 and cy==-42 and not EntityHasTag(cliff,"nh_home_terminal"))
     assert(not world["nh_travel.snowcliff_unlocked"],"streaming a terminal is not discovery")
@@ -1113,6 +1128,9 @@ do
     assert(world["nh_travel.pyramid_unlocked"]=="1" and #EntityGetWithTag(tag)==2)
     boot(); visit(8660,12)
     assert(#EntityGetWithTag(tag)==2 and #EntityGetWithTag("nh_home_terminal")==1)
+    local pyramid=assert(EntityGetWithTag("nh_landmark_pyramid")[1])
+    local pyramidMasts=EntityGetAllChildren(pyramid,"nh_beacon_mast")
+    assert(#pyramidMasts==1 and EntityHasTag(pyramidMasts[1],"noita_hideout_beacon_tall"))
     -- Recall from desert; choose the snowy cliff from the real inventory dispatch.
     for i=1,37 do tick(10) end
     local gate=assert(EntityGetWithTag("nh_travel_gate")[1])
@@ -2833,13 +2851,6 @@ do
     new_world()
     tick()
     dofile("mods/noita_hideout/files/bag_pickup.lua")
-    function EntityGetInRadius(x,y,r)
-        local list={}
-        for id,e in pairs(entities) do
-            if (x-e.x)^2+(y-e.y)^2<=r*r then list[#list+1]=id end
-        end
-        return list
-    end
     local function bag(kind,count,slot)
         local id=EntityLoad("mods/noita_hideout/files/items/"..kind..".xml",227,-85)
         local c=entities[id].comps.ItemComponent

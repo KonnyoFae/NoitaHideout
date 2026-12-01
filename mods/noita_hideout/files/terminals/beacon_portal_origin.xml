@@ -1,0 +1,3 @@
+<Entity tags="nh_beacon_portal_origin" serialize="1">
+    <VariableStorageComponent name="nh_beacon_origin" value_string="portalroom" />
+</Entity>

@@ -44,7 +44,7 @@ function R.collect(stations,hx,hy,landmarks)
     for _,group in ipairs(groups) do
         table.sort(group.routes,function(a,b)
             if a.kind~=b.kind then return a.kind=="home" or (a.kind=="landmark" and b.kind=="mountain") end
-            if a.kind=="landmark" then return a.x<b.x end
+            if a.kind=="landmark" and a.x~=b.x then return a.x<b.x end
             if a.y~=b.y then return a.y<b.y end
             return a.x<b.x
         end)
@@ -54,7 +54,10 @@ end
 
 function R.label(row,tr)
     if row.kind=="home" then return tr("矿井入口 · 藏身处","Mines entrance · Hideout"),"" end
-    if row.kind=="landmark" then return tr(unpack(row.name)),tr("地表藏身处终端","Surface hideout terminal") end
+    if row.kind=="landmark" then
+        local detail=row.beacon and tr("藏身处信标塔","Hideout beacon") or tr("藏身处终端","Hideout terminal")
+        return tr(unpack(row.name)),detail
+    end
     local below=row.below and tr(unpack(row.below))
     local above=row.above and tr(unpack(row.above))
     if below then

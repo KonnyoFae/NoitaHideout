@@ -1,0 +1,8 @@
+<Entity tags="nh_beacon_mast,teleportable_NOT">
+    <InheritTransformComponent only_position="1" />
+    <!-- Row 255 of the full sprite meets the floor at entity y + 7. -->
+    <SpriteComponent image_file="mods/noita_hideout/files/terminals/comms_tower.png"
+        offset_x="80" offset_y="240" has_special_scale="1"
+        special_scale_x="0.5" special_scale_y="0.5" z_index="3" />
+    <LightComponent r="31" g="255" b="224" radius="48" offset_x="-10" offset_y="-119" />
+</Entity>

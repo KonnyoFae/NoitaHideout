@@ -1,0 +1,3 @@
+<Entity tags="nh_beacon_mast,teleportable_NOT">
+    <Base file="mods/noita_hideout/files/terminals/beacon_tall.xml" />
+</Entity>

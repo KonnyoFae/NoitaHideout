@@ -16,9 +16,16 @@ function storage.update(player,ax,ay)
         x,y=ax-18,ay+84
     else
         local px,py=EntityGetTransform(player)
-        -- Streamed or continued saves can retain the locker after losing both anchors.
-        local existing=(EntityGetInRadiusWithTag(px,py,48,tag) or {})[1]
-        if existing then station=existing; terminal.upgrade(station); return end
+        -- A saved locker can survive both altar anchors. Update its appearance
+        -- on approach and grant access at the original interaction radius.
+        local nearest,nearestDistance2=nil,48^2
+        for _,existing in ipairs(EntityGetInRadiusWithTag(px,py,224,tag) or {}) do
+            terminal.fitIndoor(existing)
+            local sx,sy=EntityGetTransform(existing)
+            local distance2=(sx-px)^2+(sy-py)^2
+            if distance2<=nearestDistance2 then nearest,nearestDistance2=existing,distance2 end
+        end
+        if nearest then station=nearest; return end
         -- The secret altar uses the same layout but has no workshop_aabb.
         -- Its permanent co-op respawn marker sits between the two pickups.
         for _,anchor in ipairs(EntityGetInRadiusWithTag(px,py,224,"coop_respawn") or {}) do
@@ -32,7 +39,7 @@ function storage.update(player,ax,ay)
     end
     if station and EntityGetIsAlive(station) then
         local sx,sy=EntityGetTransform(station)
-        if sx==x and sy==y then terminal.upgrade(station); return end
+        if sx==x and sy==y then terminal.fitIndoor(station); return end
     end
     if not DoesWorldExistAt(x-9,y-6,x+9,y+7) then return end
     station=(EntityGetInRadiusWithTag(x,y,1,tag) or {})[1]
@@ -40,7 +47,7 @@ function storage.update(player,ax,ay)
         local id=EntityLoad("mods/noita_hideout/files/mountain_storage.xml",x,y)
         if id and id~=0 then station=id end
     end
-    if station then terminal.upgrade(station) end
+    if station then terminal.fitIndoor(station) end
 end
 
 function storage.inRange(player,x,y)
