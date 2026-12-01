@@ -1,7 +1,7 @@
 -- The vanilla action table supplies spell types, full charges, sprites and unlock flags.
 -- Names come from common.csv, with Chinese fallbacks for Meteorisade and Matosade.
 -- An action may have a translation key or sprite filename different from its ID.
--- Salvage owns the prices so a newly made card always refunds exactly its essence cost.
+-- Only the primary essence is returned by extraction. Extra essences and bulk inputs are spent.
 local recipes={}
 
 -- Seconds per card reflect native availability and effect complexity. Essence follows full-card salvage value.
@@ -9,11 +9,19 @@ local function add(spellType,id,seconds,zh,en,uses,options)
     local key=NHEssences.byAction[id]
     local stem=id:lower()
     options=options or {}
+    local resources={[key]=NHEssences.values[id]}
+    for family,amount in pairs(options.extraEssences or {}) do
+        local resource="essence_"..family
+        assert(resource~=key and NHEssences.types[resource],id)
+        resources[resource]=amount
+    end
     local card={id=id,x=0,y=0,item={uses_remaining=uses or -1},useDefaultPickups=true}
     recipes[#recipes+1]={id="spell_"..id,category="spell",spellType=spellType,facility="salvage",
-        durationFrames=seconds*60,zh=zh,en=en,unlockFlag=options.unlock,inputs={},resources={[key]=NHEssences.values[id]},
-        item={kind="spell",name="$action_"..(options.name or stem),
-            icon="data/ui_gfx/gun_actions/"..(options.sprite or stem)..".png",card=card}}
+        durationFrames=seconds*60,zh=zh,en=en,noteZh=options.noteZh,noteEn=options.noteEn,
+        unlockFlag=options.unlock,designGroup=options.designGroup,
+        experimental=options.experimental,requiresDiscovery=options.requiresDiscovery,inputs=options.inputs or {},resources=resources,
+        item={kind="spell",name=options.nativeName or "$action_"..(options.name or stem),
+            icon=options.icon or "data/ui_gfx/gun_actions/"..(options.sprite or stem)..".png",card=card}}
 end
 
 local function projectile(...) add("projectile",...) end
@@ -108,8 +116,8 @@ projectile("FREEZING_GAZE",30,"冰冷凝视","Freezing gaze",20)
 projectile("GLOWING_BOLT",60,"汇聚之光","Pinpoint of light")
 projectile("SPORE_POD",10,"多刺孢子荚","Prickly Spore Pod")
 projectile("GLUE_SHOT",30,"胶球","Glue Ball")
-projectile("BOMB_HOLY",120,"神圣炸弹","Holy Bomb",2,{unlock="card_unlocked_bomb_holy"})
-projectile("BOMB_HOLY_GIGA",180,"巨型神圣炸弹","Giga Holy Bomb",2,{unlock="card_unlocked_bomb_holy_giga"})
+projectile("BOMB_HOLY",120,"神圣炸弹","Holy Bomb",2,{unlock="card_unlocked_bomb_holy",extraEssences={negentropy=60}})
+projectile("BOMB_HOLY_GIGA",180,"巨型神圣炸弹","Giga Holy Bomb",2,{unlock="card_unlocked_bomb_holy_giga",extraEssences={negentropy=120}})
 projectile("PROPANE_TANK",30,"丙烷罐","Propane tank",10)
 projectile("BOMB_CART",30,"炸弹矿车","Bomb cart",6)
 projectile("EXPANDING_ORB",30,"扩张之球","Expanding Sphere")
@@ -178,5 +186,11 @@ staticProjectile("CLOUD_ACID",60,"酸云","Acid cloud",8)
 staticProjectile("CLOUD_THUNDER",60,"雷云","Thundercloud",5,{unlock="card_unlocked_cloud_thunder"})
 staticProjectile("METEOR_RAIN",180,"陨石雨","Meteorisade",2,{unlock="card_unlocked_rain"})
 staticProjectile("WORM_RAIN",180,"蠕虫雨","Matosade",2,{unlock="card_unlocked_rain"})
+
+for _,catalog in ipairs({NHEssences.wandSpells,NHEssences.advancedSpells,NHEssences.experimentalSpells}) do
+    for _,spell in ipairs(catalog) do
+        add(spell.spellType,spell.id,30,spell.zh,spell.en,spell.uses,spell)
+    end
+end
 
 return recipes

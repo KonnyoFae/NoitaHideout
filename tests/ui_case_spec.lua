@@ -494,6 +494,37 @@ cmd,arg=render(model,181)
 assert(cmd=="material_transfer" and arg.unload and arg.storedId==123)
 render(model)
 local load_button=buttons[187]
+do
+    local mat={key="mod_resin",name="Resin",amount=1234,unloaded=true,slot=1}
+    model.materials[2]=mat
+    model.lang="zh"
+    render(model)
+    assert(drawn["! 当前未加载"])
+    model.lang="en"
+    render(model)
+    local b=buttons[188]
+    assert(b.name=="!")
+    local function review()
+        assert(not point(b.x+1,b.y+1,"press"))
+        assert(not point(b.x+1,b.y+1,"release"))
+        pointer.released=false
+        render(model)
+        assert(drawn.mod_resin and drawn[tostring(mat.amount)] and buttons[261])
+    end
+    review()
+    assert(not render(model,261))
+    review()
+    mat.amount=1240
+    assert(not render(model,260))
+    review()
+    local cmd,req=render(model,260)
+    assert(cmd=="purge_material" and req.key=="mod_resin" and req.amount==1240 and req.revision==model.revision)
+    mat.unloaded=nil
+    render(model)
+    cmd,req=point(b.x+1,b.y+1,"press")
+    assert(cmd=="material_transfer" and req.material=="mod_resin")
+    point(b.x+1,b.y+1,"release")
+end
 for n=2,9 do model.materials[n]={key="m"..n,name="M"..n,amount=n==2 and 1000 or 1250000,slot=1} end
 render(model)
 assert(drawn["1k"] and drawn["1.2M"] and buttons[188].x>load_button.x and buttons[188].y==load_button.y)
@@ -1155,6 +1186,70 @@ pointer.right=false
 action,param=render(model,260)
 assert(action=="salvage" and param.id==32 and param.kind=="spell" and param.slot==1)
 do
+    local spell=model.warehouse.spell[1]
+    spell.spellCompat={missing={"MOD_TEST"},changed={}}
+    model.salvage_enabled=false
+    local function open_options(tile)
+        local x,y=tile.x+2,tile.y+2
+        assert(not point(x,y,"press"))
+        assert(not point(x,y,"release"))
+        pointer.released=false
+        render(model)
+    end
+    open_options(spell_tile)
+    assert(drawn.MOD_TEST and buttons[261].name=="Keep original")
+    assert(not render(model,261))
+    open_options(spell_tile)
+    local command,request=render(model,260)
+    assert(command=="convert_spell" and request.id==32 and request.slot==1 and request.kind=="spell"
+        and request.expected==spell.spellCompat and request.revision==model.revision)
+    open_options(spell_tile)
+    spell.spellCompat=nil
+    assert(not render(model,260))
+    spell.id,spell.spellCompat=nil,{missing={"LEGACY_CARD"},changed={}}
+    open_options(spell_tile)
+    model.profile_revision=model.revision+1
+    assert(not render(model,260))
+    model.profile_revision,spell.id,spell.spellCompat=nil,32,nil
+
+    local wands=model.warehouse.wand
+    model.warehouse.wand={{id=321,kind="wand",name="Test wand",spellCompat={missing={"MOD_A"},changed={"TORCH"}}}}
+    render(model,75)
+    render(model)
+    open_options(tiles[1004])
+    assert(drawn.MOD_A and drawn.TORCH)
+    command,request=render(model,260)
+    assert(command=="convert_spell" and request.id==321 and request.kind=="wand" and request.slot==1)
+    model.warehouse.wand[1].spellCompat.blocked=true
+    open_options(tiles[1004])
+    assert(not render(model,260) and not buttons[260] and buttons[261])
+    render(model,261)
+    local w=model.warehouse.wand[1]
+    model.salvage_enabled,model.hasMissingWands=true,true
+    w.wand_salvage_ready=true
+    w.wand_yields={{key="arcane_scrap",name="Arcane scrap",amount=4,stock=0},{key="essence_fire",name="Fire essence",amount=10,stock=0}}
+    pointer.right=true; render(model); pointer.right=false; render(model)
+    assert(drawn["Arcane scrap"] and drawn["+4"] and drawn["Fire essence"] and drawn["+10"])
+    command,request=render(model,260)
+    assert(command=="salvage" and request.mode=="wand_contents" and request.id==321)
+    pointer={x=0,y=0}
+    render(model,7081); render(model)
+    assert(drawn["! Incompatible wands and spells will be dismantled"])
+    local tile=tiles[1004]
+    w.wand_salvage_ready=false
+    assert(not point(tile.x+2,tile.y+2,"press"))
+    point(tile.x+2,tile.y+2,"release")
+    w.wand_salvage_ready=true
+    command,request=point(tile.x+2,tile.y+2,"press")
+    assert(command=="salvage" and request.mode=="wand_contents" and request.revision==model.revision)
+    point(tile.x+2,tile.y+2,"release")
+    model.warehouse.wand=wands
+    model.hasMissingWands=nil
+    model.salvage_enabled=true
+    render(model,76)
+    render(model)
+end
+do
     local view=model.warehouse.spell[1]
     view.spell_uses=0
     local bomb_value=NHEssences.values.BOMB
@@ -1200,6 +1295,21 @@ do
     assert(not point(spell_tile.x+2,spell_tile.y+2,"press"))
     point(pointer.x,pointer.y,"release")
     view.quick_essence=true
+    view.spellCompat={missing={"BOMB"},changed={}}
+    view.quickIncompatibleMode="scrap"
+    model.hasMissingSpells=true
+    pointer={x=0,y=0}
+    render(model)
+    assert(drawn["! Incompatible spells will be dismantled"])
+    model.spellCatalogReady=false
+    assert(not point(spell_tile.x+2,spell_tile.y+2,"press") and drawn["! Checking stored items"])
+    assert(not point(pointer.x,pointer.y,"release"))
+    model.spellCatalogReady=true
+    command,request=point(spell_tile.x+2,spell_tile.y+2,"press")
+    assert(command=="salvage" and request.mode=="quick_incompatible" and request.expected==view.spellCompat and request.id==32)
+    assert(not drawn["Click for conversion options"] and not drawn["Click to extract: "..view.essence.name.." +"..view.essence.amount])
+    point(pointer.x,pointer.y,"release")
+    view.spellCompat,view.quickIncompatibleMode,model.hasMissingSpells=nil,nil,nil
     command,request=point(spell_tile.x+2,spell_tile.y+2,"press")
     assert(command=="salvage" and request.mode=="quick_essence" and request.id==32 and request.slot==1)
     pointer.pressed=false;assert(not render(model))
@@ -1259,11 +1369,12 @@ do
     render(model,82)
     checkGrid("en",false)
     assert(not buttons[300] and not buttons[301])
-    for i=18,21 do model.essences[i]={name="Extra "..i.." essence",amount=i} end
+    local extra=#NHEssences.order+1
+    model.essences[extra]={name="Extra "..extra.." essence",amount=extra}
     wheelAt(model,7112,5)
     render(model)
-    assert(drawn["Extra 21"] and not drawn.Healing)
-    for i=21,18,-1 do model.essences[i]=nil end
+    assert(drawn["Extra "..extra] and not drawn.Healing)
+    model.essences[extra]=nil
     width,height=320,180
     checkGrid("en",true)
     model.lang="zh"
@@ -1343,19 +1454,22 @@ do
     local flask=model.warehouse.containers[2]
     flask.salvage_yield,flask.materials_fit,flask.store_contents=1,true,{}
     for i=1,18 do flask.store_contents[i]={name="Material "..i,amount=i} end
+    flask.missingMaterials={mod_resin=18}
+    flask.store_contents[18]={name="Material 18",key="mod_resin",amount=18,unloaded=true}
     pointer.right=true; render(model); pointer.right=false
     render(model)
-    assert(drawn["Store in bulk storage"] or tips["Store in bulk storage"])
+    assert(drawn["Store all contents, including unloaded"] or tips["Store all contents, including unloaded"])
     assert(not buttons[260] and not panels[20000])
     local heading=noticeText.Dismantle.y
     wheelAt(model,7102,5,12)
     assert(panels[2].key=="nh_wheel/salvage/potion/store_contents" and noticeText.Dismantle.y==heading)
-    assert(drawn["Material 18"] and (drawn["Store and dismantle"] or tips["Store and dismantle"]))
+    assert(drawn["! mod_resin"] and drawn["+18"] and (drawn["Store and dismantle"] or tips["Store and dismantle"]))
     flask.materials_fit=false
     assert(not render(model,260) and (drawn["Material storage full"] or tips["Material storage full"]))
     flask.materials_fit=true
     local command,req=render(model,260)
     assert(command=="salvage" and req.mode=="store_contents" and req.id==162)
+    flask.missingMaterials=nil
     pointer={x=0,y=0}
     render(model,7081)
     render(model)
@@ -1366,6 +1480,19 @@ do
     pointer.pressed=false
     assert(not render(model),"holding the button must not dismantle another container")
     assert(not point(pointer.x,pointer.y,"release"))
+    model.hasMissingContainerMaterials=true
+    flask.missingMaterials={mod_resin=10}
+    pointer={x=0,y=0}
+    render(model)
+    assert(drawn["! Unloaded contents will be discarded"] and buttons[7081].y>noticeText["! Unloaded contents will be discarded"].y)
+    flask.quick_materials_unknown=true
+    assert(not point(empty_flask.x+1,empty_flask.y+1,"press"))
+    point(pointer.x,pointer.y,"release")
+    flask.quick_materials_unknown=nil
+    command,req=point(empty_flask.x+1,empty_flask.y+1,"press")
+    assert(command=="salvage" and req.mode=="quick_incompatible_contents" and req.expected==flask.missingMaterials and req.revision==model.revision)
+    point(pointer.x,pointer.y,"release")
+    model.hasMissingContainerMaterials,flask.missingMaterials=nil,nil
     render(model,75)
     render(model,77)
     render(model)
@@ -2025,6 +2152,12 @@ local function testSpellRecipes(lang,sw,sh)
     assert(name.name==label or name.name==(lang=="zh" and "治疗" or family.shortEn))
     assert(name.x+name.w<num.x and name.y==num.y,"the whole price must fit beside its name")
     for i,c in ipairs(family.color) do assert(name.color[i]==c and num.color[i]==c) end
+    for _,kind in ipairs({{"draw_many","多重施放","Multicast"},{"modifier","修正","Modifier"}}) do
+        card.spellType=kind[1]
+        render(model)
+        local full=lang=="zh" and kind[2].." → 法术仓库" or kind[3].." → Spell storage"
+        assert(drawn[full] or tips[full],full)
+    end
     local command,request=render(model,214)
     assert(command=="craft" and request.id==card.id)
     card.ready=false
@@ -2039,6 +2172,24 @@ local function testSpellRecipes(lang,sw,sh)
 end
 testSpellRecipes("zh",320,180)
 testSpellRecipes("en",640,360)
+do
+    local spell={id="spell_MANA_REDUCE",actionId="MANA_REDUCE",name="Add mana",category="spell",spellType="modifier",
+        ready=true,output=1,refundKey="essence_enhancement",refundAmount=80,
+        inputs={{name="Enhancement essence",essence="essence_enhancement",available=100,amount=80},
+                {name="Negentropy essence",essence="essence_negentropy",available=40,amount=30}}}
+    model.spellFamilies={{id="rules",name="Casting rules"}}
+    model.spellRecipes={rules={spell}}
+    render(model,244)
+    render(model,244)
+    render(model)
+    local refund="Extracts to 80 Enhancement essence"
+    assert((drawn[refund] or tips[refund]) and drawn["100 / 80"] and drawn["40 / 30"])
+    if not buttons[214] then wheelAt(model,7102,5,8) end
+    local command,request=render(model,214)
+    assert(command=="craft" and request.id==spell.id)
+    render(model,240)
+    render(model,226)
+end
 print("UI: spell family navigation, localized card identities, warehouse colors and crafting passed.")
 
 local function testBandageBatchDisplay()

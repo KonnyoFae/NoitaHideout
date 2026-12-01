@@ -67,29 +67,49 @@ local function copy(value)
     return result
 end
 
-local templates,unlockFlags={},{}
+local templates={}
 local catalogReady=false
 local function catalogue()
     if catalogReady then return end
     -- Loaded lazily: the store builds spell recipes after loading this module.
     for _,recipe in ipairs(NHStore.recipes) do
-        if recipe.category=="spell" and recipe.item and recipe.item.kind=="spell" then
+        if recipe.category=="spell" and not recipe.experimental and recipe.item and recipe.item.kind=="spell" then
             if not kinds[recipe.id] then spells[#spells+1]=recipe.id end
             kinds[recipe.id]="recipe"
-            unlockFlags[recipe.id]=recipe.unlockFlag
         end
         if kinds[recipe.id]=="recipe" then templates[recipe.id]=recipe.item end
     end
     table.sort(spells)
     catalogReady=true
 end
-local function availableSpells()
-    local pool={}
-    for _,key in ipairs(spells) do
-        local flag=unlockFlags[key]
-        if not flag or HasFlagPersistent(flag) then pool[#pool+1]=key end
+-- Keep the original draw seed if the live catalogue has not loaded yet, or
+-- no craftable action is currently available. Other nest finds can still pay.
+local function spellRoll(key)
+    local seed=type(key)=="string" and tonumber(key:match("^spell_roll_([1-9]%d*)$"))
+    if seed and seed<modulus then return seed end
+end
+
+local function resolveSpellRolls(pending,state)
+    local pool,resolved
+    for key,quantity in pairs(pending) do
+        local seed=spellRoll(key)
+        if seed then
+            if not pool then
+                pool={}
+                for _,id in ipairs(spells) do
+                    if NHStore.canRecraftSpell(templates[id],state) then pool[#pool+1]=id end
+                end
+                if #pool==0 then return end
+                resolved={}
+            end
+            local id=pool[1+seed%#pool]
+            resolved[id]=(resolved[id] or 0)+quantity
+            pending[key]=nil
+        end
     end
-    return pool
+    for id,quantity in pairs(resolved or {}) do
+        pending[id]=(pending[id] or 0)+quantity
+    end
 end
 local function itemFor(key)
     if kinds[key]=="bag" then return NHLootBags.item(key,1) end
@@ -116,6 +136,7 @@ local function deliver(state)
     catalogue()
     local book=state.dragonLoot
     local pending=book.pending
+    resolveSpellRolls(pending,state)
     for _,group in ipairs(deliveryGroups) do
         for _,key in ipairs(group.keys) do
             while pending[key] do
@@ -180,7 +201,6 @@ function M.award(state,periods,legacy)
     local awards={}
     if periods==0 then return awards end
     catalogue()
-    local spellPool=availableSpells()
     local book=state.dragonLoot
     if not book then
         local worldSeed=StatsGetValue and tonumber(StatsGetValue("world_seed")) or 0
@@ -193,8 +213,12 @@ function M.award(state,periods,legacy)
         for _,group in ipairs(groups) do
             if roll<group.cutoff then
                 book.seed=advance(book.seed)
-                local pool=group.keys==spells and spellPool or group.keys
-                local key=pool[1+book.seed%#pool]
+                local key
+                if group.keys==spells then
+                    key="spell_roll_"..book.seed
+                else
+                    key=group.keys[1+book.seed%#group.keys]
+                end
                 -- Pending wands consume consecutive seeds on delivery. A full
                 -- warehouse can retain the entire sequence with just a count.
                 if key=="random_wand" and not book.wandSeed then book.wandSeed=book.seed end
@@ -249,7 +273,7 @@ function M.validate(state,whole)
     assert((not book.wandSeed and not book.pending.random_wand) or
         (whole(book.wandSeed) and book.wandSeed>0 and book.wandSeed<modulus),"Invalid dragon wand seed")
     for key,number in pairs(book.pending) do
-        assert((kinds[key] or key=="metal_knife") and whole(number) and number>0,"Invalid pending dragon discovery")
+        assert((kinds[key] or key=="metal_knife" or spellRoll(key)) and whole(number) and number>0,"Invalid pending dragon discovery")
     end
 end
 

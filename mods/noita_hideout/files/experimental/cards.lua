@@ -1,0 +1,120 @@
+local function castSniper(spell)
+    c.spread_degrees = c.spread_degrees - 20
+    add_projectile(spell.projectile)
+end
+
+return {
+    {
+        id="NH_FISSION_BOLT",zh="裂解弹",en="Fission Bolt",
+        descZh="削弱敌人的抗性，将削去的抗性转化为伤害，并使其中毒。",
+        descEn="Strips an enemy's resistance, converts the loss into damage, and poisons it.",
+        detailZh="全伤害保护可阻挡裂解效果。",detailEn="Protection from all damage blocks this effect.",
+        family="essence_bolt",value=100,extraEssences={fission=120},
+        vanillaRefs={
+            card="LIGHT_BULLET 换色，LIGHT_BULLET_TRIGGER 角标版式",
+            projectile="data/entities/projectiles/deck/light_bullet.xml 的直击与撞墙消失",
+            trail="HEAVY_BULLET 的双层轨迹：青绿主尾沿路淡出，弹头用更密、更短的高亮青色粒子勾出",
+            hit="data/entities/misc/hitfx_curse.xml 逐发附着，data/entities/misc/effect_poison.xml 中毒",
+        },
+    },
+    {
+        id="NH_FUSION_BOLT",zh="聚合弹",en="Fusion Bolt",
+        descZh="暂时削去敌人的部分生命上限。2 秒后或目标提前死亡时，削去的上限化为核爆。",
+        descEn="Temporarily reduces an enemy's maximum health. After 2 seconds or on early death, the loss powers a nuclear blast.",
+        detailZh="到期时目标恢复这部分上限，已有伤势保留。全伤害保护可阻挡标记。",
+        detailEn="When the mark expires, the target regains that maximum health and keeps its wounds. Protection from all damage blocks the mark.",
+        family="essence_high_energy",value=140,extraEssences={fusion=180},
+        vanillaRefs={
+            card="BULLET 换色，BULLET_TRIGGER 角标版式",
+            projectile="data/entities/projectiles/deck/bullet.xml 的直击与撞墙消失",
+            trail="HEAVY_BULLET 的双层轨迹：橙色主尾沿路淡出，弹头用更密、更短的高亮金色粒子勾出",
+            hit="CURSE 的逐发附着，BOMB 的延迟引爆，data/entities/projectiles/deck/nuke.xml 的爆炸音效与震动",
+        },
+    },
+    {
+        id="NH_FISSION_SNIPER",zh="裂解狙击弹",en="Fission Sniper Bolt",
+        descZh="射出高速精准的裂解弹。直击与青绿溅射会削弱敌人抗性，将削去的抗性转化为伤害，并使敌人中毒。",
+        descEn="Fires a fast, precise bolt. Direct hits and teal splashes strip enemy resistance, deal damage based on the loss, and inflict poison.",
+        detailZh="直击最多削去 50 个百分点的抗性。落点周围 18 像素内的其他敌人各最多削去 12.5 个百分点。溅射只施加裂解效果。",
+        detailEn="Direct hits strip up to 50 percentage points of resistance. Other enemies within 18 pixels of impact lose up to 12.5 points each. The splash applies fission only.",
+        family="essence_bolt",value=180,extraEssences={fission=180},
+        mana=65,castDelay=36,cast=castSniper,
+        vanillaRefs={
+            card="LANCE 的细长枪尖换色，以 LIGHT_BULLET_TRIGGER 的左上角标版式标出裂解",
+            projectile="data/entities/projectiles/sniperbullet.xml 的高速低散布实体弹，配合 LANCE 的散布修正",
+            trail="参考 HEAVY_BULLET 双层粒子轨迹，缩短高亮青色弹头和青绿尾迹的寿命以适配高速",
+            hit="参考 sniperbullet.xml 的小范围着弹反馈与 CURSE 的逐发命中，向直击与附近敌人施加裂解和 POISON",
+        },
+    },
+    {
+        id="NH_FUSION_SNIPER",zh="聚合狙击弹",en="Fusion Sniper Bolt",
+        descZh="射出高速精准的聚合弹。直击与金橙溅射会暂扣敌人的生命上限，标记到期或目标死亡时引爆。",
+        descEn="Fires a fast, precise bolt. Direct hits and amber splashes temporarily reduce enemy maximum health. The mark detonates on expiry or death.",
+        detailZh="每次最多暂扣目标当前生命上限的 25%。直击上限为 150 点，落点周围 18 像素内的其他敌人各为 37.5 点。溅射只施加聚合标记，约 2 秒后引爆。",
+        detailEn="Each hit holds up to 25% of current maximum health, capped at 150 health on a direct hit or 37.5 on other enemies within 18 pixels. The splash only applies the fusion mark, which detonates after about 2 seconds.",
+        family="essence_high_energy",value=220,extraEssences={fusion=240},
+        mana=65,castDelay=36,cast=castSniper,
+        vanillaRefs={
+            card="LANCE 的细长枪尖换色，以 LIGHT_BULLET_TRIGGER 的左上角标版式标出聚合",
+            projectile="data/entities/projectiles/sniperbullet.xml 的高速低散布实体弹，配合 LANCE 的散布修正",
+            trail="参考 HEAVY_BULLET 双层粒子轨迹，缩短高亮金色弹头和橙色尾迹的寿命以适配高速",
+            hit="参考 sniperbullet.xml 的小范围着弹反馈，BOMB 的延时爆发和 NUKE 的核爆反馈，按目标积累聚合载荷",
+        },
+    },
+    {
+        id="NH_FISSION_ROCKET_SWARM",zh="裂解火箭群",en="Fission Rocket Swarm",
+        descZh="齐射三枚加速火箭，分摊裂解载荷。直击与青绿溅射会削去抗性，按削抗量造成伤害，并施加中毒。",
+        descEn="Fires three accelerating rockets that share a fission payload. Direct hits and teal splashes strip resistance, deal damage based on the loss, and inflict poison.",
+        detailZh="每枚直击最多削去 20 个百分点的抗性，落点 24 像素内的其他敌人各最多削去 5 个百分点。",
+        detailEn="Each direct hit strips up to 20 percentage points of resistance. Other enemies within 24 pixels of impact each lose up to 5 points.",
+        family="essence_bolt",value=220,extraEssences={fission=210},mana=80,castDelay=40,projectileCount=3,
+        vanillaRefs={
+            card="BUCKSHOT 的三枚分散弹头换色，左上沿用裂解角标",
+            projectile="参考 BUCKSHOT 的三次发射和 ROCKET 的加速，弹身取自导弹螃蟹的 rocket_tiny.xml",
+            trail="参考 rocket_tiny.xml 的尾部推进焰，以青绿外观粒子替代烟火物料",
+            hit="沿用裂解狙击弹的地形遮挡与逐弹命中，每枚独立施加三分之一载荷",
+        },
+    },
+    {
+        id="NH_FUSION_ROCKET_SWARM",zh="聚合火箭群",en="Fusion Rocket Swarm",
+        descZh="齐射三枚加速火箭，分摊聚合载荷。直击与金橙溅射会暂扣生命上限，标记在 2 秒后或目标提前死亡时引爆。",
+        descEn="Fires three accelerating rockets that share a fusion payload. Direct hits and amber splashes hold maximum health for a blast after 2 seconds or on early death.",
+        detailZh="每枚直击最多暂扣 60 点生命上限，落点 24 像素内的其他敌人各最多暂扣 15 点。每次最多暂扣目标当前上限的 25%。",
+        detailEn="Each direct hit holds up to 60 maximum health. Other enemies within 24 pixels of impact each lose up to 15. Each hit can hold up to 25% of current maximum health.",
+        family="essence_high_energy",value=260,extraEssences={fusion=270},mana=80,castDelay=40,projectileCount=3,
+        vanillaRefs={
+            card="BUCKSHOT 的三枚分散弹头换色，左上沿用聚合角标",
+            projectile="参考 BUCKSHOT 的三次发射和 ROCKET 的加速，弹身取自导弹螃蟹的 rocket_tiny.xml",
+            trail="参考 rocket_tiny.xml 的尾部推进焰，以橙黄外观粒子替代烟火物料",
+            hit="沿用聚合狙击弹的地形遮挡与延时引爆，每枚独立施加三分之一载荷",
+        },
+    },
+    {
+        id="NH_FISSION_MISSILE",zh="裂解追踪导弹",en="Fission Homing Missile",
+        descZh="发射一枚追踪敌人的裂解导弹。直击与青绿溅射会削去抗性，按削抗量造成伤害，并施加中毒。",
+        descEn="Launches an enemy-seeking fission missile. Direct hits and teal splashes strip resistance, deal damage based on the loss, and inflict poison.",
+        detailZh="直击最多削去 75 个百分点的抗性，落点 32 像素内的其他敌人各最多削去 25 个百分点。",
+        detailEn="Direct hits strip up to 75 percentage points of resistance. Other enemies within 32 pixels of impact each lose up to 25 points.",
+        family="essence_bolt",value=260,extraEssences={fission=250},mana=100,castDelay=50,
+        vanillaRefs={
+            card="MISSILE 原版金属导弹卡面换色，左上沿用裂解角标",
+            projectile="参考 MISSILE 的 rocket_player.xml 寻敌与 rocket_tank.xml 弹身动画",
+            trail="参考 rocket_tank.xml 的尾部推进焰，以青绿外观粒子呈现转弯轨迹",
+            hit="参考原版导弹命中范围，沿用裂解狙击弹的直击与遮挡判定，溅射施加裂解与中毒",
+        },
+    },
+    {
+        id="NH_FUSION_MISSILE",zh="聚合追踪导弹",en="Fusion Homing Missile",
+        descZh="发射一枚追踪敌人的聚合导弹。直击与金橙溅射会暂扣生命上限，标记在 2 秒后或目标提前死亡时引爆。",
+        descEn="Launches an enemy-seeking fusion missile. Direct hits and amber splashes hold maximum health for a blast after 2 seconds or on early death.",
+        detailZh="直击最多暂扣 225 点生命上限，落点 32 像素内的其他敌人各最多暂扣 75 点。每次最多暂扣目标当前上限的 25%。",
+        detailEn="Direct hits hold up to 225 maximum health. Other enemies within 32 pixels of impact each lose up to 75. Each hit can hold up to 25% of current maximum health.",
+        family="essence_high_energy",value=300,extraEssences={fusion=320},mana=100,castDelay=50,
+        vanillaRefs={
+            card="MISSILE 原版金属导弹卡面换色，左上沿用聚合角标",
+            projectile="参考 MISSILE 的 rocket_player.xml 寻敌与 rocket_tank.xml 弹身动画",
+            trail="参考 rocket_tank.xml 的尾部推进焰，以橙黄外观粒子呈现转弯轨迹",
+            hit="参考原版导弹命中范围，沿用聚合狙击弹的直击与遮挡判定，溅射施加延时聚合标记",
+        },
+    },
+}

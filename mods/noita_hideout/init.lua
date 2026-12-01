@@ -19,6 +19,7 @@ local terminalAccess=dofile(files.."terminals/access.lua")
 local fireSupport=dofile(files.."fire_support.lua")
 dofile_once(files .. "home_wand_edit.lua")
 dofile_once(files .. "wand.lua")
+NHSpellCompat=dofile(files.."spell_compat.lua")
 dofile_once(files .. "potion.lua")
 dofile_once(files .. "transfers.lua")
 dofile_once(files .. "ew_deposit.lua")
@@ -76,6 +77,7 @@ function OnModInit()
     ammoRuntime.registerControllers()
     NHFirearms.modes.register(NHFirearms.mods)
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."firearm_actions.lua")
+    ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."experimental/actions.lua")
     ModLuaFileAppend("data/scripts/items/gold_pickup.lua",files.."ammo_gold.lua")
     for _,base in ipairs({"basic","flying","robot","robot_boss_limbs"}) do
         local path="data/entities/base_enemy_"..base..".xml"
@@ -217,6 +219,20 @@ local error_translations = {
     ["Container is empty."] = "容器已经为空。",
     ["No stock or free capacity."] = "库存已用尽或容器已满。",
     ["Inventory slot changed."] = "目标栏位已变动。",
+    ["Spell catalog is not ready."] = "本局法术列表尚未就绪，请稍后再试。",
+    ["Spell is not loaded."] = "本局未加载这张法术。",
+    ["Store this spell loose or on a wand to discover it."] = "请先将这张法术或装有它的法杖存入仓库或安全箱，登记后即可复刻。",
+    ["Material catalog is not ready."] = "本局物料列表尚未就绪，请稍后再试。",
+    ["Material stock changed."] = "该种物料的库存已改变，请重新确认数量。",
+    ["Material is available in this game."] = "本局仍可使用这种物料，库存已保留。",
+    ["Container contents changed."] = "容器内容已改变，请重新查看要清理的成分。",
+    ["Invalid stored wand deck."] = "无法核对这根法杖的法术记录，已保留原物。",
+    ["Unknown dragon nest wand."] = "找不到这根龙巢法杖的原始配置，已保留原物。",
+    ["Spell compatibility has changed. Reopen this item."] = "法术状态已变化，请重新打开此物品。",
+    ["The stored wand template is unavailable."] = "存储的魔杖依赖缺失，请恢复原模组。",
+    ["No storable replacement spell is available."] = "本局没有可存入仓库的替代法术。",
+    ["Could not rebuild this spell with its current action."] = "当前法术无法重建，原物已保留。",
+    ["Could not verify the rebuilt wand."] = "重建的魔杖未通过校验，原物已保留。",
     ["Slot unavailable."] = "目标格无法接收这件物品。",
     ["No free destination slot."] = "没有可接收这件物品的栏位。",
     ["Item is no longer in this container."] = "物品已移出该容器。",
@@ -619,11 +635,6 @@ local function inject(player,subtype,pay)
     return true
 end
 
-local spell_names={
-    DISC_BULLET_BIGGER="$action_omega_disc_bullet",LANCE_HOLY="$action_holy",
-    LASER_LUMINOUS_DRILL="$action_luminous_drill_timer",TELEPORT_PROJECTILE_CLOSER="$action_teleport_closer",
-    FUNKY_SPELL="???",
-}
 local function translated(key)
     if not key or key=="" then return end
     local value=GameTextGetTranslatedOrNot(key)
@@ -653,8 +664,10 @@ local function item_label(entry)
     if kit then return translated(item.name) or tr(kit.zh,kit.en) end
     if item.kind == "spell" then
         local id=item.card.id
+        local recipe=NHStore.spellRecipes[id]
         local name=item.name and item.name:match("^%$action_") and translated(item.name)
-        name=name or translated(spell_names[id] or "$action_"..id:lower()) or translated(item.name) or id
+        name=name or translated(recipe and recipe.item.name or "$action_"..id:lower())
+            or (recipe and tr(recipe.zh,recipe.en)) or translated(item.name) or id
         return name .. (item.card.stack and (" ×" .. item.card.stack) or "")
     end
     local name = item.name or ""
@@ -687,15 +700,20 @@ local function stored_view(entry)
         subtype=item.subtype,species=item.species,dockSlot=NHPotion.dockSlot(item)}
 end
 
-local function inventory_view()
-    if model_cache and model_cache.profile_revision == state.revision then return model_cache end
+local function inventory_view(showWarehouse)
+    local catalogReady=NHSpellCompat.ready()
+    local materialsReady=showWarehouse and NHPotion.materialsReady() or false
+    if model_cache and model_cache.profile_revision==state.revision and model_cache.showWarehouse==showWarehouse
+        and model_cache.spellCatalogReady==catalogReady and model_cache.materialCatalogReady==materialsReady then return model_cache end
     local model = {revision = state.revision, profile_revision=state.revision, secure_loot = {}, warehouse = {}}
+    model.showWarehouse,model.spellCatalogReady,model.materialCatalogReady=showWarehouse,catalogReady,materialsReady
     model.workshopOutput=state.order and state.order.output
     model.affinityPoints=function(species) return NHAffinity.points(state,species) end
     model.essences={}
     for _,key in ipairs(NHEssences.order) do
         local kind=NHEssences.types[key]
-        model.essences[#model.essences+1]={key=key,name=tr(kind.zh,kind.en),amount=state.resources[key] or 0}
+        model.essences[#model.essences+1]={key=key,name=tr(kind.zh,kind.en),amount=state.resources[key] or 0,
+            source=kind.source and tr(kind.source.zh,kind.source.en)}
     end
     model.docks,model.materials={},{}
     for _,row in ipairs(state.docks) do
@@ -704,7 +722,9 @@ local function inventory_view()
         model.docks[row.slot]=view
     end
     for name,amount in pairs(state.materials) do
-        model.materials[#model.materials+1]={key=name,name=NHPotion.materialName(name,lang),amount=amount,slot=NHPotion.materialSlot(name)}
+        local unloaded=materialsReady and NHPotion.materialAvailable(name)==false or nil
+        model.materials[#model.materials+1]={key=name,name=unloaded and name or NHPotion.materialName(name,lang),amount=amount,
+            slot=not unloaded and NHPotion.materialSlot(name) or nil,unloaded=unloaded}
     end
     table.sort(model.materials,function(a,b) return a.key<b.key end)
     local function warehouse_slot(kind,slot,view)
@@ -714,16 +734,47 @@ local function inventory_view()
     end
     for i, entry in ipairs(state.warehouse) do
         local view=stored_view(entry)
+        if catalogReady and (entry.item.kind=="spell" or entry.item.kind=="wand") then
+            view.spellCompat=NHSpellCompat.inspect(entry.item)
+            if entry.item.kind=="spell" and view.spellCompat then
+                model.hasMissingSpells=true
+                view.quickIncompatibleMode=NHStore.quickIncompatibleMode(entry.item,state)
+            end
+        end
+        if showWarehouse and entry.item.kind=="wand" then
+            view.wandBodyMissing=not NHWand.bodyAvailable(entry.item) or nil
+            if view.spellCompat or view.wandBodyMissing then model.hasMissingWands=true end
+            local yields,reason=NHStore.wandSalvageYields(entry.item)
+            view.wand_salvage_ready=yields~=nil and NHStore.canReceiveSalvage(state,yields)
+            if yields then
+                view.wand_yields={}
+                local function addYield(key,definition)
+                    if yields[key] then view.wand_yields[#view.wand_yields+1]={key=key,name=tr(definition.zh,definition.en),
+                        amount=yields[key],stock=state.resources[key] or 0} end
+                end
+                addYield("arcane_scrap",NHStore.alchemyResources.arcane_scrap)
+                for _,key in ipairs(NHEssences.order) do addYield(key,NHEssences.types[key]) end
+            elseif reason then view.wand_salvage_reason=error_translations[reason] and tr(error_translations[reason],reason) or reason end
+        end
         view.trade=NHStore.supplyTrade.quote(entry.item)
         local amount,resource=NHStore.salvageYield(entry.item)
         if not amount and entry.item.kind=="potion" then
             amount,resource=NHStore.salvageYield(entry.item,"store_contents")
             if amount then
                 view.store_contents={}
+                local missing,identified
+                if materialsReady then missing,identified=NHPotion.inspectContents(entry.item) end
+                view.missingMaterials=missing
+                if missing then model.hasMissingContainerMaterials=true end
+                local valid={}
                 for key,n in pairs(entry.item.materials) do
-                    table.insert(view.store_contents,{key=key,name=NHPotion.materialName(key,lang),amount=n})
+                    local unloaded=missing and missing[key]~=nil or nil
+                    if not unloaded then valid[key]=n end
+                    table.insert(view.store_contents,{key=key,name=unloaded and key or NHPotion.materialName(key,lang),amount=n,unloaded=unloaded})
                 end
                 table.sort(view.store_contents,function(a,b) return a.key<b.key end)
+                view.quick_materials_unknown=not identified or nil
+                view.quick_materials_fit=identified==true and NHStore.canStockMaterials(state,valid)
                 view.materials_fit=NHStore.canStockMaterials(state,entry.item.materials)
             end
         end
@@ -739,7 +790,7 @@ local function inventory_view()
             if count then
                 local kind=NHEssences.types[key]
                 local profile=NHEssences.healingProfiles[card.id]
-                view.quick_essence=NHStore.canRecraftSpell(entry.item)
+                view.quick_essence=NHStore.canRecraftSpell(entry.item,state)
                 view.essence={key=key,name=tr(kind.zh,kind.en),amount=count,stock=state.resources[key] or 0,
                     per_card=NHEssences.values[card.id],basis=profile and tr(profile.zh,profile.en)}
             end
@@ -787,13 +838,20 @@ local function inventory_view()
     local facility_names={}
     for _,project in ipairs(model.progression.expansion) do facility_names[project.id]=project.name end
     model.recipes,model.spellRecipes,model.spellFamilies={},{},{}
+    local function listSpell(key,view)
+        local list=model.spellRecipes[key]
+        if not list then list={}; model.spellRecipes[key]=list end
+        list[#list+1]=view
+    end
     for _,recipe in ipairs(NHStore.recipes) do
         local ready,reason,payment=NHStore.canStartBatch(state,recipe)
         local view={id=recipe.id,category=recipe.category,alchemyMode=recipe.alchemyMode,
             name=tr(recipe.zh,recipe.en),icon=recipe.icon,output=recipe.count or 1,
             inputs={},outputs={},catalysts={},note=recipe.noteZh and tr(recipe.noteZh,recipe.noteEn),
             duration=0,
-            ready=ready,unlocked=reason~="Facility is locked." and reason~="Spell not unlocked in this save.",
+            ready=ready,unlocked=reason~="Facility is locked." and reason~="Spell not unlocked in this save."
+                and reason~="Spell is not loaded." and reason~="Spell catalog is not ready."
+                and reason~="Store this spell loose or on a wand to discover it.",
             facility_name=facility_names[recipe.facility] or recipe.facility}
         local kit=recipe.item and (NHMedkits.types[recipe.item.kind] or NHSurgeryKits.types[recipe.item.kind])
         if kit and kit.healPercent then view.medkit=kit end
@@ -808,10 +866,12 @@ local function inventory_view()
             view.name=translated(card.name) or view.name
             view.spellType=recipe.spellType
             view.icon=card.icon
-            local family=NHEssences.byAction[view.actionId]
-            local list=model.spellRecipes[family]
-            if not list then list={}; model.spellRecipes[family]=list end
-            list[#list+1]=view
+            view.refundKey=NHEssences.byAction[view.actionId]
+            view.refundAmount=NHEssences.values[view.actionId]
+            if recipe.designGroup then listSpell(recipe.designGroup,view) end
+            for key in pairs(recipe.resources) do
+                if NHEssences.types[key] then listSpell(key,view) end
+            end
         end
         if reason=="Facility is locked." then
             view.reason=tr("需要先建造","Build first: ")..view.facility_name
@@ -891,9 +951,21 @@ local function inventory_view()
             quantity=good.quantity,price=good.price,scrap=good.scrap,insured=good.insurance and state.insuranceActive,ready=ready,
             reason=not ready and ((lang=="zh" and error_translations[reason]) or reason) or nil}
     end
+    for _,group in ipairs({
+        {"experimental","实验性","Experimental"},
+        {"rules","反熵与施法规则","Casting rules"},
+        {"matter","材料生成与转化","Material creation and conversion"},
+        {"utility","空间与功能","Space and utility"},
+        {"combat","投射物与常规修正","Projectiles and modifiers"},
+        {"special","被动与特殊来源","Passives and special spells"},
+    }) do
+        if model.spellRecipes[group[1]] then
+            model.spellFamilies[#model.spellFamilies+1]={id=group[1],name=tr(group[2],group[3])}
+        end
+    end
     for _,entry in ipairs(model.essences) do
         if model.spellRecipes[entry.key] then
-            model.spellFamilies[#model.spellFamilies+1]={id=entry.key,name=entry.name}
+            model.spellFamilies[#model.spellFamilies+1]={id=entry.key,name=entry.name,color=NHEssences.types[entry.key].color}
         end
     end
     if state.order and not model.order_name then
@@ -1317,11 +1389,21 @@ local function workshop_action(player,action,index)
         end
     elseif action=="organize_warehouse" and type(index)=="table" then
         commit_edit(NHStore.organizeWarehouse,"当前仓库页已整理。","Stash tab sorted.",index)
+    elseif action=="convert_spell" and type(index)=="table" then
+        commit_edit(NHSpellCompat.convert,"法术已在原仓位更新。","Spells updated in their original storage slot.",index)
+    elseif action=="purge_material" and type(index)=="table" then
+        commit_edit(NHPotion.purgeMaterial,"已清理该种失效物料。","Unloaded material removed from bulk storage.",index)
     elseif action=="supply_trade" and type(index)=="table" then
         commit_edit(NHStore.supplyTrade.apply,index.mode=="sell" and "已出售，金币已存入存钱罐。" or "产物已计入资源库存。",
             index.mode=="sell" and "Sold. Gold deposited." or "Product added to resource stock.",index)
     elseif action=="salvage" and type(index)=="table" then
-        if index.mode=="collectible" then
+        if index.mode=="wand_contents" then
+            commit_edit(NHStore.salvage,"法杖已拆解，碎片和法术产物已入库。","Wand dismantled. Scrap and spell yields stored.",index)
+        elseif index.mode=="quick_incompatible_contents" then
+            commit_edit(NHPotion.salvageMissingContainer,"已清除失效物料，有效成分和容器碎片已入库。","Unloaded contents cleared. Remaining materials and container scrap stored.",index)
+        elseif index.mode=="quick_incompatible" then
+            commit_edit(NHStore.salvage,"失效法术已拆解，产物已入库。","Incompatible spell dismantled. Yield stored.",index)
+        elseif index.mode=="collectible" then
             commit_edit(NHRedRelics.salvage,"分解完成，四种资源包、塔罗牌和同伴卡已入库。","Four types of logistics packs, tarot cards and companion cards stored.",index)
         elseif index.mode=="essence" or index.mode=="quick_essence" then
             commit_edit(NHStore.salvage,"提取完成，精华已入库。","Essence extracted and stored.",index)
@@ -1377,7 +1459,8 @@ local function dispatch(player, action, index)
             return
         end
         if type(index)~="table" or action=="buy_upgrade" or action=="craft" or action=="salvage"
-            or action=="bank_transfer" or action=="shop_buy" or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade" then
+            or action=="bank_transfer" or action=="shop_buy" or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade"
+            or action=="convert_spell" or action=="purge_material" then
             workshop_action(player,action,index)
             return
         end
@@ -2131,7 +2214,7 @@ function OnWorldPostUpdate()
     local nearby,at_station,landmark_name,remote_linked=near_hideout(player)
     -- Discoveries made outside the hideout can unlock vanilla spells without changing its inventory.
     if case_open and (not was_case_open or (nearby and model_cache and not model_cache.near)) then model_cache=nil end
-    local model = opened and inventory_view() or {}
+    local model = opened and inventory_view(case_open and nearby) or {}
     model.storageHealth = opened and NHStore.health() or nil
     model.fireSupport=not opened and fireSupport.view(state,player) or nil
     model.travel=(case_open or not opened) and travel.view() or nil

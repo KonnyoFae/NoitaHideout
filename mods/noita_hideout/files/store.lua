@@ -37,6 +37,7 @@ local max_safe_integer = 9007199254740991
 local profile_counter = "noita_hideout.profile_count"
 local profile_flag = "noita_hideout_profile_"
 local cached_profile
+local spellRecipes={}
 
 NHStore.doseDurability = NHInjectors.uses
 NHStore.checkpointFrames = 60 * 60
@@ -315,6 +316,12 @@ local function validate(s)
     assert(whole(s.bankGold),"Invalid piggy bank balance")
     assert(type(s.bankWalletNet)=="number" and whole(math.abs(s.bankWalletNet)),"Invalid wallet transfer total")
     assert(type(s.checkpoints)=="table","Invalid Holy Mountain checkpoints")
+    if s.discoveredSpells~=nil then
+        assert(type(s.discoveredSpells)=="table","Invalid spell discoveries")
+        for id,found in pairs(s.discoveredSpells) do
+            assert(type(id)=="string" and id~="" and found==true,"Invalid spell discovery")
+        end
+    end
     NHCompanions.validate(s,whole)
     NHDragonLoot.validate(s,whole)
     NHGelPool.validate(s,whole)
@@ -965,10 +972,37 @@ local function read_slots()
     return state, index and verified_slots[index].raw, index, slots, head_key
 end
 
+-- A discovery belongs to the same snapshot as the card or wand deposit.
+-- Transfer drafts may share their discovery table with the live profile.
+local function registerStoredSpells(state)
+    local known=state.discoveredSpells
+    local updated
+    local function register(card)
+        local recipe=type(card)=="table" and spellRecipes[card.id]
+        if recipe and recipe.requiresDiscovery and not (known and known[card.id]) then
+            updated=updated or copy_tree(known or {})
+            updated[card.id]=true
+        end
+    end
+    local function visit(rows)
+        for _,row in ipairs(rows) do
+            local item=row.item
+            if item.kind=="spell" then register(item.card)
+            elseif item.kind=="wand" and type(item.cards)=="table" then
+                for _,card in pairs(item.cards) do register(card) end
+            end
+        end
+    end
+    visit(state.warehouse)
+    visit(state.safe)
+    state.discoveredSpells=updated or known
+end
+
 function NHStore.load()
     local ok, state, raw = pcall(read_slots)
     if not ok then record_storage_error(state);return nil, tostring(state) end
     local draft = raw and copy_tree(state) or state
+    if not draft.discoveredSpells then registerStoredSpells(draft) end
     draft_sources[draft] = raw or false
     return draft
 end
@@ -1080,6 +1114,7 @@ function NHStore.commit(state,settlingDeposit,base)
         local settling=settlingDeposit and previous and previous.world==next_state.ewActive
             and (not pending or (pending.world==previous.world and pending.issuer==previous.issuer and pending.tx==previous.tx))
         if not settling then stageDeliveries(next_state) end
+        registerStoredSpells(next_state)
         compactEWReleases(next_state,saved)
         phase("validate","validation")
         validate(next_state)
@@ -1116,6 +1151,7 @@ function NHStore.commit(state,settlingDeposit,base)
     state.pendingChargerUses=result.pendingChargerUses
     state.revision,state.nextItemId=result.revision,result.nextItemId
     state.warehouse,state.summons,state.dragonLoot=result.warehouse,result.summons,result.dragonLoot
+    state.discoveredSpells=result.discoveredSpells
     state.gelBonus,state.resources=result.gelBonus,result.resources
     state.transit=result.transit
     return true
@@ -1378,15 +1414,23 @@ table.insert(NHStore.recipes,{
     materials={magic_liquid_hp_regeneration=100,purifying_powder=100},count=200,durationFrames=90*60,
 })
 
-local spellRecipes={}
 for _,recipe in ipairs(dofile("mods/noita_hideout/files/spell_recipes.lua")) do
     NHStore.recipes[#NHStore.recipes+1]=recipe
     spellRecipes[recipe.item.card.id]=recipe
 end
+NHStore.spellRecipes=spellRecipes
 
-function NHStore.canRecraftSpell(item)
+function NHStore.canRecraftSpell(item,state)
     local recipe=item.kind=="spell" and item.card and spellRecipes[item.card.id]
-    return recipe and (not recipe.unlockFlag or HasFlagPersistent(recipe.unlockFlag))
+    if not recipe then return false,"Spell recipe unavailable." end
+    if recipe.unlockFlag and not HasFlagPersistent(recipe.unlockFlag) then return false,"Spell not unlocked in this save." end
+    local present=NHSpellCompat and NHSpellCompat.present(item.card.id)
+    if present==nil then return false,"Spell catalog is not ready." end
+    if not present then return false,"Spell is not loaded." end
+    if recipe.requiresDiscovery and not (state and state.discoveredSpells and state.discoveredSpells[item.card.id]) then
+        return false,"Store this spell loose or on a wand to discover it."
+    end
+    return true
 end
 
 local function findRecipe(id)
@@ -1658,7 +1702,10 @@ end
 function NHStore.canStartBatch(state,recipe)
     recipe=recipe or NHStore.recipe
     if recipe.facility and NHStore.level(state,recipe.facility)==0 then return false,"Facility is locked." end
-    if recipe.unlockFlag and not HasFlagPersistent(recipe.unlockFlag) then return false,"Spell not unlocked in this save." end
+    if recipe.category=="spell" then
+        local available,reason=NHStore.canRecraftSpell(recipe.item,state)
+        if not available then return false,reason end
+    end
     if state.order then return false,"Another order is active." end
     if recipe.goldCost and state.bankGold<recipe.goldCost then return false,"Not enough stored gold." end
     for key,amount in pairs(recipe.resources or {}) do
@@ -1765,8 +1812,61 @@ function NHStore.salvageYield(item,mode)
         return amount,"arcane_scrap"
     end
     if mode=="essence" then return end
+    -- Single-resource callers use the body value. The full quote also includes the deck.
     if item.kind=="wand" then return 3,"arcane_scrap" end
     if item.kind=="potion" and NHPotion.isEmptyContainer(item) then return 1,"container_scrap" end
+end
+
+function NHStore.quickIncompatibleMode(item,state)
+    if item.kind~="spell" or not NHSpellCompat then return end
+    local issues=NHSpellCompat.inspect(item)
+    if not issues then return end
+    if #issues.missing==0 and NHStore.canRecraftSpell(item,state) then return "essence",issues end
+    return "scrap",issues
+end
+
+function NHStore.storedWandCards(item)
+    if item.discovery then
+        -- Old dragon rewards restore the deck from their preset.
+        local preset=NHDragonLoot.wandItem(item.discovery)
+        if not preset then return nil,"Unknown dragon nest wand." end
+        return preset.cards
+    end
+    return item.cards
+end
+
+function NHStore.wandSalvageYields(item)
+    if item.kind~="wand" then return nil,"Unsupported salvage item." end
+    local cards,err=NHStore.storedWandCards(item)
+    if err then return nil,err end
+    local yields={arcane_scrap=3}
+    if cards==nil then return yields end
+    if type(cards)~="table" then return nil,"Invalid stored wand deck." end
+    for slot,card in pairs(cards) do
+        if not whole(slot) or slot<1 or type(card)~="table" or type(card.id)~="string" or card.id=="" then
+            return nil,"Invalid stored wand deck."
+        end
+        local count=card.stack or 1
+        if not whole(count) or count==0 then return nil,"Invalid stored wand deck." end
+        local resource,perCard="arcane_scrap",1
+        local family=NHEssences.byAction[card.id]
+        if family then
+            local present=NHSpellCompat and NHSpellCompat.present(card.id)
+            if present==nil then return nil,"Spell catalog is not ready." end
+            if present then resource,perCard=family,NHEssences.values[card.id] end
+        end
+        local accumulated=yields[resource] or 0
+        if count>math.floor((max_safe_integer-accumulated)/perCard) then return nil,"Resource storage is full." end
+        yields[resource]=accumulated+count*perCard
+    end
+    return yields
+end
+
+function NHStore.canReceiveSalvage(state,yields)
+    for resource,amount in pairs(yields) do
+        if amount>max_safe_integer-(state.resources[resource] or 0) then return false end
+    end
+    return true
 end
 
 function NHStore.salvage(state,request)
@@ -1775,8 +1875,33 @@ function NHStore.salvage(state,request)
     local row=index and state.warehouse[index]
     if not row or row.id~=request.id or row.item.kind~=request.kind then return false,"Inventory slot changed." end
     local mode=request.mode
+    if (request.revision~=nil and request.revision~=state.revision)
+        or (not row.id and not request.revision and (mode=="wand_contents" or mode=="quick_incompatible")) then
+        return false,"Inventory slot changed."
+    end
+    if row.item.kind=="wand" and (mode==nil or mode=="scrap" or mode=="wand_contents") then
+        local yields,err=NHStore.wandSalvageYields(row.item)
+        if not yields then return false,err end
+        if not NHStore.canReceiveSalvage(state,yields) then return false,"Resource storage is full." end
+        table.remove(state.warehouse,index)
+        for resource,amount in pairs(yields) do state.resources[resource]=(state.resources[resource] or 0)+amount end
+        return true
+    end
+    if mode=="quick_incompatible" then
+        local expected=request.expected
+        local resolved,issues=NHStore.quickIncompatibleMode(row.item,state)
+        if not resolved or (expected and (type(expected)~="table" or type(expected.missing)~="table"
+            or type(expected.changed)~="table" or expected.missing[1]~=issues.missing[1]
+            or expected.changed[1]~=issues.changed[1])) then
+            return false,"Spell compatibility has changed. Reopen this item."
+        end
+        mode=resolved
+    end
     if mode=="quick_essence" then
-        if not NHStore.canRecraftSpell(row.item) then return false,"Spell recipe unavailable." end
+        if NHSpellCompat and (not NHSpellCompat.ready() or NHSpellCompat.inspect(row.item)) then
+            return false,"Spell compatibility has changed. Reopen this item."
+        end
+        if not NHStore.canRecraftSpell(row.item,state) then return false,"Spell recipe unavailable." end
         mode="essence"
     end
     local amount,resource=NHStore.salvageYield(row.item,mode)

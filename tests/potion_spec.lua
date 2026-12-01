@@ -443,6 +443,14 @@ end
 
 -- Recolour an older stored mix and a reloaded pouch using an inert native inventory.
 local probe,probes,observed=nil,0,nil
+-- The native palette is fully populated before a stored flask's preview is drawn.
+ids.air=0
+function CellFactory_GetAllLiquids() return {"water","slime"} end
+function CellFactory_GetAllSands() return {"sand"} end
+function CellFactory_GetAllGases() return {"steam"} end
+function CellFactory_GetAllFires() return {"fire"} end
+function CellFactory_GetAllSolids() return {"rock_static"} end
+function GameGetFrameNum() return 1000 end
 function EntityCreateNew()
     probes=probes+1
     probe=100000+probes

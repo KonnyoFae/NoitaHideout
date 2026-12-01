@@ -35,6 +35,7 @@ local function commit(s, changed)
     s.revision, s.nextItemId = changed.revision, changed.nextItemId
     s.docks = changed.docks
     s.summons, s.dragonLoot = changed.summons, changed.dragonLoot
+    s.discoveredSpells=changed.discoveredSpells
     s.gelBonus,s.resources=changed.gelBonus,changed.resources
     s.warehouse, s.safe, s.transit = changed.warehouse, changed.safe, changed.transit
     for _,field in ipairs(NHShields.fields) do s[field]=changed[field] end
@@ -136,7 +137,7 @@ local function storage_ids(s)
     end
     for _, rows in ipairs({s.warehouse, s.safe, s.docks}) do
         for _, row in ipairs(rows) do
-            ids[row.id] = true
+            if row.id then ids[row.id] = true end -- Old warehouse rows predate numbered releases.
             if row.origin then sources[row.origin] = true end
             if row.item.kind=="relic_chain" then
                 for _,socket in pairs(row.item.cells) do

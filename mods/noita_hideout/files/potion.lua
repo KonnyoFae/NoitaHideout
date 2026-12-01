@@ -243,6 +243,7 @@ local function whole_units(amount)
 end
 
 local function material_id(name)
+    if NHPotion.materialAvailable(name)==false then error("Material unavailable: "..name) end
     local id = CellFactory_GetType(name)
     assert(type(id) == "number" and id >= 0 and CellFactory_GetName(id) == name,
         "Material unavailable: " .. name)
@@ -347,13 +348,134 @@ function NHPotion.fillLevel(record)
 end
 
 local alchemyResources=dofile("mods/noita_hideout/files/alchemy_resources.lua")
-local material_slots
+local material_slots,material_catalog,next_catalog_attempt
+local resolutions,unknown={},{}
+
+local function read_catalog(refresh)
+    if material_catalog and not refresh then return material_catalog end
+    local frame=GameGetFrameNum and GameGetFrameNum()
+    if not refresh and frame and next_catalog_attempt and frame>=next_catalog_attempt-30 and frame<next_catalog_attempt then return end
+    next_catalog_attempt=frame and frame+30
+    material_catalog=nil
+    local classes={CellFactory_GetAllLiquids,CellFactory_GetAllSands,CellFactory_GetAllGases,CellFactory_GetAllFires,CellFactory_GetAllSolids}
+    local known,slots={},{}
+    for i=1,5 do
+        if not classes[i] then return end
+        local ok,names=pcall(classes[i],true,true)
+        if not ok or type(names)~="table" or not next(names) then return end
+        for _,name in pairs(names) do
+            if type(name)~="string" or name=="" then return end
+            known[name]=true
+            if i<=2 then slots[name]=i end
+        end
+    end
+    -- Air (ID zero in Noita) is absent from the five factory lists. Verify
+    -- the name in this engine so an invalid ID resolving to air is not accepted.
+    if not CellFactory_GetName or not CellFactory_GetType or not known.water then return end
+    local ok,air=pcall(CellFactory_GetName,0)
+    if not ok or type(air)~="string" or air=="" then return end
+    known[air]=true
+    material_catalog,material_slots=known,slots
+    return known
+end
+
+function NHPotion.materialsReady()
+    return read_catalog()~=nil
+end
+
+local function available(known,name,recheck)
+    if alchemyResources[name] then return true end -- Virtual workshop balances are never orphan cells.
+    if not known then return end
+    if known[name]~=nil then return known[name] end
+    local cached=resolutions[name]
+    if not recheck and cached~=nil then
+        if cached~=unknown then return cached end
+        return
+    end
+    -- Check an unlisted name once, including cells added by other mods. Never
+    -- repeatedly query the engine about a missing name while drawing the UI.
+    local ok,id=pcall(CellFactory_GetType,name)
+    resolutions[name]=unknown
+    if not ok or type(id)~="number" then return end
+    if id<0 then resolutions[name]=false
+    else
+        local resolved,canonical=pcall(CellFactory_GetName,id)
+        if not resolved or type(canonical)~="string" or canonical=="" then return end
+        if canonical==name then resolutions[name]=true
+        elseif id==0 then resolutions[name]=false
+        else return end -- Ambiguous alias: never discard it.
+    end
+    return resolutions[name]
+end
+
+function NHPotion.materialAvailable(name)
+    if type(name)~="string" or name=="" then return end
+    return available(read_catalog(),name)
+end
+
+local function missing_contents(item,known,recheck)
+    if not known or not NHPotion.isMaterialContainer(item) then return nil,false end
+    local missing,identified=nil,true
+    for name,amount in pairs(item.materials) do
+        local present=available(known,name,recheck)
+        if present==nil or alchemyResources[name] then identified=false
+        elseif not present then
+            missing=missing or {}
+            missing[name]=amount
+        end
+    end
+    return missing,identified
+end
+
+function NHPotion.inspectContents(item)
+    return missing_contents(item,read_catalog())
+end
+
+function NHPotion.purgeMaterial(state,request)
+    if type(request)~="table" or type(request.key)~="string" or request.key=="" or type(request.amount)~="number"
+        or request.amount<=0 or request.revision~=state.revision or state.materials[request.key]~=request.amount then
+        return false,"Material stock changed."
+    end
+    local present=available(read_catalog(true),request.key,true)
+    if present==nil then return false,"Material catalog is not ready." end
+    if present then return false,"Material is available in this game." end
+    state.materials[request.key]=nil
+    return true
+end
+
+function NHPotion.salvageMissingContainer(state,request)
+    if NHStore.level(state,"salvage")==0 then return false,"Facility is locked." end
+    if type(request)~="table" or request.kind~="potion" or request.revision~=state.revision then return false,"Inventory slot changed." end
+    local index=NHStore.slotIndex(state,"warehouse",request.slot,"potion")
+    local row=index and state.warehouse[index]
+    if not row or row.id~=request.id or row.item.kind~="potion" then return false,"Inventory slot changed." end
+    local missing,ready=missing_contents(row.item,read_catalog(true),true)
+    if not ready then return false,"Material catalog is not ready." end
+    if not missing or type(request.expected)~="table" then return false,"Container contents changed." end
+    for name,amount in pairs(missing) do if request.expected[name]~=amount then return false,"Container contents changed." end end
+    for name,amount in pairs(request.expected) do if missing[name]~=amount then return false,"Container contents changed." end end
+    local incoming={}
+    for name,amount in pairs(row.item.materials) do if not missing[name] then incoming[name]=amount end end
+    if not NHStore.canStockMaterials(state,incoming) then return false,"Material storage is full." end
+    local amount,resource=NHStore.salvageYield(row.item,"store_contents")
+    local stock=state.resources[resource] or 0
+    if amount>NHStore.maxResourceAmount-stock then return false,"Resource storage is full." end
+    for name,n in pairs(incoming) do state.materials[name]=(state.materials[name] or 0)+n end
+    state.resources[resource]=stock+amount
+    table.remove(state.warehouse,index)
+    return true
+end
+
 function NHPotion.materialSlot(name)
     if alchemyResources[name] then return nil end
     if not material_slots then
+        local liquidsOk,liquids=pcall(CellFactory_GetAllLiquids,true,true)
+        local sandsOk,sands=pcall(CellFactory_GetAllSands,true,true)
+        if not liquidsOk or not sandsOk or type(liquids)~="table" or type(sands)~="table"
+            or not next(liquids) or not next(sands) then return end
         material_slots={}
-        for _,liquid in ipairs(CellFactory_GetAllLiquids(true,true)) do material_slots[liquid]=1 end
-        for _,powder in ipairs(CellFactory_GetAllSands(true,true)) do material_slots[powder]=2 end
+        for _,liquid in ipairs(liquids) do material_slots[liquid]=1 end
+        for _,powder in ipairs(sands) do material_slots[powder]=2 end
     end
     return material_slots[name]
 end
@@ -377,6 +499,9 @@ function NHPotion.contentsColor(record)
     if record.color then return record.color end
     local pure=next(record.materials,first)==nil
     if pure and pure_colors[first] then return pure_colors[first] end
+    for name in pairs(record.materials) do
+        if NHPotion.materialAvailable(name)~=true or alchemyResources[name] then return end
+    end
     -- The stored item has no live entity. Ask the same native colour mixer
     -- using only a material inventory, without physics, item scripts or spills.
     local probe=EntityCreateNew("noita_hideout_color_sample")
@@ -385,7 +510,6 @@ function NHPotion.contentsColor(record)
         if not EntityAddComponent2(probe,"MaterialInventoryComponent",{on_death_spill=false,do_reactions=0}) then return end
         EntityAddComponent2(probe,"PotionComponent",{})
         for name,amount in pairs(record.materials) do
-            if CellFactory_GetType(name)<0 then return end
             AddMaterialInventoryMaterial(probe,name,amount)
         end
         return GameGetPotionColorUint(probe)
@@ -403,6 +527,7 @@ function NHPotion.materialName(name,lang)
     if lang and variant_names[name] then
         return variant_names[name][lang=="zh" and 1 or 2]
     end
+    if NHPotion.materialAvailable(name)~=true then return name end
     local id=CellFactory_GetType(name)
     if id and id>=0 then
         local label=CellFactory_GetUIName(id)

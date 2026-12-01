@@ -453,6 +453,30 @@ tick(nil,"place",stash)
 local view=tick()
 local card_row=assert(view.warehouse.spell[1])
 assert(view.warehouse.containers[1] and not EntityGetIsAlive(delivered))
+do
+    local adapter=NHSpellCompat
+    local ready=false
+    local issues={missing={"BOMB"},changed={}}
+    NHSpellCompat={ready=function() return ready end,inspect=function(stored)
+        if stored.kind=="spell" then return issues end
+    end,present=function() if ready then return false end end}
+    assert(not tick().warehouse.spell[1].spellCompat)
+    ready=true
+    local marked=tick().warehouse.spell[1]
+    assert(marked.id==card_row.id and marked.spellCompat==issues)
+    local request={id=marked.id,kind="spell",slot=1,expected=issues}
+    local saved=state()
+    NHSpellCompat.convert=function(draft,req)
+        assert(req==request and draft.profile==saved.profile)
+        local target=draft.warehouse[NHStore.slotIndex(draft,"warehouse",req.slot,req.kind)]
+        target.item.name="Test converted card"
+        return true
+    end
+    tick(nil,"convert_spell",request)
+    local rows=state()
+    assert(rows.warehouse[NHStore.slotIndex(rows,"warehouse",1,"spell")].item.name=="Test converted card")
+    NHSpellCompat=adapter
+end
 stash.storedId,stash.xslot=card_row.id,7
 fail_commit=true
 tick(nil,"secure_withdraw",stash)
@@ -724,7 +748,7 @@ do
     end
     boot()
     local balances=tick().essences
-    assert(#balances==17)
+    assert(#balances==#NHEssences.order)
     for _,balance in ipairs(balances) do
         assert(balance.amount==(balance.key==key and 3*profile.amount or 0))
         assert(balance.name==NHEssences.types[balance.key].en)
@@ -744,8 +768,11 @@ do
     end
     GameTextGetTranslatedOrNot=previous
 end
-local replacement=stash_spell("FUNKY_SPELL",1,"$item_spell")
-assert(replacement.name=="???" and not replacement.essence)
+local funky=stash_spell("FUNKY_SPELL",1,"$item_spell")
+assert(funky.name=="???" and funky.essence.key=="essence_bolt")
+tick(nil,"salvage",{id=funky.id,slot=1,kind="spell",mode="essence"})
+local replacement=stash_spell("UNPRICED_TEST_CARD",1,"$item_spell")
+assert(not replacement.essence)
 tick(nil,"salvage",{id=replacement.id,slot=1,kind="spell",mode="essence"})
 tick(nil,"salvage",salvage)
 assert(replacement.id~=salvage.id and tick().warehouse.spell[1].id==replacement.id and state().resources.arcane_scrap==1)
@@ -1716,6 +1743,88 @@ print("Controller: passive field deposits, retry, crop switching, live workshop 
 do
     settings,flags={},{}
     new_world()
+    local profile=state()
+    profile.levels.salvage=1
+    local lostStock=NHStore.maxMaterialAmount
+    profile.materials={water=20,lost_liquid=lostStock}
+    local function add(item)
+        local slot=NHStore.warehouseCapacity(profile,NHStore.category(item.kind))
+        local row={id=profile.nextItemId,slot=slot,item=item}
+        profile.nextItemId=profile.nextItemId+1
+        profile.warehouse[#profile.warehouse+1]=row
+        return slot
+    end
+    local flaskSlot=add({kind="potion",capacity=1000,materials={water=12,lost_liquid=8}})
+    local spellSlot=add({kind="spell",card={id="LOST_SPELL",stack=2,item={}}})
+    local wandSlot=add({kind="wand",template="data/entities/items/wand_varpuluuta.xml",
+        cards={{id="BOMB",stack=2},{id="LOST_SPELL",stack=3}}})
+    assert(NHStore.commit(profile))
+    boot()
+    local spellReady,materialReady=false,false
+    local adapter=NHSpellCompat
+    local issues={missing={"LOST_SPELL"},changed={}}
+    NHSpellCompat={ready=function() return spellReady end,
+        present=function(id) if spellReady then return id~="LOST_SPELL" end end,
+        inspect=function(item) if spellReady and (item.kind=="wand" or item.card.id=="LOST_SPELL") then return issues end end}
+    local liquids,sands,gases,fires,solids=CellFactory_GetAllLiquids,CellFactory_GetAllSands,
+        CellFactory_GetAllGases,CellFactory_GetAllFires,CellFactory_GetAllSolids
+    local getType,getName=CellFactory_GetType,CellFactory_GetName
+    CellFactory_GetAllLiquids=function() return materialReady and {"water"} or {} end
+    CellFactory_GetAllSands=function() return {"sand"} end
+    CellFactory_GetAllGases=function() return {"steam"} end
+    CellFactory_GetAllFires=function() return {"fire"} end
+    CellFactory_GetAllSolids=function() return {"rock_static"} end
+    CellFactory_GetType=function(name) return name=="water" and 1 or -1 end
+    CellFactory_GetName=function(id) return id==0 and "air" or "water" end
+    inventory_open=true
+    local pending=tick()
+    assert(not pending.hasMissingSpells and not pending.hasMissingWands and not pending.hasMissingContainerMaterials)
+    assert(not pending.warehouse.wand[wandSlot].wand_salvage_ready and not pending.materials[1].unloaded)
+    spellReady,materialReady=true,true
+    local live=advance(31)
+    assert(live.hasMissingSpells and live.hasMissingWands and live.hasMissingContainerMaterials)
+    assert(live.materials[1].key=="lost_liquid" and live.materials[1].unloaded and not live.materials[2].unloaded)
+    local bottle=live.warehouse.containers[flaskSlot]
+    assert(bottle.missingMaterials.lost_liquid==8 and bottle.store_contents[1].unloaded)
+    assert(bottle.quick_materials_fit and not bottle.materials_fit)
+    local wand=live.warehouse.wand[wandSlot]
+    assert(wand.wand_salvage_ready and wand.wand_yields[1].key=="arcane_scrap" and wand.wand_yields[1].amount==6)
+    assert(wand.wand_yields[2].key==NHEssences.byAction.BOMB and wand.wand_yields[2].amount==2*NHEssences.values.BOMB)
+    local cleanup={key="lost_liquid",amount=lostStock,revision=live.profile_revision}
+    entities[player].x=900
+    tick(nil,"purge_material",cleanup)
+    assert(state().materials.lost_liquid==lostStock)
+    entities[player].x=227
+    fail_commit=true
+    tick(nil,"purge_material",cleanup)
+    fail_commit=false
+    assert(state().materials.lost_liquid==lostStock and state().materials.water==20)
+    advance(61)
+    cleanup.revision=tick().profile_revision
+    tick(nil,"purge_material",cleanup)
+    assert(not state().materials.lost_liquid and state().materials.water==20)
+    local containerReq={id=bottle.id,kind="potion",slot=flaskSlot,mode="quick_incompatible_contents",
+        expected=bottle.missingMaterials,revision=live.profile_revision}
+    tick(nil,"salvage",containerReq)
+    assert(tick().warehouse.containers[flaskSlot] and not state().resources.container_scrap)
+    containerReq.revision=tick().profile_revision
+    tick(nil,"salvage",containerReq)
+    assert(not tick().hasMissingContainerMaterials and state().materials.water==32 and state().resources.container_scrap==1)
+    local card=tick().warehouse.spell[spellSlot]
+    assert(card.quickIncompatibleMode=="scrap")
+    tick(nil,"salvage",{id=card.id,kind="spell",slot=spellSlot,mode="quick_incompatible",expected=issues,revision=tick().profile_revision})
+    assert(not tick().hasMissingSpells and state().resources.arcane_scrap==2)
+    tick(nil,"salvage",{id=wand.id,kind="wand",slot=wandSlot,mode="wand_contents",revision=tick().profile_revision})
+    assert(not tick().hasMissingWands and state().resources.arcane_scrap==8)
+    assert(state().resources[NHEssences.byAction.BOMB]==2*NHEssences.values.BOMB)
+    CellFactory_GetType,CellFactory_GetName=getType,getName
+    CellFactory_GetAllLiquids,CellFactory_GetAllSands,CellFactory_GetAllGases,CellFactory_GetAllFires,CellFactory_GetAllSolids=liquids,sands,gases,fires,solids
+    NHSpellCompat=adapter
+end
+
+do
+    settings,flags={},{}
+    new_world()
     local seeded=state()
     seeded.bankGold=100
     seeded.levels.farmland=1
@@ -2226,9 +2335,44 @@ local function testSpellWorkshopController()
     saved.resources={essence_healing=175,essence_lightning=1000}
     assert(NHStore.commit(saved))
     boot()
+    local catalogReady=false
+    NHSpellCompat.ready=function() return catalogReady end
+    NHSpellCompat.present=function(id)
+        if catalogReady then return id~="ELECTRIC_CHARGE" end
+    end
     inventory_open=true
+    assert(not has_project(tick().spellRecipes.essence_healing,"spell_HEAL_BULLET").ready)
+    catalogReady=true
     local view=tick()
-    assert(#view.spellFamilies==17)
+    assert(#view.spellFamilies==#NHEssences.order+6)
+    assert(#view.spellRecipes.experimental==#NHEssences.experimentalSpells and has_project(view.spellFamilies,"experimental").name=="Experimental")
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FISSION_BOLT").refundKey=="essence_bolt")
+    local fusion=assert(has_project(view.spellRecipes.experimental,"spell_NH_FUSION_BOLT"))
+    assert(fusion.refundKey=="essence_high_energy" and fusion.note:find("regains that maximum health",1,true))
+    assert(fusion.note:find("Protection from all damage blocks the mark.",1,true))
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FISSION_SNIPER").refundAmount==180)
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FUSION_SNIPER").refundAmount==220)
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FISSION_ROCKET_SWARM").refundAmount==220)
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FUSION_ROCKET_SWARM").refundAmount==260)
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FISSION_MISSILE").refundAmount==260)
+    assert(has_project(view.spellRecipes.experimental,"spell_NH_FUSION_MISSILE").refundAmount==300)
+    assert(#view.spellRecipes.rules==45 and #view.spellRecipes.matter==39 and #view.spellRecipes.utility==28)
+    assert(#view.spellRecipes.combat==71 and #view.spellRecipes.special==31)
+    local addMana=assert(has_project(view.spellRecipes.rules,"spell_MANA_REDUCE"))
+    assert(has_project(view.spellRecipes.essence_negentropy,addMana.id)==addMana and
+        has_project(view.spellRecipes.essence_enhancement,addMana.id)==addMana)
+    assert(addMana.refundKey=="essence_enhancement" and addMana.refundAmount==80 and #addMana.inputs==2)
+    assert(not has_project(view.spellRecipes.utility,"spell_SUMMON_PORTAL").unlocked)
+    assert(has_project(view.spellRecipes.essence_fission,"spell_NUKE"))
+    assert(has_project(view.spellRecipes.essence_fusion,"spell_NUKE_GIGA"))
+    assert(has_project(view.spellRecipes.essence_gravity,"spell_BLACK_HOLE"))
+    assert(has_project(view.spellRecipes.essence_negentropy,"spell_WHITE_HOLE"))
+    assert(has_project(view.spellRecipes.essence_force,"spell_SPEED").spellType=="modifier")
+    assert(has_project(view.spellRecipes.essence_enhancement,"spell_BURST_2").spellType=="draw_many")
+    local unavailable=has_project(view.spellRecipes.essence_lightning,"spell_ELECTRIC_CHARGE")
+    assert(not unavailable.unlocked and not unavailable.ready)
+    tick(nil,"craft",{id=unavailable.id})
+    assert(state().resources.essence_lightning==1000 and #state().warehouse==0)
     local healing=assert(has_project(view.spellRecipes.essence_healing,"spell_HEAL_BULLET"))
     assert(healing.ready and healing.actionId=="HEAL_BULLET" and healing.inputs[1].essence=="essence_healing")
     assert(healing.inputs[1].amount==175 and healing.inputs[1].available==175)

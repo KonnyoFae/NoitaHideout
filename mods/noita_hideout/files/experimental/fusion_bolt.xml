@@ -1,0 +1,9 @@
+<Entity name="$action_nh_fusion_bolt">
+    <Base file="mods/noita_hideout/files/experimental/bolt_base.xml">
+        <ProjectileComponent shoot_light_flash_r="255" shoot_light_flash_g="173" shoot_light_flash_b="52" />
+        <LightComponent r="255" g="148" b="9" />
+        <ParticleEmitterComponent emitted_material_name="spark_yellow" color="ffff7203" />
+        <ParticleEmitterComponent emitted_material_name="spark_yellow" color="ffffb40a" />
+    </Base>
+    <HitEffectComponent effect_hit="LOAD_CHILD_ENTITY" value_string="mods/noita_hideout/files/experimental/fusion_hit.xml" />
+</Entity>

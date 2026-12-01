@@ -1,0 +1,6 @@
+<Entity>
+    <Base file="mods/noita_hideout/files/experimental/fission_exhaust.xml">
+        <ParticleEmitterComponent emitted_material_name="spark_yellow" color="ffff7203" />
+        <ParticleEmitterComponent emitted_material_name="spark_yellow" color="ffffb40a" />
+    </Base>
+</Entity>

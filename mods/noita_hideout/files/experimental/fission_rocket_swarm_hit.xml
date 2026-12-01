@@ -1,0 +1,4 @@
+<Entity>
+    <Base file="mods/noita_hideout/files/experimental/area_hit.xml" />
+    <VariableStorageComponent _tags="nh_area_payload" value_string="fission_rocket_swarm" />
+</Entity>

@@ -1,0 +1,4 @@
+<Entity>
+    <Base file="mods/noita_hideout/files/experimental/area_hit.xml" />
+    <VariableStorageComponent _tags="nh_sniper_family" value_string="fission" />
+</Entity>

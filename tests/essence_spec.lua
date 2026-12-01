@@ -9,6 +9,13 @@ function HasFlagPersistent(key) return flags[key] end
 function AddFlagPersistent(key) flags[key]=true end
 dofile("mods/noita_hideout/files/store.lua")
 dofile("mods/noita_hideout/files/potion.lua")
+NHSpellCompat={
+    ready=function() return true end,
+    present=function(id) return id~="MOD_SPELL" end,
+    inspect=function(item)
+        if item.card and not NHSpellCompat.present(item.card.id) then return {missing={item.card.id},changed={}} end
+    end,
+}
 
 local function spell(id,uses,stack)
     return {kind="spell",card={id=id,stack=stack,item={uses_remaining=uses}}}
@@ -44,7 +51,7 @@ local stack=deposit(spell("ANTIHEAL",0,3))
 assert(not NHStore.salvage(state,bomb))
 assert(NHStore.salvage(state,stack) and state.resources[healing]==700+3*567)
 assert(not NHStore.salvage(state,stack))
-for _,id in ipairs({"RANDOM_PROJECTILE","ACID_TRAIL","SEA_ACID","MOD_SPELL"}) do
+for _,id in ipairs({"MOD_SPELL","UNPRICED_MOD_SPELL"}) do
     local item=spell(id,0)
     local req=deposit(item)
     assert(not NHStore.salvageYield(item,"essence"))
@@ -52,12 +59,12 @@ for _,id in ipairs({"RANDOM_PROJECTILE","ACID_TRAIL","SEA_ACID","MOD_SPELL"}) do
     req.mode="scrap"
     assert(NHStore.salvage(state,req))
 end
-assert(state.resources.arcane_scrap==4)
+assert(state.resources.arcane_scrap==2)
 local mapped=deposit(spell("CLOUD_ACID",0,2))
 mapped.mode="bogus"
 assert(not NHStore.salvage(state,mapped) and not state.resources.essence_acid)
 mapped.mode=nil
-assert(NHStore.salvage(state,mapped) and state.resources.arcane_scrap==6)
+assert(NHStore.salvage(state,mapped) and state.resources.arcane_scrap==4)
 local wand={kind="wand",cards={spell("BOMB",0).card}}
 assert(not NHStore.salvageYield(wand,"essence") and NHStore.salvageYield(wand)==3)
 
@@ -88,9 +95,32 @@ do
     local scrap=state.resources.arcane_scrap
     assert(not NHStore.salvage(state,req) and #state.warehouse==1)
     flags.card_unlocked_nuke=true
-    local initial=state.resources.essence_high_energy
-    assert(NHStore.salvage(state,req) and state.resources.essence_high_energy==initial+2*NHEssences.values.NUKE)
+    assert(NHStore.salvage(state,req) and state.resources.essence_fission==2*NHEssences.values.NUKE)
+    assert(state.resources.essence_high_energy==375)
     assert(not NHStore.salvage(state,req) and #state.warehouse==0)
-    req=deposit(spell("SPEED",-1));req.mode="quick_essence"
+    req=deposit(spell("MOD_SPELL",-1));req.mode="quick_essence"
     assert(not NHStore.salvage(state,req) and #state.warehouse==1 and state.resources.arcane_scrap==scrap)
 end
+
+-- Loose rare-priced cards also use the ordinary quote on the quick path.
+do
+    local item=spell("MANA_REDUCE",-1,3)
+    local amount,key=NHStore.salvageYield(item,"essence")
+    assert(key=="essence_enhancement" and amount==3*NHEssences.values.MANA_REDUCE)
+    local previous=state.resources[key] or 0
+    local req=deposit(item)
+    req.mode="quick_essence"
+    assert(NHStore.salvage(state,req) and state.resources[key]==previous+amount)
+    assert(not state.resources.essence_negentropy and not NHStore.salvage(state,req))
+end
+
+-- The gravity key predates the split. Existing balances can still buy a black hole.
+NHStore.newRun(state)
+state.resources.essence_gravity=NHEssences.values.BLACK_HOLE
+assert(NHStore.commit(state))
+state=assert(NHStore.load())
+assert(NHStore.craft(state,"spell_BLACK_HOLE") and not state.resources.essence_gravity)
+assert(not NHStore.craft(state,"spell_WHITE_HOLE"))
+assert(NHStore.salvage(state,deposit(spell("WHITE_HOLE",0))))
+assert(state.resources.essence_negentropy==NHEssences.values.WHITE_HOLE and not state.resources.essence_gravity)
+assert(NHStore.craft(state,"spell_WHITE_HOLE") and not state.resources.essence_negentropy)

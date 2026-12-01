@@ -37,6 +37,11 @@ local workshop_folded=false
 local travelSession
 local recipe_category="alchemy"
 local spell_family
+local spell_types={
+    projectile={"投射物","Projectile"},static_projectile={"静态投射物","Static projectile"},
+    modifier={"修正","Modifier"},draw_many={"多重施放","Multicast"},
+    material={"材料","Material"},other={"其他","Other"},utility={"功能","Utility"},passive={"被动","Passive"},
+}
 local alchemy_mode="synthesis"
 local shop_category="materials"
 local expansion_section="inventory"
@@ -90,6 +95,7 @@ local livestock_tabs={
 }
 local white = { 0.96, 0.93, 0.84 }
 local gold = { 1.00, 0.83, 0.47 }
+local warning = { 1.00, 0.53, 0.38 }
 local muted = { 0.76, 0.80, 0.78 }
 local green = { 0.62, 0.95, 0.75 }
 local function tint(color)
@@ -114,9 +120,8 @@ local function fit(value, available, scale)
     return table.concat(chars, "", 1, lo) .. "...", true
 end
 
--- Katana instructions are longer than a slot label. Measure complete UTF-8
--- characters, keeping English words together when a word fits on one line.
-local function wrap_katana_text(value,available,scale)
+-- Measure complete UTF-8 characters, keeping English words together when they fit.
+local function wrap_text(value,available,scale)
     local lines={}
     local word_char="^[A-Za-z0-9_'%-]$"
     local text=tostring(value or ""):gsub("\r\n","\n"):gsub("\r","\n")
@@ -148,12 +153,12 @@ local function wrap_katana_text(value,available,scale)
     return lines
 end
 
-local katana_recipe_cache
-local function katana_recipe_lines(text,width,scale)
-    local cache=katana_recipe_cache
+local recipe_note_cache
+local function recipe_note_lines(text,width,scale)
+    local cache=recipe_note_cache
     if not cache or cache.text~=text or cache.width~=width or cache.scale~=scale then
-        cache={text=text,width=width,scale=scale,lines=wrap_katana_text(text,width,scale)}
-        katana_recipe_cache=cache
+        cache={text=text,width=width,scale=scale,lines=wrap_text(text,width,scale)}
+        recipe_note_cache=cache
     end
     return cache.lines
 end
@@ -166,20 +171,20 @@ local function katana_tip_lines(source,sw,sh,scale)
         return cache.lines,cache.textScale
     end
     local textScale=scale
-    local lines=wrap_katana_text(text,math.max(1,math.min(300*scale,sw-8*scale-4)),scale)
+    local lines=wrap_text(text,math.max(1,math.min(300*scale,sw-8*scale-4)),scale)
     if #lines*10*scale+8*scale>sh-4 then
-        lines=wrap_katana_text(text,math.max(1,sw-8*scale-4),scale)
+        lines=wrap_text(text,math.max(1,sw-8*scale-4),scale)
         if #lines*10*scale+8*scale>sh-4 then
             -- Use the screen before reducing text size; keep every instruction.
             local lo,hi=0,scale
             for _=1,12 do
                 local candidate=(lo+hi)/2
-                local wrapped=wrap_katana_text(text,math.max(1,sw-8*candidate-4),candidate)
+                local wrapped=wrap_text(text,math.max(1,sw-8*candidate-4),candidate)
                 if #wrapped*10*candidate+8*candidate<=sh-4 then lo=candidate
                 else hi=candidate end
             end
             textScale=lo
-            lines=wrap_katana_text(text,math.max(1,sw-8*textScale-4),textScale)
+            lines=wrap_text(text,math.max(1,sw-8*textScale-4),textScale)
         end
     end
     katana_tip_cache={text=text,sw=sw,sh=sh,scale=scale,lines=lines,textScale=textScale}
@@ -269,6 +274,11 @@ end
 local function quick_source(slot)
     return slot and not slot.dismantle and slot.entity and slot.kind and slot.kind~="other"
         and (slot.key=="native" or slot.key=="valuable" or slot.key=="warehouse" or slot.key=="docks")
+end
+
+local function quick_check_pending(category,model)
+    return (category=="spell" or category=="wand") and model.spellCatalogReady==false
+        or category=="containers" and model.materialCatalogReady==false
 end
 
 function NHUI.quickTarget()
@@ -662,7 +672,7 @@ local function draw_essences(entries,start,limit,left,top,width,scale,mx,my)
         tint(color)
         GuiText(gui,stacked and x or x+cell_width-value_width,y+(stacked and 9*scale or 0),value,value_scale)
         if mx>=x and mx<x+column_width*scale and my>=y and my<y+pitch*scale then
-            tip={entry.name.."  "..string.format("%.0f",entry.amount)}
+            tip={entry.name.."  "..string.format("%.0f",entry.amount),entry.source}
         end
     end
     return tip
@@ -867,12 +877,17 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local farming=tab=="farm"
     local ranching=tab=="livestock"
     local menu=model.progression[tab]
+    local spellGroup
     if building then
         menu={}
         for _,project in ipairs(model.progression.expansion) do
             if project.section==expansion_section then menu[#menu+1]=project end
         end
     elseif spells then
+        for _,group in ipairs(model.spellFamilies or {}) do
+            if group.id==spell_family then spellGroup=group; break end
+        end
+        if spell_family and not spellGroup then spell_family,selected_entry=nil,nil end
         menu=spell_family and model.spellRecipes[spell_family] or model.spellFamilies
     elseif crafting then
         menu={}
@@ -897,11 +912,19 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local catalyst_count=catalysts and #catalysts or 0
     local show_outputs=outputs and (#outputs>1 or (#outputs==1 and (outputs[1].name~=selected.name or catalyst_count>0)))
     local salvage
-    if salvage_target and (model.salvage_enabled or salvage_target.mode=="collectible") then
+    if salvage_target and salvage_target.mode=="purge_material" then
+        for _,mat in ipairs(model.materials or {}) do
+            if mat.key==salvage_target.key and mat.amount==salvage_target.amount and mat.unloaded then salvage=mat; break end
+        end
+        if not salvage then salvage_target=nil end
+    elseif salvage_target and (model.salvage_enabled or salvage_target.mode=="collectible" or salvage_target.mode=="spell_compat") then
         local category=model.warehouse[NHStore.category(salvage_target.kind)]
         salvage=category and category[salvage_target.slot]
         if not salvage or salvage.id~=salvage_target.id or salvage.kind~=salvage_target.kind
-            or not (salvage_target.mode=="collectible" and NHRedRelics.types[salvage.kind] or salvage.salvage_yield)
+            or (salvage_target.mode=="spell_compat" and (not salvage.spellCompat or
+                (not salvage.id and salvage_target.revision~=(model.profile_revision or model.revision))))
+            or (salvage_target.mode~="spell_compat" and not (salvage_target.mode=="collectible" and NHRedRelics.types[salvage.kind]
+                or salvage_target.mode=="wand_contents" and salvage.kind=="wand" or salvage.salvage_yield))
             or ((salvage_target.mode=="store_contents")~=(salvage.store_contents~=nil))
             or (salvage_target.mode=="essence" and not salvage.essence) then salvage_target,salvage=nil,nil end
     end
@@ -932,10 +955,16 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     end
     local preview=recipe_detail and (selected.category=="medical" or selected.category=="weapons" or selected.category=="storm_products") and selected.icon
     -- Reserve the existing scrollbar's five pixels before measuring the note.
-    local katanaNotes=recipe_detail and selected.note and NHKatanas.types[selected.id]
-        and katana_recipe_lines(selected.note,math.max(1,(width-17)*scale),scale)
+    local wrappedNote=recipe_detail and selected.note and (spells or NHKatanas.types[selected.id])
+        and recipe_note_lines(selected.note,math.max(1,(width-17)*scale),scale)
+    local materialID=salvage and salvage_target.mode=="purge_material" and wrap_text(salvage.key,math.max(1,(width-17)*scale),scale)
     local body_height=62
     if tab=="samples" and not salvage then body_height=82
+    elseif materialID then body_height=72+12*#materialID
+    elseif salvage and salvage_target.mode=="wand_contents" then body_height=65+12*#(salvage.wand_yields or {})
+    elseif salvage and salvage_target.mode=="spell_compat" then
+        local issues=salvage_target.expected
+        body_height=66+12*(#issues.missing+#issues.changed+(#issues.missing>0 and 1 or 0)+(#issues.changed>0 and 1 or 0))
     elseif salvage and salvage_target.mode=="collectible" then body_height=80+12*#NHRedRelics.resourceKeys
     elseif salvage then
         body_height=77+(salvage.essence and 14 or 0)+(salvage.spell_uses~=nil and 13 or 0)+(per_card and 13 or 0)
@@ -966,12 +995,13 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     elseif recipe_detail then
         body_height=68+12*#selected.inputs+(preview and 5 or 0)
         if spells then body_height=body_height+13 end
+        if spells and selected.refundKey then body_height=body_height+13 end
         if catalyst_count>0 then body_height=body_height+13+12*catalyst_count end
         if show_outputs then body_height=body_height+13+12*#outputs end
         if outputs and outputs[1] and outputs[1].stock then body_height=body_height+13 end
         if selected.medkit then body_height=body_height+(NHSurgeryKits.types[selected.id] and 65 or 39)
         elseif foods[selected.id] then body_height=body_height+13*(1+#foods[selected.id].notesZh)
-        elseif selected.note then body_height=body_height+13*(katanaNotes and #katanaNotes or 1) end
+        elseif selected.note then body_height=body_height+13*(wrappedNote and #wrappedNote or 1) end
         if model.order_active and selected.unlocked==false then body_height=body_height+13 end
     elseif shopping and selected then
         body_height=86+(selected.scrap and 14 or 0)+(NHLivestock.species[selected.id] and 65 or 0)+13*#(forage_rows[selected.id] or {})
@@ -1163,7 +1193,61 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         local remaining=time_text(model.order_remaining)
         value_row(y,tr("生产中：","Making: ")..model.order_name,remaining,white,tr("剩余 ","Time left ")..remaining)
     end
-    if salvage and salvage_target.mode=="collectible" then
+    if materialID then
+        label(body,tr("清理未加载物料","Clear unloaded material"),warning)
+        scroll_body("purge_material/"..salvage.key,body+13,12)
+        local y=body+13
+        for _,line in ipairs(materialID) do label(y,line); y=y+12 end
+        value_row(y,tr("将清理的库存","Stock to clear"),string.format("%.0f",salvage.amount),warning)
+        if button(261,6,y+17,tr("保留库存","Keep stock")) then salvage_target=nil end
+        if button(260,6,y+31,tr("确认清理此种物料","Clear this material"),warning) then
+            dispatch("purge_material",salvage_target)
+            salvage_target=nil
+        end
+    elseif salvage and salvage_target.mode=="wand_contents" then
+        label(body,tr("拆解魔杖","Dismantle wand"),gold)
+        scroll_body("salvage/wand",body+13,12)
+        label(body+13,salvage.name)
+        local y=body+26
+        for _,entry in ipairs(salvage.wand_yields or {}) do
+            value_row(y,entry.name,"+"..string.format("%.0f",entry.amount),green)
+            y=y+12
+        end
+        if salvage.wand_salvage_ready then
+            if button(260,6,y+2,tr("确认拆解","Dismantle item")) then
+                dispatch("salvage",salvage_target)
+                salvage_target=nil
+                return hover
+            end
+        else label(y+2,salvage.wand_salvage_reason or (salvage.wand_yields and tr("资源库存空间不足","Resource storage full"))
+            or tr("当前无法拆解","Dismantling unavailable"),muted) end
+        if button(261,6,y+16,tr("取消","Cancel")) then salvage_target=nil end
+    elseif salvage and salvage_target.mode=="spell_compat" then
+        label(body,tr("法术兼容处理","Spell compatibility"),gold)
+        scroll_body("spell_compat/"..salvage_target.slot,body+13,12)
+        label(body+13,salvage.name)
+        local issues=salvage_target.expected
+        local y=body+26
+        for _,key in ipairs({"missing","changed"}) do
+            if #issues[key]>0 then
+                label(y,key=="missing" and tr("缺失 · 随机替换","Missing · random replacement") or tr("旧状态失效 · 重建同名法术","Old state · rebuild same spell"),gold)
+                y=y+12
+                for _,id in ipairs(issues[key]) do
+                    label(y,id)
+                    y=y+12
+                end
+            end
+        end
+        if button(261,6,y+1,tr("保留原物","Keep original"),nil,tr("保留记录，稍后可恢复原模组。","Keep the record while you restore the original mod.")) then salvage_target=nil end
+        if issues.blocked then
+            label(y+15,tr("此杖无法原位换卡，可保留或拆解","Keep or dismantle this wand"),muted)
+        elseif button(260,6,y+15,tr("确认转换","Confirm conversion"),nil,
+            salvage.kind=="wand" and tr("更新杖内列出的法术，并保存到原仓位。","Update the listed spells in this wand and save it in this slot.")
+                or tr("转换整叠法术，并保存到原仓位。","Convert this entire stack and save it in this slot.")) then
+            dispatch("convert_spell",salvage_target)
+            salvage_target=nil
+        end
+    elseif salvage and salvage_target.mode=="collectible" then
         local def=NHRedRelics.types[salvage.kind]
         label(body,tr("分解藏品","Dismantle collectible"),gold)
         scroll_body("salvage/"..def.id,body+13,12)
@@ -1193,10 +1277,11 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         local extract=salvage_target.mode=="essence"
         local amount,stock=salvage.salvage_yield,salvage.salvage_stock
         if salvage.store_contents then
-            label(y,tr("存入物料库","Store in bulk storage"),muted)
+            label(y,salvage.missingMaterials and tr("全部存入物料库，含未加载物料","Store all contents, including unloaded") or tr("存入物料库","Store in bulk storage"),muted)
             y=y+13
             for _,entry in ipairs(salvage.store_contents) do
-                value_row(y,entry.name,"+"..compact(entry.amount),green,nil,string.format("%.0f",entry.amount))
+                value_row(y,entry.unloaded and ("! "..(entry.key or entry.name)) or entry.name,"+"..compact(entry.amount),
+                    entry.unloaded and warning or green,nil,string.format("%.0f",entry.amount))
                 y=y+12
             end
         end
@@ -1260,8 +1345,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         if shopping then
             back,confirm=tr("< 产物转化","< Storm products"),tr("确认加工","Process")
         elseif spells then
-            local family=NHEssences.types[spell_family]
-            back,confirm="< "..tr(family.zh,family.en),tr("合成法术","Craft spell")
+            back,confirm="< "..spellGroup.name,tr("合成法术","Craft spell")
         elseif alchemy then
             if alchemy_mode=="synthesis" then
                 back,confirm=tr("< 炼成","< Synthesis"),tr("确认炼成","Synthesize")
@@ -1285,9 +1369,14 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         end
         y=y+13
         if spells then
-            local spell_type=selected.spellType=="static_projectile" and tr("静态投射物","Static projectile") or tr("投射物","Projectile")
-            label(y,spell_type..tr(" → 法术仓库"," → Spell storage"),muted)
+            local names=spell_types[selected.spellType]
+            label(y,tr(names[1],names[2])..tr(" → 法术仓库"," → Spell storage"),muted)
             y=y+13
+            if selected.refundKey then
+                local family=NHEssences.types[selected.refundKey]
+                label(y,tr("拆解得 ","Extracts to ")..selected.refundAmount.." "..tr(family.zh,family.en),family.color)
+                y=y+13
+            end
         end
         label(y,tr("原料  库存 / 所需","Ingredients  stock / cost"),muted)
         for _,input in ipairs(selected.inputs) do
@@ -1340,8 +1429,8 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
                 label(y,line,muted)
             end
         elseif selected.note then
-            if katanaNotes then
-                for _,line in ipairs(katanaNotes) do
+            if wrappedNote then
+                for _,line in ipairs(wrappedNote) do
                     y=y+13
                     label(y,line,muted)
                 end
@@ -1450,8 +1539,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     elseif menu then
         local y=body
         if spells and spell_family then
-            local family=NHEssences.types[spell_family]
-            if button(226,6,y,"< "..tr(family.zh,family.en),family.color,tr("返回精华分类","Back to essence types")) then
+            if button(226,6,y,"< "..spellGroup.name,spellGroup.color or gold,tr("返回法术分类","Back to spell groups")) then
                 spell_family=nil
                 return hover
             end
@@ -1476,7 +1564,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             local row_y=y+(i-1)*13
             local color=available(item) and green or white
             if item.planned or item.maxed or item.unlocked==false then color=muted end
-            if spells and not spell_family then color=NHEssences.types[item.id].color end
+            if spells and not spell_family then color=item.color or gold end
             local x=(crafting or shopping) and recipe_icon(600+i,row_y,item.icon,10) or 6
             if button(i<=5 and 243+i or 7200+i,x,row_y,item.name,color,item.actionId and item.name,item.actionId) then
                 if spells and not spell_family then spell_family=item.id else selected_entry=item.id end
@@ -1788,12 +1876,14 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
             GuiTooltip(gui,sortLabel,(bulk or essences) and tr("按库存量从多到少排列","Sort by amount, highest first")
                 or tr("同类物品排在一起，空格移到末尾","Group similar items and move empty slots to the end"))
-            if warehouse_tab=="containers" or warehouse_tab=="spell" or warehouse_tab=="supplies" then
+            if warehouse_tab=="containers" or warehouse_tab=="spell" or warehouse_tab=="wand" or warehouse_tab=="supplies" then
                 local spellTab=warehouse_tab=="spell"
+                local wandTab=warehouse_tab=="wand"
                 local supplies=warehouse_tab=="supplies"
                 local enabled=supplies or model.salvage_enabled
                 if not enabled or dismantle_mode~=warehouse_tab then dismantle_mode=false end
-                local caption=(dismantle_mode and "[x] " or "[ ] ")..(supplies and tr("快售／转化","Sell / convert") or spellTab and tr("快速提取","Quick extract") or tr("存放并拆解","Store and dismantle"))
+                local caption=(dismantle_mode and "[x] " or "[ ] ")..(supplies and tr("快售／转化","Sell / convert")
+                    or wandTab and tr("快速拆解","Quick dismantle") or spellTab and tr("快速提取","Quick extract") or tr("存放并拆解","Store and dismantle"))
                 local x=left+6*scale
                 local buttonScale=math.min(scale,(sortX-x-5*scale)/GuiGetTextDimensions(gui,caption))
                 tint(enabled and (dismantle_mode and green or white) or muted)
@@ -1802,8 +1892,21 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     salvage_target=nil
                 end
                 GuiTooltip(gui,caption,supplies and tr("左键出售普通消耗品，或将风暴产物转为资源。按住 Shift 处理整组。","Click to sell a supply or convert a storm product to resources. Hold Shift for the stack.")
-                    or model.salvage_enabled and (spellTab and tr("左键点已解锁合成的法术，整叠提取为精华。","Click a spell with an unlocked recipe to extract its whole stack as essence.") or tr("开启后，左键点容器即可存入全部物料并拆解空壳。","Enable, then click a container to store its contents and dismantle the shell."))
+                    or model.salvage_enabled and (wandTab and tr("左键拆解整杖和其中的法术。","Click to dismantle the wand and its spells.")
+                        or spellTab and tr("左键提取整叠法术；失效法术也会被回收。","Click to extract a stack, including incompatible spells.")
+                        or tr("左键存入可用物料，丢弃未加载物料，并拆解空壳。","Click to store usable contents, discard unloaded materials and dismantle the shell."))
                     or tr("需要先建造拆解台","Build the dismantling station first"))
+                local risk=dismantle_mode and (quick_check_pending(warehouse_tab,model) and tr("等待检查库存","Checking stored items")
+                    or spellTab and model.hasMissingSpells and tr("失效法术将直接拆解","Incompatible spells will be dismantled")
+                    or wandTab and model.hasMissingWands and tr("失效魔杖及法术将直接拆解","Incompatible wands and spells will be dismantled")
+                    or warehouse_tab=="containers" and model.hasMissingContainerMaterials and tr("未加载物料将丢弃","Unloaded contents will be discarded"))
+                if risk then
+                    local message="! "..risk
+                    local zoom=math.min(scale,(width-12)*scale/GuiGetTextDimensions(gui,message))
+                    tint(warning)
+                    GuiText(gui,x,footerY-12*scale,message,zoom)
+                    content_height=content_height-12
+                end
             else dismantle_mode=false end
             local capacity=essences and #model.essences or model.warehouse_capacity[warehouse_tab]
             local columns=essences and essence_columns or (bulk and 2 or cols)
@@ -1841,7 +1944,16 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     end
                 end
                 local y=grid_y+qh+15
-                GuiText(gui,left+8*scale,top+y*scale,tr("库存 ","Stock ")..#materials.."/"..capacity,scale)
+                local stockLabel=tr("库存 ","Stock ")..#materials.."/"..capacity
+                GuiText(gui,left+8*scale,top+y*scale,stockLabel,scale)
+                for _,mat in ipairs(materials) do
+                    if mat.unloaded then
+                        local x=left+12*scale+GuiGetTextDimensions(gui,stockLabel,scale)
+                        tint(warning)
+                        GuiText(gui,x,top+y*scale,tr("! 当前未加载","! Unloaded"),scale)
+                        break
+                    end
+                end
                 if #materials==0 then
                     tint(muted)
                     GuiText(gui,left+8*scale,top+(y+13)*scale,tr("库存为空","Empty"),scale)
@@ -1856,24 +1968,29 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                         local start_x=left+(8+col*column_width)*scale
                         local end_x=start_x+(column_width-4)*scale
                         local dock=docks[mat.slot]
-                        local enabled=dock and dock.used<dock.capacity
+                        local enabled=not mat.unloaded and dock and dock.used<dock.capacity
                         local amount=compact(mat.amount)
                         local bx=end_x-9*scale
                         local count_x=bx-4*scale-GuiGetTextDimensions(gui,amount,scale)
-                        local name=fit(mat.name,count_x-start_x-3*scale,scale)
+                        local status=tr("当前未加载","Unloaded")
+                        local name=fit(mat.unloaded and mat.key or mat.name,count_x-start_x-3*scale,scale)
+                        if mat.unloaded then tint(warning) end
                         GuiText(gui,start_x,row_y,name,scale)
                         GuiText(gui,count_x,row_y,amount,scale)
-                        tint(enabled and gold or muted)
-                        if not mat.hideout then GuiButton(gui,186+i,bx,row_y,"+",scale) end
+                        tint(mat.unloaded and warning or enabled and gold or muted)
+                        if not mat.hideout then GuiButton(gui,186+i,bx,row_y,mat.unloaded and "!" or "+",scale) end
                         local hover=mx>=start_x and mx<end_x and my>=row_y and my<row_y+11*scale
                         if hover then
-                            local tip=enabled and tr("点按 1 单位，按住加速","Click for 1 unit; hold to load faster")
+                            local tip=mat.unloaded and (status.." · "..tr("点击核对并清理","Click to review and clear")) or enabled and tr("点按 1 单位，按住加速","Click for 1 unit; hold to load faster")
                                 or (mat.hideout and tr("藏身处专用材料，用于工坊配方。","Hideout material for workshop recipes.")
                                 or (not mat.slot and tr("无匹配容器","No compatible container")
                                 or (dock and tr("容器已满","Container full") or tr("请先放入对应容器","Dock a compatible container first"))))
-                            stock_tip={mat.name.."  "..string.format("%.0f",mat.amount),tip}
+                            stock_tip={(mat.unloaded and mat.key or mat.name).."  "..string.format("%.0f",mat.amount),tip}
                         end
-                        if enabled and hover and not drag and not fresh then
+                        if mat.unloaded and hover and not drag and not fresh and InputIsMouseButtonJustDown(1) then
+                            salvage_target={mode="purge_material",key=mat.key,amount=mat.amount,revision=model.profile_revision or model.revision}
+                            workshop_folded=false
+                        elseif enabled and hover and not drag and not fresh then
                             if InputIsMouseButtonJustDown(1) then
                                 loading={name=mat.key,id=dock.id,start=frame}
                             end
@@ -1942,10 +2059,16 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
         end
     elseif hovered and not hovered.dismantle and hovered.key=="warehouse" and hovered.view
-        and not NHRedRelics.types[hovered.kind] and model.salvage_enabled and hovered.view.salvage_yield
+        and not NHRedRelics.types[hovered.kind] and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand")
         and not fresh and not drag and InputIsMouseButtonJustDown(2) then
         salvage_target={id=hovered.entity,kind=hovered.kind,slot=hovered.safeSlot,
-            mode=hovered.view.store_contents and "store_contents" or hovered.view.essence and "essence" or "scrap"}
+            expected=hovered.view.missingMaterials,revision=model.profile_revision or model.revision,
+            mode=hovered.kind=="wand" and "wand_contents" or hovered.view.store_contents and "store_contents" or hovered.view.essence and "essence" or "scrap"}
+        workshop_folded=false
+    end
+    local function open_spell_compat(slot)
+        salvage_target={id=slot.entity,kind=slot.kind,slot=slot.safeSlot,mode="spell_compat",
+            expected=slot.view.spellCompat,revision=model.profile_revision or model.revision}
         workshop_folded=false
     end
     if hovered and hovered.dismantle then
@@ -1955,10 +2078,20 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 dispatch("supply_trade",{kind=hovered.kind,slot=hovered.safeSlot,id=hovered.entity,count=q.count,remaining=q.remaining,
                     quantity=NHUI.shiftDown() and q.count or 1,mode=q.resource and "convert" or "sell"})
             end
-        elseif not fresh and not drag and not NHUI.shiftDown() and InputIsMouseButtonJustDown(1) then
-            local mode=hovered.kind=="potion" and hovered.view.salvage_yield and "store_contents"
-                or hovered.kind=="spell" and hovered.view.quick_essence and "quick_essence"
-            if mode then dispatch("salvage",{kind=hovered.kind,slot=hovered.safeSlot,id=hovered.entity,mode=mode}) end
+        elseif not fresh and not drag and not NHUI.shiftDown() and InputIsMouseButtonJustDown(1) and not quick_check_pending(warehouse_tab,model) then
+            local view=hovered.view
+            local mode
+            if hovered.kind=="wand" and view.wand_salvage_ready then mode="wand_contents"
+            elseif hovered.kind=="potion" and view.salvage_yield and view.quick_materials_fit~=false and not view.quick_materials_unknown then
+                mode=view.missingMaterials and "quick_incompatible_contents" or "store_contents"
+            elseif hovered.kind=="spell" then
+                if view.spellCompat then mode=view.quickIncompatibleMode and "quick_incompatible"
+                elseif view.quick_essence then mode="quick_essence" end
+            end
+            if mode then
+                dispatch("salvage",{kind=hovered.kind,slot=hovered.safeSlot,id=hovered.entity,mode=mode,
+                    expected=view.spellCompat or view.missingMaterials,revision=model.profile_revision or model.revision})
+            end
         end
     elseif not fresh and InputIsMouseButtonJustDown(1) and hovered and hovered.kind and hovered.kind~="reserved"
         and not (model.mode=="case" and NHUI.shiftDown() and quick_source(hovered)) then
@@ -2091,6 +2224,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
     end
     local function sprite(v,id,x,y,alpha)
         local gun=NHGuns.types[v.kind]
+        if v.kind=="spell" and v.view and v.view.spellCompat and #v.view.spellCompat.missing>0 then return end
         local displayArt=gun and gun.displaySprite or NHRedRelics.types[v.kind] and NHRedRelics.types[v.kind].item.icon
         local image = displayArt or (v.kind=="summon_card" and v.species and NHCompanions.cardIcon(v.species)) or v.icon
         if type(image) ~= "string" or not image:match("%.png$") then image=icons[v.kind] end
@@ -2142,6 +2276,11 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         if v.kind=="reserved" then GuiText(gui,v.x+5*scale,v.y+3*scale,"...",scale)
         elseif v.kind then sprite(v,2000+i,v.x+qw*scale/2,v.y+qh*scale/2,source and source.key==v.key and source.safeSlot==v.safeSlot and source.cell==v.cell and source.perkSlot==v.perkSlot and 0.35 or 1)
         end
+        if v.view and (v.view.spellCompat or v.view.missingMaterials or v.view.wandBodyMissing) then
+            GuiZSetForNextWidget(gui,-84)
+            tint(gold)
+            GuiText(gui,v.x+3*scale,v.y+scale,"!",scale)
+        end
         if v.kind then
             local current,maximum=slot_uses(v,model.maxUses)
             local firstGlyph=8192+i*64
@@ -2159,8 +2298,24 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             or action and action~="cancel_native" and tr("松开放置","Release to place") or tr("拖至对应空格","Drag to a matching slot")}
     elseif hovered and hovered.kind and hovered.key~="native" then
         tip=item_details(hovered,model,tr)
+        if hovered.view and hovered.view.wandBodyMissing then tip[#tip+1]=tr("杖体依赖未加载","Wand dependency unloaded") end
+        if hovered.view and hovered.view.spellCompat then
+            local issues=hovered.view.spellCompat
+            local id=issues.missing[1] or issues.changed[1]
+            tip[#tip+1]=(#issues.missing>0 and tr("缺失法术 · ","Missing spell · ") or tr("法术状态失效 · ","Incompatible spell state · "))..id
+            if not hovered.dismantle then tip[#tip+1]=tr("左键查看转换选项","Click for conversion options") end
+        end
         if hovered.dismantle then
-            if warehouse_tab=="supplies" then
+            if quick_check_pending(warehouse_tab,model) then
+                tip[#tip+1]=tr("等待检查库存","Checking stored items")
+            elseif warehouse_tab=="wand" and hovered.kind=="wand" then
+                for _,entry in ipairs(hovered.view.wand_yields or {}) do
+                    tip[#tip+1]=entry.name.." +"..string.format("%.0f",entry.amount)
+                end
+                tip[#tip+1]=hovered.view.wand_salvage_ready and tr("左键拆解整杖","Click to dismantle the entire wand")
+                    or hovered.view.wand_salvage_reason or (hovered.view.wand_yields and tr("资源库存空间不足","Resource storage full"))
+                    or tr("当前无法拆解","Dismantling unavailable")
+            elseif warehouse_tab=="supplies" then
                 local q=hovered.view.trade
                 if q then
                     local all=NHUI.shiftDown()
@@ -2175,15 +2330,21 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 elseif bags[hovered.kind] then tip[#tip+1]=tr("仅限右键开启","Right-click to open only")
                 else tip[#tip+1]=tr("此物品无法回收","No trade value") end
             elseif warehouse_tab=="spell" then
-                local e=hovered.view.essence
-                tip[#tip+1]=hovered.view.quick_essence and tr("左键提取：","Click to extract: ")..e.name.." +"..e.amount
-                    or tr("此法术没有已解锁的合成配方","No unlocked recipe for this spell")
-            elseif hovered.view.materials_fit==false then tip[#tip+1]=tr("物料库空间不足","Material storage full")
+                local view=hovered.view
+                local e=view.essence
+                if view.spellCompat and view.quickIncompatibleMode=="scrap" then
+                    tip[#tip+1]=tr("左键拆解 · ","Click to dismantle · ")..view.salvage_name.." +"..view.salvage_yield
+                elseif (view.spellCompat and view.quickIncompatibleMode=="essence" or not view.spellCompat and view.quick_essence) and e then
+                    tip[#tip+1]=tr("左键提取：","Click to extract: ")..e.name.." +"..e.amount
+                else tip[#tip+1]=tr("此法术无法快速提取","Quick extraction unavailable") end
+            elseif hovered.view.quick_materials_unknown then tip[#tip+1]=tr("暂时无法检查物料","Material check unavailable")
+            elseif hovered.view.quick_materials_fit==false then tip[#tip+1]=tr("物料库空间不足","Material storage full")
+            elseif hovered.view.missingMaterials then tip[#tip+1]=tr("左键丢弃未加载物料，保留其余物料并拆壳","Click to discard unloaded contents, store the rest and dismantle")
             elseif hovered.view.salvage_yield then tip[#tip+1]=tr("左键存放并拆解 · 容器碎片 +1","Click to store and dismantle · +1 container scrap")
             else tip[#tip+1]=tr("此物品无法拆解","This item cannot be dismantled") end
         elseif hovered.key=="warehouse" and NHRedRelics.types[hovered.kind] then
             tip[#tip+1]=tr("Shift + 右键预览拆解","Shift + right-click to preview dismantling")
-        elseif hovered.key=="warehouse" and model.salvage_enabled and hovered.view.salvage_yield then
+        elseif hovered.key=="warehouse" and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand") then
             tip[#tip+1]=tr("右键预览拆解","Right-click to preview dismantling")
         elseif not NHRedRelics.types[hovered.kind] and hovered.kind~="pouch" and hovered.kind~="card_wallet" and hovered.kind~="relic_chain" and use_source(hovered) then
             tip[#tip+1]=tr("右键使用","Right-click to use")
@@ -2207,6 +2368,12 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         dispatch("use_inventory",pending_use)
     elseif drag and InputIsMouseButtonJustUp(1) then
         local action, arg, safeSlot, storedId = drop(hovered)
+        if not drag.moved and hovered and hovered.key=="warehouse" and source.key=="warehouse" and hovered.safeSlot==source.safeSlot
+            and hovered.entity==source.entity and source.view and source.view.spellCompat then
+            open_spell_compat(source)
+            drag=nil
+            return
+        end
         drag=nil
         if action=="move_gear" then
             dispatch(action,{source=storage_key(source.key) or "gear",destination=storage_key(hovered.key) or "gear",

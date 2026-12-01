@@ -23,6 +23,13 @@ NHNative.registerTranslations()
 local first_registration = content
 NHNative.registerTranslations()
 assert(content == first_registration)
+for _,spell in ipairs(dofile("mods/noita_hideout/files/experimental/cards.lua")) do
+    local key=spell.id:lower()
+    local name=assert(content:match("\naction_"..key..",([^\n]+)"))
+    local desc=assert(content:match("\nactiondesc_"..key..",([^\n]+)"))
+    assert(name:find(spell.zh,1,true) and name:find(spell.en,1,true))
+    assert(desc:find(spell.descZh,1,true) and desc:find(spell.descEn,1,true))
+end
 assert(content:find("\nnh_hideout_locale,en,en,en,en,en,en,en,en,zh,en,en,\n",1,true))
 local podNotice=assert(content:match("\nnh_hideout_ew_await_pod,([^\n]+)"))
 assert(podNotice:find("data link and 5 supply packs",1,true) and podNotice:find("数据链呼叫增援（5 点补给）",1,true))

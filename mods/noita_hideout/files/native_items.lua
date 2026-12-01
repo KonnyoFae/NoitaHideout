@@ -113,6 +113,10 @@ function NHNative.registerTranslations()
         {"nh_hideout_food_regen","Food regeneration","食物再生"},
         {"nh_hideout_food_regen_desc","Restores 1% of max HP every 4 seconds.","每 4 秒恢复最大生命的 1%。"},
     }
+    for _,spell in ipairs(dofile("mods/noita_hideout/files/experimental/spell_framework.lua").cards) do
+        labels[#labels+1]={spell.nativeName:sub(2),spell.en,spell.zh}
+        labels[#labels+1]={spell.nativeDescription:sub(2),spell.descEn,spell.descZh}
+    end
     for _,def in ipairs(dofile("mods/noita_hideout/files/red_collectibles.lua")) do
         if not def.katana then
             labels[#labels+1]={"nh_hideout_"..def.id,def.en,def.zh}

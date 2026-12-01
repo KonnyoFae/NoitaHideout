@@ -1,0 +1,5 @@
+<Entity>
+    <Base file="mods/noita_hideout/files/experimental/fission_sniper_hit.xml">
+        <VariableStorageComponent value_string="fusion" />
+    </Base>
+</Entity>

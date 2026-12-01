@@ -1,0 +1,20 @@
+<Entity>
+    <Base file="mods/noita_hideout/files/experimental/bolt_base.xml">
+        <!-- The Hiisi sniper's single fast round. The inherited projectile supplies straight flight. -->
+        <ProjectileComponent speed_min="1450" speed_max="1650" direction_random_rad="0.003"
+            lifetime="50" damage="1" damage_scaled_by_speed="0" camera_shake_when_shot="1.5"
+            on_collision_spawn_entity="0"
+            muzzle_flash_file="data/entities/particles/muzzle_flashes/muzzle_flash_large.xml"
+            shoot_light_flash_radius="36" />
+        <LightComponent radius="10" />
+        <!-- Shorter particle lifetimes keep this fast round legible as a narrow tracer. -->
+        <ParticleEmitterComponent lifetime_min="0.035" lifetime_max="0.050" custom_alpha="0.85" />
+        <ParticleEmitterComponent lifetime_min="0.012" lifetime_max="0.018"
+            x_pos_offset_min="0" x_pos_offset_max="0" />
+    </Base>
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/experimental/area_surface.lua" />
+    <AudioComponent file="data/audio/Desktop/projectiles.bank" event_root="projectiles/bullet_sniper_enemy" />
+    <AudioLoopComponent file="data/audio/Desktop/projectiles.bank" event_name="projectiles/sniper_bullet_passby"
+        set_speed_parameter="1" auto_play="1" />
+</Entity>

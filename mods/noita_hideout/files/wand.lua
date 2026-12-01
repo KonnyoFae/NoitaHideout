@@ -35,7 +35,7 @@ end
 
 local function supported(path)
     -- Fixed first-biome wands use numbered XMLs, separate from procedural templates.
-    return path and (templates[path] or path:match("^data/entities/items/wands/level_%d%d/wand_%d+%.xml$")
+    return type(path)=="string" and (templates[path] or path:match("^data/entities/items/wands/level_%d%d/wand_%d+%.xml$")
         or (deep.templates[path] and deep.enabled()))
 end
 
@@ -418,7 +418,7 @@ local function capture_card(entity, action)
     local id = get(action, "action_id")
     assert(type(id) == "string" and id ~= "", "Spell has no action ID")
     local spec=deepCards.spec(id)
-    local deepend=spec and deepCards.capture(entity,id,spec) or nil
+    local passive=spec and deepCards.capture(entity,id,spec) or nil
     assert(spec or not (EntityGetAllChildren(entity) or {})[1], "Unsupported spell attachment: " .. id)
     local stack,backups
     local seen={}
@@ -439,7 +439,8 @@ local function capture_card(entity, action)
     if NHEWItems and NHEWItems.enabled() then
         data.permanently_attached=NHEWItems.originalPermanent(entity,data.permanently_attached)
     end
-    return {id = id, stack = stack, x = x, y = y, item = data, pickups = pickup_states(entity, id, backups),deepend=deepend}
+    return {id = id, stack = stack, x = x, y = y, item = data, pickups = pickup_states(entity, id, backups),
+        passive=spec and spec.native and passive or nil,deepend=spec and not spec.native and passive or nil}
 end
 
 local function capture(entity,plainVariant)
@@ -513,16 +514,26 @@ local function prepare(entity,path)
     return ability
 end
 
+local function restore_stack(child,count)
+    for _,c in ipairs(EntityGetComponentIncludingDisabled(child,"VariableStorageComponent") or {}) do
+        if get(c,"name")=="stackable_spells_count" then
+            set(c,"value_int",count)
+            return
+        end
+    end
+    assert(EntityAddComponent2(child,"VariableStorageComponent",{name="stackable_spells_count",value_int=count}))
+end
+
 local function configure_card(child, card, restoring)
     assert(get(required(child, "ItemActionComponent"), "action_id") == card.id, "Spell unavailable: " .. card.id)
     local item = required(child, "ItemComponent")
     apply(item, card.item)
-    if card.stack then assert(EntityAddComponent2(child,"VariableStorageComponent",{name="stackable_spells_count", value_int=card.stack})) end
+    if card.stack then restore_stack(child,card.stack) end
     set(item, "inventory_slot", card.x, card.y)
     EntitySetComponentsWithTagEnabled(child, "enabled_in_hand", false)
     EntitySetComponentsWithTagEnabled(child, "enabled_in_world", false)
     if restoring then
-        if card.deepend then deepCards.restore(child,card.id,card.deepend) end
+        if card.passive or card.deepend then deepCards.restore(child,card.id,card.passive or card.deepend) end
         local needs_shop = card.pickups and card.pickups[shop_pickup] ~= nil
         for _, c in ipairs(card_scripts(child,false,card.id)) do
             local file = card_pickup(c, card.id)
@@ -564,8 +575,12 @@ function NHSpell.capture(entity)
     return nil, tostring(result)
 end
 
+function NHSpell.adapterAvailable(card)
+    return not card.deepend or deepCards.spec(card.id)
+end
+
 function NHSpell.restore(record,x,y)
-    if record.card.deepend and not deepCards.spec(record.card.id) then
+    if not NHSpell.adapterAvailable(record.card) then
         return nil,"Deepend must be enabled to restore this spell."
     end
     local child = CreateItemActionEntity(record.card.id,x,y)
@@ -634,8 +649,18 @@ local function restore_wand_shop(entity,enabled)
     end
 end
 
-function NHWand.restore(data, x, y)
+function NHWand.bodyAvailable(data)
+    if data.deepend and (type(data.deepend)~="table" or type(data.tags)~="table") then
+        return nil,"Invalid stored wand variant."
+    end
     if deep.required(data) and not deep.enabled() then return nil,"Deepend must be enabled to restore this wand." end
+    if not data.discovery and not supported(data.template) then return nil,"Unsupported wand template: "..tostring(data.template) end
+    return true
+end
+
+function NHWand.restore(data, x, y)
+    local available,reason=NHWand.bodyAvailable(data)
+    if not available then return nil,reason end
     if data.discovery then
         local preset=NHDragonLoot.wandItem(data.discovery)
         if not preset then return nil,"Unknown dragon nest wand." end
@@ -710,7 +735,13 @@ function NHWand.restore(data, x, y)
         -- Earlier records contain the native card fields only. The current
         -- spell factory supplies any newly installed passive effect.
         for i,card in ipairs(data.cards) do
-            if not card.deepend and actual.cards[i] then actual.cards[i].deepend=nil end
+            local restored=actual.cards[i]
+            if restored then
+                -- Older Deepend saves kept the shared vanilla torch and shield state under "deepend".
+                if card.deepend and restored.passive then restored.deepend,restored.passive=restored.passive,nil end
+                if not card.deepend then restored.deepend=nil end
+                if not card.passive then restored.passive=nil end
+            end
         end
         verify_values(data,actual,"wand")
     end)

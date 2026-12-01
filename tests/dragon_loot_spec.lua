@@ -6,6 +6,7 @@ function ModSettingSet(k,v)
 end
 function HasFlagPersistent(k) return flags[k]==true end
 function AddFlagPersistent(k) flags[k]=true end
+NHSpellCompat={present=function() return true end}
 dofile("mods/noita_hideout/files/store.lua")
 dofile("mods/noita_hideout/files/potion.lua")
 
@@ -184,46 +185,40 @@ assert(cardAt(collection).species=="bee" and NHDragonLoot.pendingCards(s)==0 and
 assert(NHStore.commit(s) and load().nextItemId==s.nextItemId)
 print("Dragon nest: mutually exclusive loot, native records, reservations, full storage, racy commits and card delivery passed.")
 
--- Expand beyond the original eight, respect unlocks, and retain earned pending rewards.
+-- Feed one complete sequence of stored draw rolls through the normal delivery
+-- path. Each eligible card must occupy exactly one slot in the draw pool.
 do
-    local ordinary,expected=0,0
-    local extraSeen={}
-    for _,r in ipairs(NHStore.recipes) do
-        if r.category=="spell" then
-            expected=expected+1
-            if not r.unlockFlag then ordinary=ordinary+1 end
-        end
-    end
-    assert(expected==158 and ordinary>100)
     local draft=load()
-    for seed=1,25000 do
-        draft.warehouse={}
-        draft.dragonLoot={seed=seed,rareProgress=99,pending={}}
-        NHDragonLoot.award(draft,1)
-        local item=draft.warehouse[1].item
-        if item.kind=="spell" then
-            local r=assert(recipes["spell_"..item.card.id])
-            assert(not r.unlockFlag or HasFlagPersistent(r.unlockFlag))
-            extraSeen[item.card.id]=true
+    draft.discoveredSpells={}
+    local function checkPool(count)
+        local seen={}
+        for roll=1,count do
+            draft.warehouse={}
+            draft.dragonLoot={seed=roll,pending={["spell_roll_"..roll]=1}}
+            NHDragonLoot.stageDelivery(draft)
+            assert(#draft.warehouse==1 and not next(draft.dragonLoot.pending))
+            local card=draft.warehouse[1].item.card
+            local recipe=assert(recipes["spell_"..card.id])
+            assert(not seen[card.id] and card.item.uses_remaining==recipe.item.card.item.uses_remaining,card.id)
+            seen[card.id]=true
+        end
+        for _,recipe in ipairs(NHStore.recipes) do
+            if recipe.category=="spell" then
+                local id=recipe.item.card.id
+                local eligible=not recipe.experimental and (not recipe.unlockFlag or HasFlagPersistent(recipe.unlockFlag))
+                    and (not recipe.requiresDiscovery or draft.discoveredSpells[id]==true)
+                assert((seen[id]==true)==eligible,id)
+            end
         end
     end
-    local count=0
-    for _ in pairs(extraSeen) do count=count+1 end
-    assert(count==ordinary and extraSeen.HEAL_BULLET and extraSeen.BLACK_HOLE and extraSeen.TELEPORT_PROJECTILE and extraSeen.REGENERATION_FIELD)
-    assert(not extraSeen.NUKE and not extraSeen.CLOUD_THUNDER)
+    checkPool(320)
     for _,r in ipairs(NHStore.recipes) do if r.unlockFlag then flags[r.unlockFlag]=true end end
-    local all={}
-    for seed=1,25000 do
-        draft.warehouse={}
-        draft.dragonLoot={seed=seed,rareProgress=99,pending={}}
-        NHDragonLoot.award(draft,1)
-        local item=draft.warehouse[1].item
-        if item.kind=="spell" then all[item.card.id]=true end
+    checkPool(405)
+    for _,r in ipairs(NHStore.recipes) do
+        if r.requiresDiscovery then draft.discoveredSpells[r.item.card.id]=true end
     end
-    count=0
-    for _ in pairs(all) do count=count+1 end
-    assert(count==expected and all.NUKE and all.CLOUD_THUNDER)
-    local draft=load()
+    checkPool(422)
+    draft=load()
     draft.warehouse={}
     draft.dragonLoot={seed=17,pending={spell_NUKE=1,spell_HEAL_BULLET=1,spell_DISC_BULLET=1}}
     flags.card_unlocked_nuke=nil
@@ -232,7 +227,32 @@ do
     local cards={}
     for _,row in ipairs(draft.warehouse) do if row.item.kind=="spell" then cards[row.item.card.id]=row.item.card.item.uses_remaining end end
     assert(cards.NUKE==1 and cards.HEAL_BULLET==20 and cards.DISC_BULLET==-1 and NHDragonLoot.pendingCount(draft)==0)
-    print("Dragon spell diversity: "..ordinary.." default and "..expected.." fully unlocked spells; old/new pending rewards keep exact full charges.")
+    print("Dragon spell diversity: 320 starting, 405 flag-unlocked and 422 with all discoveries; awarded cards retain full charges.")
+end
+
+-- A spell draw made during catalogue startup keeps its seed across reloads.
+-- A locked or unloaded action cannot satisfy it. Existing named finds can.
+do
+    local previous=NHSpellCompat.present
+    NHSpellCompat.present=function() return nil end
+    local draft=load()
+    draft.warehouse={}
+    draft.dragonLoot={seed=assert(spellSeed),rareProgress=99,pending={spell_DISC_BULLET=1}}
+    NHDragonLoot.award(draft,1)
+    local key="spell_roll_"..draft.dragonLoot.seed
+    assert(draft.dragonLoot.pending[key]==1 and draft.warehouse[1].item.card.id=="DISC_BULLET")
+    assert(NHStore.commit(draft))
+    draft=load()
+    NHSpellCompat.present=function(id) return id=="NUKE" end
+    assert(not flags.card_unlocked_nuke and NHStore.commit(draft))
+    draft=load()
+    assert(draft.dragonLoot.pending[key]==1 and #draft.warehouse==1)
+    NHSpellCompat.present=function(id) return id=="BURST_2" end
+    assert(NHStore.commit(draft))
+    draft=load()
+    assert(not next(draft.dragonLoot.pending) and #draft.warehouse==2 and draft.warehouse[2].item.card.id=="BURST_2")
+    assert(NHStore.commit(draft) and #load().warehouse==2)
+    NHSpellCompat.present=previous
 end
 
 do

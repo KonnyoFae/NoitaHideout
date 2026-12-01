@@ -1,0 +1,7 @@
+<Entity name="$action_nh_fission_bolt">
+    <Base file="mods/noita_hideout/files/experimental/bolt_base.xml">
+        <ProjectileComponent shoot_light_flash_r="60" shoot_light_flash_g="245" shoot_light_flash_b="208" />
+        <LightComponent r="12" g="255" b="189" />
+    </Base>
+    <HitEffectComponent effect_hit="LOAD_CHILD_ENTITY" value_string="mods/noita_hideout/files/experimental/fission_hit.xml" />
+</Entity>

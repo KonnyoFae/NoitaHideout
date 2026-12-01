@@ -1,0 +1,11 @@
+<Entity name="$action_nh_fusion_rocket_swarm" tags="projectile_player,nh_explicit_flight_sprite">
+    <Base file="mods/noita_hideout/files/experimental/rocket_base.xml">
+        <ProjectileComponent shoot_light_flash_r="255" shoot_light_flash_g="174" shoot_light_flash_b="19" />
+        <LightComponent r="255" g="148" b="9" />
+    </Base>
+    <SpriteComponent image_file="mods/noita_hideout/files/experimental/fusion_rocket_swarm_sprite.xml" emissive="1" />
+    <Base file="mods/noita_hideout/files/experimental/fusion_exhaust.xml" />
+    <AudioComponent file="data/audio/Desktop/projectiles.bank" event_root="player_projectiles/bullet_rocket" />
+    <VariableStorageComponent _tags="nh_area_payload" value_string="fusion_rocket_swarm" />
+    <HitEffectComponent effect_hit="LOAD_CHILD_ENTITY" value_string="mods/noita_hideout/files/experimental/fusion_rocket_swarm_hit.xml" />
+</Entity>

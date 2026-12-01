@@ -1,0 +1,15 @@
+<Entity tags="projectile_player">
+    <Base file="mods/noita_hideout/files/experimental/rocket_base.xml">
+        <VelocityComponent gravity_y="0" air_friction="-0.4" terminal_velocity="440" />
+        <ProjectileComponent speed_min="210" speed_max="220" direction_random_rad="0.015"
+            lifetime="180" damage="1" camera_shake_when_shot="2"
+            muzzle_flash_file="data/entities/particles/muzzle_flashes/muzzle_flash_launcher_large.xml" />
+        <LightComponent radius="13" />
+        <!-- This native large-projectile flyby remains audible farther along a homing arc. -->
+        <AudioLoopComponent event_name="projectiles/magic_big_passby" />
+    </Base>
+    <!-- MISSILE's target tag and range, with native rate-limited steering to avoid orbiting off-axis targets. -->
+    <HomingComponent target_tag="homing_target" target_who_shot="0" detect_distance="300"
+        just_rotate_towards_target="1" max_turn_rate="0.075" homing_velocity_multiplier="1" />
+    <AudioComponent file="data/audio/Desktop/projectiles.bank" event_root="player_projectiles/rocket" />
+</Entity>

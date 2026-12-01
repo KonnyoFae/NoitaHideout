@@ -1,0 +1,5 @@
+<Entity>
+    <VariableStorageComponent _tags="nh_experimental_load" name="fission" value_float="25" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/experimental/bolt_hit.lua"
+        execute_every_n_frame="1" remove_after_executed="1" />
+</Entity>

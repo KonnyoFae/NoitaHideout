@@ -1,0 +1,8 @@
+<Entity name="$action_nh_fission_sniper">
+    <Base file="mods/noita_hideout/files/experimental/sniper_base.xml">
+        <ProjectileComponent shoot_light_flash_r="25" shoot_light_flash_g="255" shoot_light_flash_b="192" />
+        <LightComponent r="12" g="255" b="189" />
+    </Base>
+    <VariableStorageComponent _tags="nh_sniper_family" value_string="fission" />
+    <HitEffectComponent effect_hit="LOAD_CHILD_ENTITY" value_string="mods/noita_hideout/files/experimental/fission_sniper_hit.xml" />
+</Entity>

@@ -1,4 +1,4 @@
--- Deepend's passive cards are made by CreateItemActionEntity. Keep their
+-- Original and Deepend passive cards are made by CreateItemActionEntity. Keep their
 -- gameplay state by value and get their code and attachments from that factory.
 local D={}
 local gun="data/scripts/gun/"
@@ -6,12 +6,15 @@ local projectile="data/scripts/projectiles/"
 local quick="data/scripts/items/preferred_inventory_manager_quick.lua"
 local full="data/scripts/items/preferred_inventory_manager_full.lua"
 local activate=gun.."de_shield_activation.lua"
+local ghost="data/scripts/animals/tiny_ghost_"
 local intervals={
     [projectile.."card_laser_aim.lua"]=30,[projectile.."de_terraprisma_switch.lua"]=1,
     [projectile.."homing_perk_passive.lua"]=-1,[projectile.."knife_sprite_shot.lua"]=-1,
     [quick]=6,[full]=6,[gun.."de_plankter.lua"]=2,[activate]=3,
     [gun.."de_sniper_fire.lua"]=6,[gun.."de_sniper_aim.lua"]=1,[gun.."de_shield_satellite.lua"]=1,
     [projectile.."spore_pod_card.lua"]=45,[projectile.."revenge_swarm_wasp.lua"]=5,
+    [ghost.."move.lua"]=1,[ghost.."shoot.lua"]=25,[ghost.."enabled_changed.lua"]=-1,
+    [projectile.."touch_grass.lua"]=20,
 }
 local specs={
     DE_LASER_AIM={projectile.."card_laser_aim.lua"},
@@ -23,14 +26,20 @@ local specs={
     DE_ENERGY_SHIELD_BACK={activate,children=1,shields=1},
     DE_ENERGY_SHIELD_POD={activate,children=2,shields=2},
     DE_ENERGY_SHIELD_SATELLITE={activate,gun.."de_shield_satellite.lua",shields=1},
-    ENERGY_SHIELD={shields=1}, ENERGY_SHIELD_SECTOR={shields=1},
     SPORE_POD={projectile.."spore_pod_card.lua"}, SWARM_WASP={projectile.."revenge_swarm_wasp.lua"},
-    TORCH={children=1},
+}
+local native={
+    ENERGY_SHIELD={native=true,shields=1}, ENERGY_SHIELD_SECTOR={native=true,shields=1},
+    TORCH={native=true,children=1},
+    TINY_GHOST={ghost.."move.lua",ghost.."shoot.lua",ghost.."enabled_changed.lua",native=true},
+    TOUCH_GRASS={projectile.."touch_grass.lua",native=true,handMarker=true},
 }
 function D.spec(id)
-    return specs[id] and ModIsEnabled and ModIsEnabled("deep_end") and specs[id]
+    return native[id] or (specs[id] and ModIsEnabled and ModIsEnabled("deep_end") and specs[id])
 end
-local function check(ok,id) assert(ok,"Unsupported Deepend spell configuration: "..id) end
+local function check(ok,id)
+    assert(ok,(native[id] and "Unsupported spell attachment: " or "Unsupported Deepend spell configuration: ")..id)
+end
 local function comps(e,t) return EntityGetComponentIncludingDisabled(e,t) or {} end
 local function get(c,k) return ComponentGetValue2(c,k) end
 local function same(a,b)
@@ -42,11 +51,11 @@ local function same(a,b)
 end
 function D.script(spec,c)
     if not spec then return end
-    local src,shot=get(c,"script_source_file"),get(c,"script_shot")
-    for _,path in ipairs(spec) do if path==src or path==shot then return path end end
+    local src,shot,changed=get(c,"script_source_file"),get(c,"script_shot"),get(c,"script_enabled_changed")
+    for _,path in ipairs(spec) do if path==src or path==shot or path==changed then return path end end
 end
 function D.counter(spec,c)
-    return spec and spec.counter and get(c,"name")=="" and ComponentGetTags(c)=="enabled_in_hand"
+    return spec and (spec.counter or spec.handMarker) and get(c,"name")=="" and ComponentGetTags(c)=="enabled_in_hand"
 end
 
 local function scriptSettings(c,file,id)
@@ -63,7 +72,7 @@ local function scriptSettings(c,file,id)
         end
     end
     local interval=intervals[file]
-    local field=interval==-1 and "script_shot" or "script_source_file"
+    local field=file==ghost.."enabled_changed.lua" and "script_enabled_changed" or (interval==-1 and "script_shot" or "script_source_file")
     check(callbacks==1 and out[field]==file and out.execute_every_n_frame==interval
         and not out.execute_on_added and not out.execute_on_removed and not out.remove_after_executed,id)
     return out
@@ -117,6 +126,7 @@ local function inspect(e,id,spec)
         end
     end
     if spec.counter then check(refs.counter and EntityHasTag(e,"de_plankter_wand"),id) end
+    if spec.handMarker then check(refs.counter and get(refs.counter,"value_int")==0,id) end
     for _,c in ipairs(comps(e,"EnergyShieldComponent")) do
         refs.shields[#refs.shields+1]=c
         shape.shields[#shape.shields+1]=signature(c,"EnergyShieldComponent")
@@ -177,7 +187,7 @@ function D.capture(e,id,spec)
     if refs.scope then assert(not get(refs.scope,"value_bool"),"Deepend scope has a pending shot") end
     local state={version=1}
     if spec.toggle then state.toggle=EntityHasTag(e,spec.toggle) end
-    if refs.counter then state.count=get(refs.counter,"value_int") end
+    if spec.counter then state.count=get(refs.counter,"value_int") end
     if spec.shields then
         state.energy={}
         for i,c in ipairs(refs.shields) do state.energy[i]=get(c,"energy") end
@@ -198,7 +208,7 @@ function D.restore(e,id,state)
     if spec.toggle then
         if state.toggle then EntityAddTag(e,spec.toggle) else EntityRemoveTag(e,spec.toggle) end
     end
-    if refs.counter then
+    if spec.counter then
         check(type(state.count)=="number" and state.count==math.floor(state.count) and state.count>=0,id)
         ComponentSetValue2(refs.counter,"value_int",state.count)
     end

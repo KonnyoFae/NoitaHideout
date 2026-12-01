@@ -25,9 +25,9 @@ for id, profile in pairs(NHEssences.healingProfiles) do
     NHEssences.values[id] = profile.amount
 end
 
-local function define(key, zh, en, shortEn, color, actions)
+local function define(key, zh, en, shortEn, color, actions, source)
     table.insert(NHEssences.order, key)
-    NHEssences.types[key] = {zh = zh, en = en, shortEn = shortEn, color = color}
+    NHEssences.types[key] = {zh = zh, en = en, shortEn = shortEn, color = color, source = source}
     for _, action in ipairs(actions) do
         NHEssences.byAction[action] = key
     end
@@ -47,7 +47,7 @@ define("essence_high_energy", "高能精华", "High-energy essence", "Energy", {
     "MINE", "MINE_DEATH_TRIGGER", "PIPE_BOMB", "PIPE_BOMB_DEATH_TRIGGER", "EXPLODING_DEER",
     "EXPLODING_DUCKS", "GLITTER_BOMB", "FIREWORK", "PROPANE_TANK", "BOMB_CART", "TNTBOX",
     "TNTBOX_BIG", "GLOWING_BOLT", "DEATH_CROSS", "DEATH_CROSS_BIG", "BOMB_HOLY",
-    "BOMB_HOLY_GIGA", "NUKE", "NUKE_GIGA", "EXPLOSION", "EXPLOSION_LIGHT",
+    "BOMB_HOLY_GIGA", "EXPLOSION", "EXPLOSION_LIGHT",
     "PURPLE_EXPLOSION_FIELD", "METEOR_RAIN",
 })
 
@@ -90,19 +90,18 @@ define("essence_beam", "光束精华", "Beam essence", "Beam", {1.00,0.57,0.81},
 
 define("essence_force", "力场精华", "Force field essence", "Force", {0.38,0.86,0.78}, {
     "AIR_BULLET", "HOOK", "MAGIC_SHIELD", "BIG_MAGIC_SHIELD", "WALL_HORIZONTAL",
-    "WALL_VERTICAL", "WALL_SQUARE", "SHIELD_FIELD",
+    "WALL_VERTICAL", "WALL_SQUARE", "SHIELD_FIELD", "PROJECTILE_GRAVITY_FIELD",
 })
 
 define("essence_displacement", "位移精华", "Displacement essence", "Shift", {0.81,0.66,1.00}, {
     "TELEPORT_PROJECTILE", "TELEPORT_PROJECTILE_SHORT", "TELEPORT_PROJECTILE_STATIC",
     "SWAPPER_PROJECTILE", "TELEPORT_PROJECTILE_CLOSER", "TELEPORTATION_FIELD",
+    "VACUUM_ENTITIES", "VACUUM_POWDER", "VACUUM_LIQUID",
 })
 
 define("essence_gravity", "引力精华", "Gravity essence", "Grav", {0.63,0.59,0.96}, {
-    "BLACK_HOLE", "BLACK_HOLE_DEATH_TRIGGER", "WHITE_HOLE", "BLACK_HOLE_BIG", "WHITE_HOLE_BIG",
-    "BLACK_HOLE_GIGA", "WHITE_HOLE_GIGA", "PROJECTILE_GRAVITY_FIELD", "VACUUM_ENTITIES",
-    "VACUUM_POWDER", "VACUUM_LIQUID",
-})
+    "BLACK_HOLE", "BLACK_HOLE_DEATH_TRIGGER", "BLACK_HOLE_BIG", "BLACK_HOLE_GIGA",
+}, {zh="提取黑洞系法术获得",en="Extract from Black Hole spells"})
 
 define("essence_summoning", "召唤精华", "Summoning essence", "Summon", {0.86,0.67,0.48}, {
     "FISH", "WORM_SHOT", "PEBBLE", "TENTACLE", "TENTACLE_TIMER", "TENTACLE_PORTAL",
@@ -123,3 +122,27 @@ define("essence_polymorph", "变形精华", "Polymorph essence", "Morph", {0.92,
 define("essence_enhancement", "强化精华", "Enhancement essence", "Boost", {1.00,0.59,0.60}, {
     "BERSERK_FIELD", "LEVITATION_FIELD",
 })
+
+define("essence_fission", "裂变精华", "Fission essence", "Fiss.", {0.94,0.77,0.36}, {
+    "NUKE",
+}, {zh="提取核弹获得",en="Extract from Nuke"})
+
+define("essence_fusion", "聚变精华", "Fusion essence", "Fusion", {1.00,0.58,0.46}, {
+    "NUKE_GIGA",
+}, {zh="提取巨型核弹获得",en="Extract from Giga Nuke"})
+
+define("essence_negentropy", "反熵精华", "Negentropy essence", "Negent.", {0.78,0.92,1.00}, {
+    "WHITE_HOLE", "WHITE_HOLE_BIG", "WHITE_HOLE_GIGA",
+}, {zh="提取白洞系法术获得",en="Extract from White Hole spells"})
+
+NHEssences.wandSpells = dofile("mods/noita_hideout/files/wand_spell_recipes.lua")
+NHEssences.advancedSpells = dofile("mods/noita_hideout/files/advanced_spell_recipes.lua")
+NHEssences.experimentalSpells = dofile("mods/noita_hideout/files/experimental/spell_framework.lua").cards
+for _, catalog in ipairs({NHEssences.wandSpells,NHEssences.advancedSpells,NHEssences.experimentalSpells}) do
+    for _, spell in ipairs(catalog) do
+        assert(not NHEssences.byAction[spell.id] and NHEssences.types[spell.family],spell.id)
+        assert(not spell.experimental or not NHEssences.types[spell.family].source,spell.id .. " must return ordinary essence")
+        NHEssences.byAction[spell.id] = spell.family
+        NHEssences.values[spell.id] = spell.value
+    end
+end

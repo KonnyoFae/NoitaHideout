@@ -1,0 +1,5 @@
+<Entity>
+    <LifetimeComponent lifetime="1" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/experimental/area_contact.lua"
+        execute_every_n_frame="-1" execute_on_removed="1" />
+</Entity>

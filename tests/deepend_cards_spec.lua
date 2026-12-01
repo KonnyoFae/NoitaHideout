@@ -51,6 +51,17 @@ function CreateItemActionEntity(id)
         local sub=entity(); e.children[1]=sub
         script(sub,"gun/de_sniper_fire.lua",6); script(sub,"gun/de_sniper_aim.lua",1)
         component(sub,"VariableStorageComponent",{name="wand_state",value_int=2,value_float=0,value_bool=false,value_string="3872"})
+    elseif id=="ENERGY_SHIELD" or id=="ENERGY_SHIELD_SECTOR" then
+        component(e,"EnergyShieldComponent",{energy=0,max_energy=1,radius=16},"enabled_in_hand")
+    elseif id=="TINY_GHOST" then
+        script(e,"animals/tiny_ghost_move.lua",1,"enabled_in_hand")
+        script(e,"animals/tiny_ghost_shoot.lua",25,"enabled_in_hand")
+        local switch=script(e,"animals/tiny_ghost_enabled_changed.lua",-1,"enabled_in_hand")
+        switch.fields.script_enabled_changed=switch.fields.script_source_file
+        switch.fields.script_source_file=nil
+    elseif id=="TOUCH_GRASS" then
+        script(e,"projectiles/touch_grass.lua",20,"enabled_in_hand,enabled_in_world")
+        component(e,"VariableStorageComponent",{name="",value_int=0,value_float=0,value_string="",value_bool=false},"enabled_in_hand")
     end
     return e
 end
@@ -97,4 +108,21 @@ local cache=freshScope.children[1].cs[3].fields
 assert(not cache.value_bool and cache.value_int==0 and cache.value_string=="NULL_ENTITY")
 active=false
 assert(not D.spec("DE_TR_PRISMA") and not pcall(D.restore,prisma,"DE_TR_PRISMA",p))
+for _,id in ipairs({"ENERGY_SHIELD","ENERGY_SHIELD_SECTOR"}) do
+    local shield=CreateItemActionEntity(id)
+    shield.cs[1].fields.energy=0.36
+    local saved=capture(shield,id)
+    local restored=CreateItemActionEntity(id)
+    D.restore(restored,id,saved)
+    assert(restored.cs[1].fields.energy==0.36)
+end
+local ghost=CreateItemActionEntity("TINY_GHOST")
+assert(capture(ghost,"TINY_GHOST").version==1)
+ghost.cs[3].fields.script_enabled_changed=nil
+ghost.cs[3].fields.script_shot="data/scripts/animals/tiny_ghost_enabled_changed.lua"
+assert(not pcall(capture,ghost,"TINY_GHOST"))
+local grass=CreateItemActionEntity("TOUCH_GRASS")
+assert(not capture(grass,"TOUCH_GRASS").count)
+grass.cs[2].fields.value_int=3
+assert(not pcall(capture,grass,"TOUCH_GRASS"))
 print("Deepend passive cards preserve shield energy, toggle and charge; unknown callbacks and pending shots keep the original.")
