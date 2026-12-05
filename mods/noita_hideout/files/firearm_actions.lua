@@ -1,14 +1,15 @@
 -- Appended to the native action catalog. Previews must never spend a round.
 local files="mods/noita_hideout/files/"
 local mods=dofile(files.."ammo_mods.lua")
+local mastery=dofile(files.."weapon_mastery.lua")
 local modes=dofile(files.."firearm_modes.lua")
 local status={fire="apply_on_fire",frost="frozen",shock="electricity",toxin="apply_poison"}
 -- A native hit-world trigger runs its child only on contact. Give the child
 -- its own config so trajectory modifiers and direct damage never leak into it.
-local function contactProjectile(path,impact)
+local function contactProjectile(path,impact,rank)
     BeginProjectile(path)
     BeginTriggerHitWorld()
-    BeginProjectile(files.."projectiles/ammo_"..impact..".xml")
+    BeginProjectile(modes.impactPath(impact,rank))
     EndProjectile()
     local state=create_shot(0).state
     register_action(state)
@@ -24,6 +25,7 @@ local function ammunition(kind,d)
         never_unlimited=true,
         action=function()
             local mode=modes.guns[kind][1]
+            local rank=0
             local impact,flight
             if not reflecting then
                 local owner=EntityGetRootEntity(GetUpdatedEntityID())
@@ -43,7 +45,14 @@ local function ammunition(kind,d)
                 end
                 local profile=EntityGetFirstComponentIncludingDisabled(gun,"VariableStorageComponent","nh_gun_profile")
                 impact,flight=mods.parse(profile and ComponentGetValue2(profile,"name"))
-                if not powered then ComponentSetValue2(mag,"value_int",points-mode.cost) end
+                local localPlayer=mastery.localShooter(owner)
+                if localPlayer then rank=mastery.rank(kind) end
+                if not powered then
+                    ComponentSetValue2(mag,"value_int",points-mode.cost)
+                    if localPlayer then
+                        mastery.earn(kind,mode.cost)
+                    end
+                end
                 if mode.pellets then
                     local posX,posY=EntityGetTransform(owner)
                     GamePlaySound(modes.soundBank,mode.sound.."/create",posX,posY)
@@ -53,7 +62,7 @@ local function ammunition(kind,d)
             current_reload_time=mode.wait
             c.spread_degrees=c.spread_degrees+(mode.spread or 0)
             local core,trajectory=impact and impact.id,flight and flight.id
-            local path=modes.path(mode,core,trajectory)
+            local path=modes.path(mode,core,trajectory,rank)
             if trajectory=="speed" then c.speed_multiplier=c.speed_multiplier*1.5
             elseif trajectory=="cursor" or (trajectory=="homing" and mode.behavior~="missile") then
                 c.extra_entities=c.extra_entities.."data/entities/misc/"..(trajectory=="cursor" and "homing_cursor" or "homing")..".xml,"
@@ -61,7 +70,7 @@ local function ammunition(kind,d)
             local effect=status[core or (mode.behavior=="spray" and "fire" or "")]
             if effect then c.game_effect_entities=c.game_effect_entities.."data/entities/misc/effect_"..effect..".xml," end
             for pellet=1,mode.pellets or 1 do
-                if core then contactProjectile(path,core) else add_projectile(path) end
+                if core then contactProjectile(path,core,rank) else add_projectile(path) end
             end
         end,
     })

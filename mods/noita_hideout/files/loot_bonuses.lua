@@ -25,10 +25,13 @@ local function remaining(player,s,remote,now)
     local c=EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent",tag)
     local frames=c and ComponentGetValue2(c,"value_int")-now or 0
     local limit=remote and math.min(s.duration,180) or s.duration
+    if not remote and c and s.id=="salvage_bell" then
+        limit=math.max(limit,math.min(4*s.duration,tonumber(ComponentGetValue2(c,"value_float")) or 0))
+    end
     return frames>0 and frames<=limit and frames or 0
 end
 
-local function setTimer(player,tag,deadline,pay)
+local function setTimer(player,tag,deadline,pay,duration)
     local c=EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent",tag)
     local existing=c
     if not c then
@@ -40,6 +43,7 @@ local function setTimer(player,tag,deadline,pay)
         if not existing then EntityRemoveComponent(player,c) end
         return false
     end
+    if duration then ComponentSetValue2(c,"value_float",duration) end
     ComponentSetValue2(c,"value_int",deadline)
     return true
 end
@@ -51,10 +55,11 @@ local function changed()
     end
 end
 
-function M.activate(player,id,pay)
+function M.activate(player,id,pay,factor)
     local s=byId[id]
     if not s or not eligible(player) or not EntityHasTag(player,"player_unit") or EntityHasTag(player,"ew_client") then return false end
-    if not setTimer(player,s.tag,GameGetFrameNum()+s.duration,pay) then return false end
+    local duration=math.floor(s.duration*(factor or 1)+0.5)
+    if not setTimer(player,s.tag,GameGetFrameNum()+duration,pay,duration) then return false end
     changed()
     return true
 end
@@ -98,7 +103,7 @@ function M.snapshot(player)
         local now=GameGetFrameNum()
         for _,s in ipairs(sources) do
             local frames=remaining(player,s,false,now)
-            if frames>0 then snapshot[s.id]=frames end
+            if frames>0 then snapshot[s.id]=math.min(frames,s.duration) end
         end
     end
     return snapshot

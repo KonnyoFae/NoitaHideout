@@ -1,4 +1,5 @@
 return {
+    briefZh="蓄力释放法术。",briefEn="Charge to cast.",
     zh="武装杖",en="Battle staff",magazine=120,loadFrames=72,scrap=12,
     icon="mods/noita_hideout/files/items/staff_icon.png",
     noteZh="按住蓄力，松手释放。每半秒升一档。B 切换施法、召唤、变形和恢复，R 装填。召唤与变形可点按免费杖击。",

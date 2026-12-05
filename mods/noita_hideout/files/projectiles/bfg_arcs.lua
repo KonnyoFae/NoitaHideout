@@ -4,10 +4,16 @@ local get, set = ComponentGetValue2, ComponentSetValue2
 local state = component(orb, "VariableStorageComponent", "nh_bfg_state")
 -- A projectile already in flight in a 0.42.11 save still has its old native lifetime and explosion.
 if not state then return end
+local factor = dofile_once("mods/noita_hideout/files/mastery_effects.lua").read(orb)
+local actors = dofile_once("mods/noita_hideout/files/projectiles/bfg_actors.lua")
 
 local host = component(orb, "VariableStorageComponent", "nh_bfg_host")
 local shot = component(orb, "ProjectileComponent")
-local shooter = get(shot, "mWhoShot")
+local oldShooter = get(shot, "mWhoShot")
+local shooterKey = get(host, "name")
+local shooter = actors.resolve(oldShooter, shooterKey)
+if shooter ~= oldShooter then set(shot, "mWhoShot", shooter) end
+if shooter ~= 0 and (not shooterKey or shooterKey=="") then set(host,"name",actors.key(shooter)) end
 local phase = get(state, "name")
 local age = get(state, "value_int") + 1
 local x, y = EntityGetTransform(orb)
@@ -46,6 +52,7 @@ local function bounds(target)
 end
 
 local function fiveHits(target, amount, tx, ty)
+    amount = amount * factor
     for _, kind in ipairs(types) do
         EntityInflictDamage(target, amount, kind, "BFG", "NONE", 0, 0, shooter, tx, ty)
     end
@@ -103,12 +110,15 @@ local function wave(from, to)
     local minSq, maxSq = math.min(from,to)^2, math.max(from,to)^2
     local hit = get(state, "value_string")
     for _, target in ipairs(targets(math.max(from,to) + 64)) do
-        local key = "," .. target .. ","
-        if not hit:find(key, 1, true) and hostile(target) then
+        if hostile(target) then
             local near, far, tx, ty = bounds(target)
             if near <= maxSq and far >= minSq then
-                hit = hit .. target .. ","
-                fiveHits(target, 4, tx, ty)
+                local key=actors.key(target)
+                -- A wave from an older save can still contain plain entity IDs.
+                if not hit:find(","..key..",",1,true) and not hit:find(","..target..",",1,true) then
+                    hit = hit .. key .. ","
+                    fiveHits(target, 4, tx, ty)
+                end
             end
         end
     end
@@ -156,6 +166,7 @@ if phase == "flight" then
         local tx, ty = EntityGetTransform(nearest)
         stopFlight()
         set(host, "value_int", nearest)
+        set(host, "value_string", actors.key(nearest))
         set(state, "value_float", x-tx)
         set(host, "value_float", y-ty)
         changePhase("attached")
@@ -166,13 +177,17 @@ if phase == "flight" then
         discharge(nil)
     end
 elseif phase == "attached" then
-    local target = get(host, "value_int")
+    local oldTarget = get(host, "value_int")
+    local targetKey = get(host,"value_string")
+    local target = actors.resolve(oldTarget,targetKey)
     if not alive(target) then startWave() return end
+    if target~=oldTarget then set(host,"value_int",target) end
+    if not targetKey or targetKey=="" then set(host,"value_string",actors.key(target)) end
     local tx, ty = EntityGetTransform(target)
     x, y = tx + get(state, "value_float"), ty + get(host, "value_float")
     EntitySetTransform(orb, x, y)
     if age % 12 == 0 then
-        EntityInflictDamage(target, 2, "DAMAGE_ELECTRICITY", "BFG", "NONE", 0, 0, shooter, x, y)
+        EntityInflictDamage(target, 2 * factor, "DAMAGE_ELECTRICITY", "BFG", "NONE", 0, 0, shooter, x, y)
         discharge(target)
     end
     if age >= 72 or not alive(target) then startWave() end

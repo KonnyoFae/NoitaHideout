@@ -1,3 +1,4 @@
+local mastery=dofile("mods/noita_hideout/files/weapon_mastery.lua")
 local R={}
 local catalog=(NHFirearms and NHFirearms.modes.catalog) or dofile("mods/noita_hideout/files/weapons/catalog.lua")
 local controllers={}
@@ -20,7 +21,7 @@ end
 R.guardMimic=controllers.battle_staff.guardMimic
 local activeController
 local targetKey="nh_ammo_gold_target"
-local activeGun,activeRig,heldSince,due
+local activeGun,activeRig,heldSince,due,reloadFrames
 local rewind
 
 local function clearHeld()
@@ -111,7 +112,8 @@ function R.update(s,player,commit,input)
     -- A pending reload has not spent its reserve until the timer commits.
     if not canReload then due=nil end
     local function beginReload()
-        due=frame+def.loadFrames
+        reloadFrames=math.max(1,math.floor(def.loadFrames/(1+mastery.rank(kind)*0.02)+0.5))
+        due=frame+reloadFrames
         local x,y=EntityGetTransform(player)
         GamePlaySound("data/audio/Desktop/animals.bank","animals/shotgun_cock",x,y)
     end
@@ -154,6 +156,8 @@ function R.update(s,player,commit,input)
         if ok then
             points,reserve=points+added,reserve-added
             ComponentSetValue2(mag,"value_int",points)
+            local x,y=EntityGetTransform(player)
+            GamePlaySound("mods/noita_hideout/files/reload_audio/nh_reload.bank","nh_reload/complete",x,y)
             if EntityHasTag(player,"nh_rewind_armed") then
                 rewind=rewind or dofile("mods/noita_hideout/files/rewind_loadout.lua")
                 rewind.reloaded(s,player,gun,added,points-added)
@@ -162,7 +166,7 @@ function R.update(s,player,commit,input)
     end
     local blocked=due~=nil or heldSince~=nil or not input.enabled
     if ComponentGetValue2(mag,"value_bool")~=blocked then ComponentSetValue2(mag,"value_bool",blocked) end
-    local view={max=def.magazine,reserve=reserve,modes=modes,index=index,menu=menu,hover=hover,keyName=input.keyName,powered=powered,katana=blade and true}
+    local view={kind=kind,max=def.magazine,reserve=reserve,modes=modes,index=index,menu=menu,hover=hover,keyName=input.keyName,powered=powered,katana=blade and true}
     local afterUpdate
     if activeController or (blade and input.updateKatana) then
         local ctx={player=player,gun=gun,mag=mag,index=index,mode=modes[index],points=points,frame=frame,
@@ -170,7 +174,9 @@ function R.update(s,player,commit,input)
             reloading=input.enabled and not heldSince and not input.pressed and due~=nil,canMimic=input.canMimic,
             selecting=selecting,interrupt=rigChanged or input.reload}
         if blade then input.updateKatana(ctx) else activeController.updateHeld(ctx) end
-        points=ComponentGetValue2(mag,"value_int")
+        local remaining=ComponentGetValue2(mag,"value_int")
+        if input.onSpend and remaining<points then input.onSpend(kind,points-remaining) end
+        points=remaining
         view.charge,view.mimicTarget,afterUpdate=ctx.charge,ctx.mimicTarget,ctx.afterUpdate
         if ctx.needsReload and canReload and not due then
             beginReload()
@@ -179,6 +185,8 @@ function R.update(s,player,commit,input)
     end
     if ComponentGetValue2(ability,"mana")~=points then ComponentSetValue2(ability,"mana",points) end
     view.rounds,view.loading=points,due and due-frame
+    view.gun=gun
+    view.reloadProgress=due and (1-view.loading/reloadFrames)
     return view,afterUpdate
 end
 return R

@@ -1,0 +1,6 @@
+reload_complete.wav uses the closing mechanical click of animals/shotgun_cock
+from Noita by Nolla Games. The tail is trimmed, faded and raised two semitones.
+The complete cue is 169 ms at 48 kHz, mono.
+
+Build the shipped bank from the repository root using
+python resources/ReactorAudio/build_bank.py path/to/Noita reload

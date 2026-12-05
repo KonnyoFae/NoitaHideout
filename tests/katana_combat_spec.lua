@@ -574,7 +574,7 @@ do
     scene(7,-4,{box(-2,2,-2,2)})
     local dm=objects[2].dm
     dm.max_hp,dm.hp,dm.slice=50,50,0
-    local a={kind="dragon_king",slaying=true,empowered=true,token="slayer",x1=0,y1=-4,x2=26,y2=-4,width=10,damage=4.5}
+    local a={kind="dragon_king",rank=60,slaying=true,empowered=true,token="slayer",x1=0,y1=-4,x2=26,y2=-4,width=10,damage=4.5}
     local _,hit=combat.apply(1,a)
     assert(combat.apply(1,a,hit)==0 and dm.hp==33 and dm.slice==0)
     dm.slice=2

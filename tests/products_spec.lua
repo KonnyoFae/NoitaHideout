@@ -36,7 +36,8 @@ function EntityLoad(path,x,y)
     elseif path:find("/muzzle_flashes/",1,true) then
         e.flash=true
     elseif path==shotpath or path:match("^mods/noita_hideout/files/projectiles/[%w_]+%.xml$") then
-        e.ProjectileComponent={}
+        e.ProjectileComponent={damage=2,config_explosion={damage=3},damage_by_type={}}
+        if path:match("/support_bfg.xml$") then e.nh_bfg_host={} end
         e.VelocityComponent={}
     else error("unexpected entity "..path) end
     if omit_component then e[omit_component]=nil end
@@ -66,9 +67,17 @@ function EntityGetAllChildren(owner,tag)
     end
     return result
 end
-function EntityGetFirstComponentIncludingDisabled(id,kind) return entities[id][kind] end
+function EntityGetFirstComponentIncludingDisabled(id,kind,tag)
+    if tag=="nh_bfg_actor" or tag=="nh_bfg_host" then return entities[id][tag] end
+    return entities[id][kind]
+end
+function EntityAddTag(id,tag)
+    local e=entities[id]
+    e.extraTags=e.extraTags or {}
+    e.extraTags[tag]=true
+end
 function EntityAddComponent2(id,kind,fields)
-    entities[id][kind]=fields
+    entities[id][fields._tags=="nh_bfg_actor" and fields._tags or kind]=fields
     return fields
 end
 function EntityRemoveComponent(id,component)
@@ -81,6 +90,9 @@ function ComponentGetValue2(c,key)
     return value
 end
 function ComponentSetValue2(c,key,a,b) c[key]=b and {a,b} or a end
+function ComponentObjectGetMembers(c,obj) return c[obj] end
+function ComponentObjectGetValue2(c,obj,key) return c[obj][key] end
+function ComponentObjectSetValue2(c,obj,key,value) c[obj][key]=value end
 function EntityRefreshSprite(id,sprite) assert(entities[id].SpriteComponent==sprite) end
 function GameIsInventoryOpen() return inventory_open end
 function GameGetIsGamepadConnected() return pad end
@@ -648,10 +660,38 @@ do
     gun.owner=player
     gun.extraTags={nh_rewind_equipment=true}
     gun.VariableStorageComponent={name="nh_rewind_equipment",value_string="solo/1/2/3|1|heavy_mg|-1|1",value_int=0,value_bool=true}
-    entities[player].extraTags={nh_rewind_armed=true}
+    entities[player].extraTags={nh_rewind_armed=true,player_unit=true}
     entities[player].VariableStorageComponent={name="1/2/3"}
+    local state={profile=1,runSerial=1,weaponMastery={support=59}}
+    local world={noita_hideout_run_v1="1/1"}
+    function GlobalsGetValue(k,default) return world[k] or default end
+    function GlobalsSetValue(k,v) world[k]=v end
+    local mastery=NHStore.mastery
+    mastery.bind(state)
     failed_path=NHGuns.types.heavy_mg.projectile
     assert(not NHProducts.fireHeld(player) and gun.VariableStorageComponent.value_int==0 and gun.ItemComponent.uses_remaining==1)
+    assert(mastery.points(state,"support")==59)
     failed_path=nil
     assert(NHProducts.fireHeld(player) and not selected and not EntityGetIsAlive(id))
+    assert(mastery.points(state,"support")==60 and entities[last_shot.id].ProjectileComponent.damage==2)
+    for i,kind in ipairs({"heavy_mg","auto_grenade","missile_launcher","railgun","bfg","heavy_plasma","flare_gun"}) do
+        selected=assert(adapters[kind].adapter.restore({kind=kind,remaining=1},0,0))
+        local before=mastery.points(state,"support")
+        assert(NHProducts.fireHeld(player) and not selected)
+        local e=entities[last_shot.id]
+        local trained=i<=6
+        local factor=trained and 1.1 or 1
+        assert(e.ProjectileComponent.damage==2*factor and e.ProjectileComponent.config_explosion.damage==3*factor)
+        assert(mastery.points(state,"support")==before+(trained and 1 or 0))
+        if kind=="missile_launcher" or kind=="bfg" then assert(e.VariableStorageComponent.value_float==1.1) end
+        if kind=="bfg" then assert(e.nh_bfg_host.name==entities[player].nh_bfg_actor.value_string) end
+        if kind=="heavy_plasma" then
+            assert(e.ProjectileComponent.config_explosion.load_this_entity=="mods/noita_hideout/files/projectiles/plasma_cloud_lv1.xml")
+            assert(e.ProjectileComponent.config_explosion.never_cache)
+        end
+    end
+    entities[player].extraTags.ew_client=true
+    selected=assert(adapter.restore({kind="heavy_mg",remaining=1},0,0))
+    assert(NHProducts.fireHeld(player) and mastery.points(state,"support")==66)
+    assert(entities[last_shot.id].ProjectileComponent.damage==2)
 end

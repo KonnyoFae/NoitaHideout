@@ -54,7 +54,8 @@ local function collide(dart,state,x,y,owner,rotation)
     if not hit and not wall then return false end
     if hit and authority.canAffect(hit,ModIsEnabled("quant.ew")) then
         local heading=len2>0 and math.atan2(dy,dx) or rotation
-        status.attach(hit,state.kind,state.x+dx*first,state.y+dy*first,heading)
+        status.attach(hit,state.kind,state.x+dx*first,state.y+dy*first,heading,
+            dofile_once(files.."mastery_effects.lua").read(dart))
     end
     EntityKill(dart)
     return true

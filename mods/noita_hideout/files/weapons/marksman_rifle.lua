@@ -1,4 +1,5 @@
 return {
+    briefZh="长程多用途步枪。",briefEn="Long-range rifle.",
     zh="多功能步枪",en="Multimode rifle",magazine=60,loadFrames=72,scrap=10,
     icon="mods/noita_hideout/files/items/marksman_rifle.png",
     noteZh="60 点共用弹匣：自动、狙击、微型导弹、光束。R 整匣装填。",

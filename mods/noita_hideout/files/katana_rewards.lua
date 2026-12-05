@@ -17,6 +17,8 @@ function M.ensure(player,state)
     if c and ComponentGetValue2(c,"name")==scope then return c end
     if not c then c=EntityAddComponent2(player,"VariableStorageComponent",{_tags=tag}) end
     if not c then return end
+    local bonus=first(player,"VariableStorageComponent","nh_katana_heal_bonus")
+    if bonus then ComponentSetValue2(bonus,"value_int",0) end
     ComponentSetValue2(c,"name",scope)
     ComponentSetValue2(c,"value_string",scope.."/"..player.."/"..GameGetFrameNum())
     ComponentSetValue2(c,"value_int",0)
@@ -24,24 +26,30 @@ function M.ensure(player,state)
     return c
 end
 
-function M.credit(player)
+function M.credit(player,rank)
     if not alive(player) then return false end
     if EntityHasTag(player,"ew_client") then
-        if CrossCall then CrossCall("ew_hideout_katana_credit",player) end
+        if CrossCall then CrossCall("ew_hideout_katana_credit",player,rank or 0) end
         return true
     end
     local c=first(player,"VariableStorageComponent",tag)
     if not c then return false end
+    if rank and rank>0 then
+        local bonus=first(player,"VariableStorageComponent","nh_katana_heal_bonus")
+            or EntityAddComponent2(player,"VariableStorageComponent",{_tags="nh_katana_heal_bonus"})
+        if bonus then ComponentSetValue2(bonus,"value_int",ComponentGetValue2(bonus,"value_int")+rank) end
+    end
     local total=ComponentGetValue2(c,"value_int")
     ComponentSetValue2(c,"value_int",math.min(2147483647,total+1))
     return true
 end
 
-function M.mark(enemy,player,message)
+function M.mark(enemy,player,message,rank)
     local c=first(enemy,"VariableStorageComponent","nh_katana_last_hit")
     c=c or EntityAddComponent2(enemy,"VariableStorageComponent",{_tags="nh_katana_last_hit"})
     if not c then return false end
     ComponentSetValue2(c,"value_int",player)
+    ComponentSetValue2(c,"value_float",rank or 0)
     ComponentSetValue2(c,"value_string",message)
     if not first(enemy,"LuaComponent","nh_katana_death") then
         EntityAddComponent2(enemy,"LuaComponent",{_tags="nh_katana_death",execute_every_n_frame=-1,
@@ -56,7 +64,7 @@ function M.death(enemy,message,responsible)
     if not c or message~=ComponentGetValue2(c,"value_string") or responsible~=ComponentGetValue2(c,"value_int") then return end
     if not dofile_once(root.."field_targets.lua").canAffect(enemy,ModIsEnabled("quant.ew")) then return end
     EntityAddTag(enemy,"nh_katana_reward_paid")
-    M.credit(responsible)
+    M.credit(responsible,ComponentGetValue2(c,"value_float"))
 end
 
 -- The profile receipt makes shield/ammo retries idempotent. Health is an
@@ -72,12 +80,18 @@ function M.claim(state,player,commit)
     if total>(seen or 0) and not dofile_once(root.."katana_resources.lua").reward(player,commit,token,total,amount) then return end
     local healed=ComponentGetValue2(c,"value_float")
     if total<=healed then return end
+    local kills=total-healed
+    local bonus=first(player,"VariableStorageComponent","nh_katana_heal_bonus")
+    if bonus then
+        kills=kills+ComponentGetValue2(bonus,"value_int")/10
+        ComponentSetValue2(bonus,"value_int",0)
+    end
     ComponentSetValue2(c,"value_float",total)
     local dm=first(player,"DamageModelComponent")
     if dm and GameGetGameEffectCount(player,"NO_HEAL")==0 then
         local maximum=ComponentGetValue2(dm,"max_hp")
         local hp=ComponentGetValue2(dm,"hp")
-        if hp>0 then ComponentSetValue2(dm,"hp",math.min(maximum,hp+maximum*amount.healthRewardFraction*(total-healed))) end
+        if hp>0 then ComponentSetValue2(dm,"hp",math.min(maximum,hp+maximum*amount.healthRewardFraction*kills)) end
     end
 end
 return M

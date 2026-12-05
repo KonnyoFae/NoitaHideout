@@ -317,10 +317,10 @@ do
 end
 function LoadGameEffectEntityTo(owner,path) assert(owner==1 and path==form and mag.value_int==67);forms=forms+1;return 0 end
 tick(3,false,555);mob=false;tick(3,true,556);local _,_,cast=tick(3,false,616);assert(not cast and mag.value_int==77)
-mob=true;tick(3,true,620); _,_,cast=tick(3,false,680);allowed=false;cast(shield,{});assert(forms==0 and mag.value_int==77)
-allowed=true;cast(shield,{});assert(forms==1 and mag.value_int==77 and clock.value_int==556)
+mob=true;tick(3,true,620); _,_,cast=tick(3,false,680);allowed=false;assert(not cast(shield,{}));assert(forms==0 and mag.value_int==77)
+allowed=true;assert(not cast(shield,{}));assert(forms==1 and mag.value_int==77 and clock.value_int==556)
 function LoadGameEffectEntityTo() assert(mag.value_int==67);return 42 end
-cast(shield,{});assert(mag.value_int==67)
+assert(cast(shield,{})==10 and mag.value_int==67)
 function GameGetGameEffect(_,kind) assert(kind=="POLYMORPH");return poly end
 function ComponentHasTag(comp,tag) return comp[tag] end
 function EntityAddComponent2(id,kind,fields)

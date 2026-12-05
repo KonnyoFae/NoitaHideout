@@ -39,12 +39,13 @@ function relics.register()
     for _,def in pairs(relics.types) do if not def.katana then register(def) end end
 end
 
+local mastery=dofile("mods/noita_hideout/files/weapon_mastery.lua")
 local activations={
-    salvage_bell=function(_,player,pay) return NHSalvageBell.activate(player,pay) end,
-    rewind_watch=function(state,player,pay) return NHRewind.start(state,player,pay) end,
-    stasis_hourglass=function(_,player,pay) return dofile_once("mods/noita_hideout/files/hourglass_field.lua").activate(player,pay) end,
-    dustless_duster=function(_,player,pay) return dofile_once("mods/noita_hideout/files/duster_field.lua").activate(player,pay) end,
-    mana_reactor=function(_,player,pay) return dofile_once("mods/noita_hideout/files/mana_reactor.lua").activate(player,pay) end,
+    salvage_bell=function(_,player,pay,factor) return NHSalvageBell.activate(player,pay,factor) end,
+    rewind_watch=function(state,player,pay,factor) return NHRewind.start(state,player,pay,factor) end,
+    stasis_hourglass=function(_,player,pay,factor) return dofile_once("mods/noita_hideout/files/hourglass_field.lua").activate(player,pay,factor) end,
+    dustless_duster=function(_,player,pay,factor) return dofile_once("mods/noita_hideout/files/duster_field.lua").activate(player,pay,factor) end,
+    mana_reactor=function(_,player,pay,factor) return dofile_once("mods/noita_hideout/files/mana_reactor.lua").activate(player,pay,factor) end,
 }
 
 -- Each effect calls pay once, after its fallible preparation and before its
@@ -53,8 +54,9 @@ local function activate(state,player,item,pay)
     if not item or not relics.valid(item) or not pay then return false,"Item unavailable." end
     if not activations[item.kind] then return false,"Equip this weapon to use it." end
     if item.remaining==0 then return false,"Collectible exhausted." end
-    local ok,reason=activations[item.kind](state,player,pay)
+    local ok,reason=activations[item.kind](state,player,pay,mastery.factor(item.kind))
     if not ok then return false,reason or "Item unavailable." end
+    mastery.durabilitySpent(1)
     return true,item.kind
 end
 

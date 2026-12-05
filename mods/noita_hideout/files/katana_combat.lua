@@ -177,6 +177,7 @@ local function strike(player,id,a,nx,ny,shape,oldBlade,newBlade,body,mp)
             local charge=EntityLoad(root.."katana_burst.xml",x,y)
             if charge and charge~=0 then
                 local timer=EntityGetFirstComponentIncludingDisabled(charge,"VariableStorageComponent","nh_katana_burst")
+                ComponentSetValue2(timer,"value_float",a.rank or 0)
                 ComponentSetValue2(timer,"value_string",a.burst)
                 ComponentSetValue2(timer,"value_int",GameGetFrameNum()+18)
                 local link=EntityGetFirstComponentIncludingDisabled(charge,"ProjectileComponent")
@@ -184,7 +185,7 @@ local function strike(player,id,a,nx,ny,shape,oldBlade,newBlade,body,mp)
                 ComponentSetValue2(link,"mEntityThatShot",id)
             end
         end
-        if enemy and a.plunder then dofile_once(root.."katana_rewards.lua").mark(id,player,a.token) end
+        if enemy and a.plunder then dofile_once(root.."katana_rewards.lua").mark(id,player,a.token,a.rank) end
         if enemy and a.kind=="dragon_king" and a.slaying==true then
             slayingHit(player,id,dm,a,nx,ny,x,y)
         else

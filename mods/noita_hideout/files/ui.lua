@@ -229,7 +229,7 @@ end
 local function slot_at(layout,x,y)
     for i=#layout,1,-1 do
         local box=layout[i]
-        if x>=box.x and y>=box.y and x<box.x+box.w and y<box.y+box.h then return box.slot end
+        if x>=box.x and y>=box.y and x<box.x+box.w and y<box.y+box.h then return box.slot,box end
     end
 end
 
@@ -304,7 +304,29 @@ local icons = {
     wand = "data/items_gfx/handgun.png", potion = "data/items_gfx/potion.png",
 }
 
-local function cursor_tip(lines,mx,my,sw,sh,scale,katana)
+local hoverTips={}
+-- Native wand cards skip the description when painting their stats. Draw the
+-- extra row between the hovered slot and the wand panel below the quickbar.
+function hoverTips.nativeRow(text,box,sw,sh,scale)
+    scale=0.8*scale
+    local naturalWidth=GuiGetTextDimensions(gui,text,scale)
+    scale=scale*math.min(1,(sw-8)/math.max(1,naturalWidth))
+    local w,h=GuiGetTextDimensions(gui,text,scale)
+    -- At fractional scales Noita can draw the Chinese fallback at its next
+    -- bitmap size. Reserve its unscaled footprint for this single short row.
+    local fullWidth=GuiGetTextDimensions(gui,text)
+    w=math.min(sw-8,math.max(w,fullWidth))
+    local x=math.max(2,math.min(box.x,sw-w-8))
+    local y=box.y+box.h+1
+    if y+h+4>sh then y=math.max(2,box.y-h-4) end
+    GuiZSetForNextWidget(gui,-92)
+    GuiImageNinePiece(gui,201,x,y,w+6,h+2,1)
+    GuiZSetForNextWidget(gui,-93)
+    tint(white)
+    GuiText(gui,x+2,y+1,text,scale)
+end
+
+function hoverTips.atCursor(lines,mx,my,sw,sh,scale,katana)
     if katana then lines,scale=katana_tip_lines(lines,sw,sh,scale) end
     local pad=4*scale
     local line_h=10*scale
@@ -2044,7 +2066,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         boxes[#boxes+1]={x=v.x,y=v.y,w=qw*scale,h=qh*scale,slot=v}
     end
     last_inventory_layout=boxes
-    local hovered=slot_at(boxes,mx,my)
+    local hovered,hoverBox=slot_at(boxes,mx,my)
     if drag and (model.revision~=drag.revision or model.pouchId~=drag.pouchId or model.walletId~=drag.walletId or model.chainId~=drag.chainId or model.gunId~=drag.gunId) then drag=nil end
     local prepared,pending_use=model.rightUse
     if prepared then
@@ -2296,8 +2318,13 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         local action=hovered and drop(hovered)
         tip={action=="reject_relic" and tr("无法装入这个遗物插槽","Cannot place in this relic socket")
             or action and action~="cancel_native" and tr("松开放置","Release to place") or tr("拖至对应空格","Drag to a matching slot")}
+    elseif hovered and hovered.key=="native" and model.masteryText then
+        local mastery=model.masteryText(hovered.kind)
+        if mastery then hoverTips.nativeRow(mastery,hoverBox,sw,sh,scale) end
     elseif hovered and hovered.kind and hovered.key~="native" then
         tip=item_details(hovered,model,tr)
+        local mastery=model.masteryText and model.masteryText(hovered.kind)
+        if mastery then table.insert(tip,2,mastery) end
         if hovered.view and hovered.view.wandBodyMissing then tip[#tip+1]=tr("杖体依赖未加载","Wand dependency unloaded") end
         if hovered.view and hovered.view.spellCompat then
             local issues=hovered.view.spellCompat
@@ -2356,7 +2383,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
     end
     if tip then
         local katana=not source and hovered and hovered.key~="native" and NHKatanas.types[hovered.kind]
-        cursor_tip(tip,mx,my,sw,sh,scale,katana)
+        hoverTips.atCursor(tip,mx,my,sw,sh,scale,katana)
     end
     if standalone and model.surgery then
         draw_surgery(model.surgery,tr,ox+8*scale,oy+49*scale,(pw-16)*scale,scale)
@@ -2518,6 +2545,7 @@ local function draw_rescue(r,sw,tr,shieldLabelRight)
     GuiZSet(gui,-80)
 end
 local draw_fire_support=dofile("mods/noita_hideout/files/fire_support_hud.lua")
+local drawReticleAmmo=dofile("mods/noita_hideout/files/reticle_ammo.lua")
 local mimicLabels={ready={"可拟态","Mimic ready"},unsupported={"未收录形态","Unsupported form"},boss={"首领不可拟态","Boss: cannot mimic"},friendly={"非敌对目标","Not hostile"},
     unstable={"形态不稳定 · 已禁用","Unstable form: disabled"},
     ammo={"弹药不足","Low ammo"},reload={"装填中","Reloading"},
@@ -2672,6 +2700,7 @@ function NHUI.draw(model, dispatch)
         return
     end
     if model.fireSupport then draw_fire_support(gui,model.fireSupport,sw,sh,tr) end
+    if model.reticlePlayer then drawReticleAmmo(gui,model.reticlePlayer,model.ammo,model.fireSupport,sw,sh) end
     if model.travel and not model.travel.rows and not model.open then drawTravel(gui,model.travel,sw,sh,tr) end
     if model.katana and not model.open then
         drawKatana(model.katana,model.ammo,sw,tr)

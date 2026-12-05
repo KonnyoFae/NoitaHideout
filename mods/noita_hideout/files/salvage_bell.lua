@@ -56,7 +56,7 @@ function M.sound(x,y)
     GamePlaySound("data/audio/Desktop/projectiles.bank","player_projectiles/kantele/a/create",x,y)
 end
 
-function M.activate(player,pay)
+function M.activate(player,pay,factor)
     local ew=dofile_once(files.."ew.lua")
     if not player or player==0 or not EntityGetIsAlive(player) or not ew.localBody(player)
         or not EntityHasTag(player,"player_unit") then return false end
@@ -73,7 +73,7 @@ function M.activate(player,pay)
         end
         bridge=scope
     end
-    if not bonuses.activate(player,"salvage_bell",pay) then return false end
+    if not bonuses.activate(player,"salvage_bell",pay,factor) then return false end
     local x,y=EntityGetTransform(player)
     if multiplayer then
         -- Hideout's init Lua state has no CrossCall. EW consumes this cast on

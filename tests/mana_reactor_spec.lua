@@ -146,6 +146,15 @@ now=deadline-5; tick=reloadTick(); tick(); assert(state().value_float==R.duratio
 assert(icon.icon_sprite_file=="mods/custom/current_reactor.png")
 now=deadline-1; tick(); assert(state().value_float==R.duration-5 and R.active(p))
 now=deadline; tick(); assert(not p.tags.nh_reactor_active and not state() and not fx() and #blasts==1)
+assert(R.activate(p,nil,1.1))
+local boosted=state().value_int
+assert(boosted-now==5940 and R.active(p))
+now=boosted-1
+R.update(fx())
+assert(state().value_float==5939)
+now=boosted
+R.update(fx())
+assert(not state() and not R.active(p))
 assert(R.activate(p)); p.tags.nh_ew_waiting=true; assert(not R.active(p)); R.update(fx())
 assert(not state() and not fx() and not R.activate(p))
 p.tags.nh_ew_waiting=nil; meter.value_int=1; assert(R.activate(p)); rescue=false

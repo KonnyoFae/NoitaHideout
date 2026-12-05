@@ -6,6 +6,10 @@ local function clock(player)
     return EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent",tag)
 end
 
+local function period(record)
+    return tonumber(ComponentGetValue2(record,"value_string")) or R.duration
+end
+
 local function timeLeft(record,frame)
     return ComponentGetValue2(record,"value_int")-frame
 end
@@ -19,7 +23,7 @@ function R.active(player,frame)
     if not player or player==0 or not EntityHasTag(player,tag) or not body(player) then return false end
     local record=clock(player)
     local left=record and timeLeft(record,frame or GameGetFrameNum())
-    return left~=nil and left>0 and left<=R.duration
+    return left~=nil and left>0 and left<=period(record)
 end
 
 local function effect(player)
@@ -52,7 +56,7 @@ local function setCritical(player,record,critical)
     end
 end
 
-function R.activate(player,pay)
+function R.activate(player,pay,factor)
     if not body(player) then return false,"Item unavailable." end
     local dm=EntityGetFirstComponentIncludingDisabled(player,"DamageModelComponent")
     if not dm or ComponentGetValue2(dm,"hp")<=0 then return false,"Item unavailable." end
@@ -63,7 +67,8 @@ function R.activate(player,pay)
     local x,y=EntityGetTransform(player)
     local child=EntityLoad(files.."mana_reactor_effect.xml",x,y)
     if not child or child==0 then return false,"Item unavailable." end
-    local record=EntityAddComponent2(player,"VariableStorageComponent",{_tags=tag,value_int=now+R.duration})
+    local duration=math.floor(R.duration*(factor or 1)+0.5)
+    local record=EntityAddComponent2(player,"VariableStorageComponent",{_tags=tag,value_int=now+duration,value_string=tostring(duration)})
     if not record or record==0 then EntityKill(child); return false,"Item unavailable." end
     if pay and not pay() then
         EntityRemoveComponent(player,record)
@@ -96,11 +101,11 @@ function R.update(child,frame)
     if not record or not body(player) or not dm or ComponentGetValue2(dm,"hp")<=0 then R.cancel(player); return end
     frame=frame or GameGetFrameNum()
     local left=timeLeft(record,frame)
-    if left<=0 or left>R.duration then R.cancel(player); return end
+    if left<=0 or left>period(record) then R.cancel(player); return end
     setCritical(player,record,not charged(player))
     -- Pay for the current six-frame update only. An unloaded body cannot bank
     -- mana to spend later, and re-entering on the same frame cannot pay twice.
-    local elapsed=R.duration-left
+    local elapsed=period(record)-left
     local frames=math.min(6,elapsed-ComponentGetValue2(record,"value_float"))
     if frames>0 then
         ComponentSetValue2(record,"value_float",elapsed)

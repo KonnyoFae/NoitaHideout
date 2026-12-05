@@ -1,5 +1,6 @@
 local charge=GetUpdatedEntityID()
 local timer=EntityGetFirstComponent(charge,"VariableStorageComponent","nh_katana_burst")
+local factor=1+(ComponentGetValue2(timer,"value_float") or 0)/10
 local glitter=ComponentGetValue2(timer,"value_string")=="glitter"
 -- The inert component keeps native entity references to both ends across save/load.
 local link=EntityGetFirstComponentIncludingDisabled(charge,"ProjectileComponent")
@@ -22,6 +23,11 @@ if glitter then
     local bomb=EntityLoad("data/entities/projectiles/deck/glitter_bomb.xml",x,y)
     local p=bomb and bomb~=0 and EntityGetFirstComponentIncludingDisabled(bomb,"ProjectileComponent")
     if p then
+        local effects=dofile("mods/noita_hideout/files/mastery_effects.lua")
+        effects.projectile(p,factor)
+        if factor>1 then
+            ComponentObjectSetValue2(p,"config_explosion","load_this_entity",effects.glitter(math.floor((factor-1)*10+0.5)))
+        end
         ComponentSetValue2(p,"mWhoShot",owner)
         ComponentSetValue2(p,"lifetime",1)
     end
@@ -40,7 +46,7 @@ local function shock(id)
     if combat.hostile(owner,id) then
         local dm=EntityGetFirstComponent(id,"DamageModelComponent")
         if dm and ComponentGetValue2(dm,"hp")>0 then
-            EntityInflictDamage(id,3,"DAMAGE_ELECTRICITY","$nh_hideout_hf_blade","NONE",0,0,owner,x,y)
+            EntityInflictDamage(id,3*factor,"DAMAGE_ELECTRICITY","$nh_hideout_hf_blade","NONE",0,0,owner,x,y)
         end
     end
 end

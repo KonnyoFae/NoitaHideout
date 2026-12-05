@@ -114,11 +114,11 @@ for _,entry in ipairs({{"shield_basic",2},{"shield_fire",3},{"shield_electric",3
     local description=assert(content:match("\nnh_hideout_"..entry[1].."_desc,([^\n]+)"))
     assert(description:find(entry[2].." 格",1,true) and description:find(entry[2].." cells",1,true))
 end
-for _,kind in ipairs({"scatter_revolver","marksman_rifle"}) do
+for _,kind in ipairs({"scatter_revolver","marksman_rifle","hunting_bow","battle_staff"}) do
     local gun=firearms.items[kind]
-    local en='"'..gun.noteEn..'"'
-    local expected=string.rep(en..",",8)..gun.noteZh..","..en..","..en
-    assert(content:find("\nnh_hideout_"..kind.."_desc,"..expected..",\n",1,true))
+    local cells=translatedCells("nh_hideout_"..kind.."_desc")
+    assert(#gun.briefEn<=24 and #gun.briefZh<=30)
+    for column=1,11 do assert(cells[column]==(column==9 and gun.briefZh or gun.briefEn)) end
 end
 local cols = {}
 for cell in content:match("nh_hideout_pouch,([^\n]+)"):gmatch("[^,]+") do cols[#cols + 1] = cell end

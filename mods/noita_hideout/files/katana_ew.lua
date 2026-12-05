@@ -43,8 +43,11 @@ end
 local function attackProfile(a)
     local def=K.types[a.kind]
     if a.slaying~=nil and (type(a.slaying)~="boolean" or (a.slaying and not def.slayingFraction)) then return end
+    local rank=a.rank or 0
+    if not finite(rank,def.slayingFraction and 60 or 30) or rank<0 or rank~=math.floor(rank) then return end
     for _,prefix in ipairs({"quick","heavy","dash"}) do
         local damage,width,reach,visual=def[prefix.."Damage"],def[prefix.."Width"],def[prefix.."Reach"],def[prefix.."FxReach"]
+        if damage then damage=damage*(1+rank/10) end
         if damage and a.empowered==true then damage=damage*K.aura.damageMult end
         if damage and width and reach and visual and math.abs(a.damage-damage)<0.0001
             and math.abs(a.width-width)<0.0001 and math.abs(a.fxReach-visual)<0.0001 then
@@ -64,7 +67,7 @@ rpc.opts_reliable()
 function rpc.attack(world,boot,sequence,a)
     local peer=accept("attack",world,boot,sequence)
     if not peer or type(a)~="table" or not K.types[a.kind] or type(a.token)~="string" or #a.token>100
-        or not a.token:match("^nh_katana/%d+/%d+/%d+$") or not finite(a.damage,12) or a.damage<=0
+        or not a.token:match("^nh_katana/%d+/%d+/%d+$") or not finite(a.damage,84) or a.damage<=0
         or not finite(a.width,48) or a.width<=0 or not finite(a.fxReach,150) or a.fxReach<=0 then return end
     for _,key in ipairs({"x1","y1","x2","y2","fxX","fxY"}) do if not finite(a[key],10000000) then return end end
     local dx,dy=a.x2-a.fxX,a.y2-a.fxY
@@ -86,10 +89,10 @@ function rpc.attack(world,boot,sequence,a)
     local entry=hits[key]
     if entry and (entry.kind~=a.kind or entry.profile~=profile or entry.plunder~=(a.plunder==true)
         or entry.slaying~=(a.slaying==true) or entry.levelTakeoff~=(a.levelTakeoff==true)
-        or entry.empowered~=(a.empowered==true) or entry.burst~=a.burst) then return end
+        or entry.rank~=(a.rank or 0) or entry.empowered~=(a.empowered==true) or entry.burst~=a.burst) then return end
     if not entry then
         entry={targets={},expires=GameGetFrameNum()+120,kind=a.kind,profile=profile,
-            plunder=a.plunder==true,slaying=a.slaying==true,levelTakeoff=a.levelTakeoff==true,empowered=a.empowered==true,burst=a.burst}
+            plunder=a.plunder==true,slaying=a.slaying==true,levelTakeoff=a.levelTakeoff==true,empowered=a.empowered==true,rank=a.rank or 0,burst=a.burst}
         hits[key]=entry
     end
     combat.apply(peer.entity,a,entry.targets)
@@ -145,17 +148,18 @@ function rpc.field(world,boot,sequence,token,x,y,radius,remaining)
         fieldStates[key]=prior
     end
 end
-util.add_cross_call("ew_hideout_katana_credit",function(replica)
+util.add_cross_call("ew_hideout_katana_credit",function(replica,rank)
     local target=ctx.player_data_by_local_entity[replica]
     if not target or target.entity~=replica or target.dc or target.peer_id==ctx.my_id then return end
     local world,boot,sequence=scope()
     local targetBoot=world and nh_ew_session.challenge(target.peer_id)
-    if targetBoot then rpc.credit(world,boot,sequence,target.peer_id,targetBoot) end
+    if targetBoot then rpc.credit(world,boot,sequence,target.peer_id,targetBoot,rank) end
 end)
 rpc.opts_reliable()
-function rpc.credit(world,boot,sequence,target,targetBoot)
+function rpc.credit(world,boot,sequence,target,targetBoot,rank)
+    if rank~=nil and (not finite(rank,60) or rank<0 or rank~=math.floor(rank)) then return end
     if target~=ctx.my_id or not nh_ew_session or nh_ew_session.challenge(target)~=targetBoot then return end
-    if accept("credit",world,boot,sequence) and ctx.my_player then rewards.credit(ctx.my_player.entity) end
+    if accept("credit",world,boot,sequence) and ctx.my_player then rewards.credit(ctx.my_player.entity,rank) end
 end
 function M.on_world_initialized()
     for key in pairs(fieldStates) do fields.cancelRemote(key) end

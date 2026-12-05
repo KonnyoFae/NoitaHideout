@@ -16,6 +16,14 @@ if vx*vx+vy*vy<0.01 then vx,vy=ComponentGetValue2(movement,"mPrevVelocity") end
 if vx*vx+vy*vy>=0.01 then heading=math.atan2(vy,vx) end
 local cutter=EntityLoad("mods/noita_hideout/files/projectiles/missile_cutter.xml",x,y)
 if not cutter or cutter==0 then return end
+local factor=dofile("mods/noita_hideout/files/mastery_effects.lua").read(missile)
+if factor>1 then
+    local beam=EntityGetFirstComponentIncludingDisabled(cutter,"LaserEmitterComponent")
+    if beam then
+        local damage=ComponentObjectGetValue2(beam,"laser","damage_to_entities")
+        ComponentObjectSetValue2(beam,"laser","damage_to_entities",damage*factor)
+    end
+end
 -- Parenting credits the native laser to the shooter. The emitter has no
 -- InheritTransformComponent, so its position remains fixed at the impact.
 EntityAddChild(owner,cutter)

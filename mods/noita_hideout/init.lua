@@ -77,9 +77,11 @@ function OnModInit()
     ModLuaFileAppend("data/scripts/biomes/teleroom.lua",files.."terminals/beacon_portal_scene.lua")
     ModLuaFileAppend("data/scripts/buildings/teleroom.lua",files.."terminals/beacon_portal_door.lua")
     ModRegisterAudioEventMappings(files.."reactor_audio/events.txt")
+    ModRegisterAudioEventMappings(files.."reload_audio/events.txt")
     dofile(files .. "loot_spawn_sources.lua")()
     ammoRuntime.registerControllers()
     NHFirearms.modes.register(NHFirearms.mods)
+    dofile("mods/noita_hideout/files/mastery_effects.lua").registerProjectiles()
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."firearm_actions.lua")
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."experimental/actions.lua")
     ModLuaFileAppend("data/scripts/items/gold_pickup.lua",files.."ammo_gold.lua")
@@ -409,6 +411,7 @@ local function save(draft,only_time,passive)
     local cached=only_time and model_cache
     if cached and cached.profile_revision~=draft.revision then cached=nil end
     NHAffinity.sync(draft)
+    NHStore.mastery.sync(draft)
     shieldRuntime.snapshot(draft,player_id)
     local ok, err = NHStore.commit(draft)
     if not ok then
@@ -493,7 +496,10 @@ local function attach()
     state, run_id = draft, serial
     last_error,status=nil,""
     waiting_since,waiting_notice,waiting_profile=nil,nil,nil
-    if draft.closedThrough<serial then NHAffinity.bind(draft) end
+    if draft.closedThrough<serial then
+        NHAffinity.bind(draft)
+        NHStore.mastery.bind(draft)
+    end
     return true
 end
 
@@ -602,17 +608,17 @@ local function update_workshop(player,frame,farm_time)
     -- Finish already-paid legacy orders on the first update. New crafts settle immediately.
     -- Farm production and Holy Mountain discovery keep their own existing clocks.
     local farm_due=NHFarm.due(state,farm_time)
-    -- A running farm checkpoints affinity with its minute payment. A player
-    -- with no active producers still checkpoints companionship once a minute.
-    local affinity_due=not farm_due and farm_time==state.farm.time and frame%3600==0 and NHAffinity.changed(state)
-    if not pending_visit and not farm_due and not affinity_due and (not order or (elapsed<order.required and elapsed-order.progress<600)) then return true end
+    -- Farm payments already checkpoint player progress during the same save.
+    local progress_due=not farm_due and frame%3600==0 and
+        (NHStore.mastery.changed(state) or (farm_time==state.farm.time and NHAffinity.changed(state)))
+    if not pending_visit and not farm_due and not progress_due and (not order or (elapsed<order.required and elapsed-order.progress<600)) then return true end
     local draft=active_draft()
     if not draft then return false end
     local changed,done=NHStore.advanceProduction(draft,{run=run_id,orderId=order and order.id or false,
         progress=elapsed,checkpoint=pending_visit})
     local farm_changed,produced,cards
     if farm_due then farm_changed,produced,cards=NHFarm.sync(draft,farm_time) end
-    if changed or farm_changed or affinity_due then
+    if changed or farm_changed or progress_due then
         local saved,reason=save(draft,not done and not produced,true)
         if not saved then return reason=="capacity" end
         if done then feedback(tr("旧订单已立即完成，成品已入库。","Previous order completed immediately. Output delivered to storage.")) end
@@ -713,6 +719,7 @@ local function inventory_view(showWarehouse)
     model.showWarehouse,model.spellCatalogReady,model.materialCatalogReady=showWarehouse,catalogReady,materialsReady
     model.workshopOutput=state.order and state.order.output
     model.affinityPoints=function(species) return NHAffinity.points(state,species) end
+    model.masteryText=function(kind) return NHStore.mastery.label(state,kind,lang) end
     model.essences={}
     for _,key in ipairs(NHEssences.order) do
         local kind=NHEssences.types[key]
@@ -1953,7 +1960,7 @@ function OnPausedChanged(is_paused,is_inventory_pause)
     local frame=GameGetFrameNum()
     if productionBlocked(frame) then return end
     local now=NHFarm.observe(state,frame)
-    if now<=state.farm.time and not NHFarm.due(state,now) and not NHAffinity.changed(state) then return end
+    if now<=state.farm.time and not NHFarm.due(state,now) and not NHAffinity.changed(state) and not NHStore.mastery.changed(state) then return end
     local draft=active_draft()
     if not draft then return end
     local _,produced,cards=NHFarm.sync(draft,now)
@@ -2172,6 +2179,7 @@ function OnWorldPostUpdate()
     local ammoKey=tonumber(ModSettingGet("noita_hideout.ammo_key")) or 5
     if ammoKey==21 then ammoKey=5 end
     local ammoView,castMimic=ammoRuntime.update(state,player,commit_edit,{enabled=weaponEnabled,canMimic=shieldRuntime.canMimic,updateKatana=updateKatana,
+        onSpend=NHStore.mastery.earn,
         pressed=InputIsKeyJustDown(ammoKey),down=InputIsKeyDown and InputIsKeyDown(ammoKey),reload=InputIsKeyJustDown(21),keyName=string.char(65+ammoKey-4)})
     if not state then return end
     if not katanaUpdated then updateKatana() end
@@ -2223,6 +2231,7 @@ function OnWorldPostUpdate()
     model.fireSupport=not opened and fireSupport.view(state,player) or nil
     model.travel=(case_open or not opened) and travel.view() or nil
     model.ammo=ammoView
+    model.reticlePlayer=not opened and not inventory_open and player or nil
     model.katana=katanaView
     model.shield=shieldRuntime.sync(state,player)
     model.rescue=rescue.view(state,player)
@@ -2288,7 +2297,9 @@ function OnWorldPostUpdate()
         if was_open and opened and (not case_open or was_case_open) then dispatch(player, action, index) end
     end)
     if state then NHRelics.update(state,player) end
-    if state and castMimic then castMimic(shieldRuntime,state) end
+    if state and castMimic then
+        NHStore.mastery.earn(ammoView.kind,castMimic(shieldRuntime,state))
+    end
 end
 
 OnWorldPreUpdate=terminalAccess.duringUpdate(OnWorldPreUpdate)

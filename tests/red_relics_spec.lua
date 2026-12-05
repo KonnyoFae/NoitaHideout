@@ -9,6 +9,10 @@ dofile(dir.."store.lua")
 local defs=dofile(dir.."red_collectibles.lua")
 local state=assert(NHStore.load())
 NHStore.newRun(state)
+local globals={noita_hideout_run_v1=state.profile.."/"..state.runSerial}
+function GlobalsGetValue(k,default) return globals[k] or default end
+function GlobalsSetValue(k,v) globals[k]=v end
+NHStore.mastery.bind(state)
 local adapters,entities,held={},{}
 NHTransfers={registerItem=function(kind,match,adapter) adapters[kind]=adapter end,
     item_kind=function(e) return entities[e].kind end,available=function() return true end}
@@ -65,12 +69,14 @@ for _,def in ipairs(defs) do
     assert(not NHRedRelics.activate(state,123,held) and entities[held].n==1)
     allowed=true
     NHEWItems={lockInfo=function() return "pending" end}
+    local xp=NHStore.mastery.points(state,"relic")
     local before=starts
     assert(not NHRedRelics.activate(state,123,held) and starts==before and entities[held].n==1)
     NHEWItems=nil
     assert(NHRedRelics.activate(state,123,held) and entities[held].n==0)
     before=starts
     assert(not NHRedRelics.activate(state,123,held) and starts==before)
+    assert(NHStore.mastery.points(state,"relic")==xp+10)
     local spent=assert(adapter.capture(held))
     assert(spent.remaining==0 and entities[assert(adapter.restore(spent,0,0))].n==0)
     assert(not adapter.restore({kind=def.id,remaining=-1},0,0))
@@ -107,6 +113,7 @@ for _,def in ipairs(defs) do
         assert(NHStore.load()[container][1].item.remaining==1)
         rejectWrite=false
         assert(NHRedRelics.activateStored(state,123,stored,pay) and payments==2 and effects==previous+1)
+        assert(NHStore.mastery.points(state,"relic")==xp+(container=="safe" and 30 or 40))
         local row=state[container][1]
         assert(row.id==id and row.item.remaining==0 and not use.peek(state,123,ref))
         assert(not NHRedRelics.activateStored(state,123,stored,pay) and effects==previous+1)

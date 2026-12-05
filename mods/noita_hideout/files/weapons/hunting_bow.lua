@@ -1,4 +1,5 @@
 return {
+    briefZh="蓄力发射特种箭。",briefEn="Draw for special arrows.",
     zh="猎杀弓",en="Hunting bow",magazine=60,loadFrames=60,scrap=12,
     icon="mods/noita_hideout/files/items/hunting_bow_icon.png",
     noteZh="按住拉弓，每半秒升一档，松开发射。B 切换火力、侦查、辅助和机动，R 换弹。",

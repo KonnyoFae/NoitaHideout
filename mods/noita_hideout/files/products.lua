@@ -2,6 +2,8 @@
 NHProducts={icons={}}
 local items="mods/noita_hideout/files/items/"
 local supportGround=dofile("mods/noita_hideout/files/support_ground.lua")
+local masteryEffects=dofile("mods/noita_hideout/files/mastery_effects.lua")
+local bfgActors=dofile("mods/noita_hideout/files/projectiles/bfg_actors.lua")
 NHProducts.repairNearbySupportWeapons=supportGround.near
 local healing_items=NHMedkits.types
 local function item_uses(entity,product)
@@ -285,7 +287,7 @@ function NHProducts.poseSupportGun(player,weapon)
     return dx,dy,x+dx*forward-dy*side,y+dy*forward+dx*side,distance
 end
 
-local function throw(player,definition,pay,aim,weapon)
+local function throw(player,definition,pay,aim,weapon,kind)
     local dx,dy,tipX,tipY,cursorDistance
     if weapon then dx,dy,tipX,tipY,cursorDistance=NHProducts.poseSupportGun(player,weapon) end
     if not dx then
@@ -328,6 +330,21 @@ local function throw(player,definition,pay,aim,weapon)
         if shot then EntityRemoveComponent(projectile,shot) end
         EntityKill(projectile)
         return
+    end
+    if kind and NHStore.mastery.family[kind]=="support" and NHStore.mastery.localShooter(player) then
+        local rank=NHStore.mastery.rank(kind)
+        local factor=NHStore.mastery.factorForRank(rank)
+        masteryEffects.projectile(shot,factor)
+        if kind=="heavy_plasma" and rank>0 then
+            ComponentObjectSetValue2(shot,"config_explosion","load_this_entity",masteryEffects.plasmaCloud(rank))
+        elseif kind=="missile_launcher" or kind=="bfg" then
+            masteryEffects.remember(projectile,factor)
+            if kind=="bfg" then
+                local host=EntityGetFirstComponentIncludingDisabled(projectile,"VariableStorageComponent","nh_bfg_host")
+                ComponentSetValue2(host,"name",bfgActors.key(player))
+            end
+        end
+        NHStore.mastery.earn(kind,1)
     end
     -- GameShootProjectile has no return value. Set ownership and velocity as in
     -- the vanilla shoot_projectile helper after the engine registers the shot.
@@ -377,7 +394,7 @@ function NHProducts.fireHeld(player)
             return throw(player,gun,function()
                 NHGuns.consumeRound(player,entity,item,rounds)
                 return true
-            end,nil,entity)
+            end,nil,entity,kind)
         end
     end
 end

@@ -19,6 +19,7 @@ function M.spendDurability(state,player,weapon)
     local cost=def.plunderDurabilityCost or 1
     if type(remaining)~="number" or remaining~=math.floor(remaining) or remaining<cost or remaining>def.durability then return false end
     ComponentSetValue2(item,"uses_remaining",remaining-cost)
+    dofile(root.."weapon_mastery.lua").durabilitySpent(cost)
     return true
 end
 

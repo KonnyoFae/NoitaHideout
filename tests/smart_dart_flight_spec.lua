@@ -57,7 +57,7 @@ local authority=dofile(files.."field_targets.lua")
 function dofile_once(path)
     if path==files.."ew_items.lua" then NHEWItems={gid=function(id) return tostring(id),false,id~=remote end};return end
     return assert(({[files.."dart_status.lua"]=status,[files.."companions/targets.lua"]=factions,
-        [files.."field_targets.lua"]=authority})[path])
+        [files.."mastery_effects.lua"]=dofile(files.."mastery_effects.lua"),[files.."field_targets.lua"]=authority})[path])
 end
 local flight=dofile(files.."projectiles/smart_dart.lua")
 local function start(kind,vx,vy)

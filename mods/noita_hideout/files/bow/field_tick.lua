@@ -8,6 +8,7 @@ local owner=ComponentGetValue2(data,"value_int")
 if owner==0 or not EntityGetIsAlive(owner) then EntityKill(field); return end
 local tier=ComponentGetValue2(data,"value_float")
 local scan=ComponentGetValue2(data,"name")=="scout"
+local factor=dofile_once("mods/noita_hideout/files/mastery_effects.lua").read(field)
 local mode=scan and modes[2] or modes[3]
 local radius=mode.radius[tier]
 if not radius then return end
@@ -41,7 +42,7 @@ end
 if scan then
     for _,id in ipairs(EntityGetInRadiusWithTag(x,y,radius,"mortal") or {}) do
         if targets.hostile(owner,id) then
-            refresh(id,"nh_bow_mark",root.."mark.xml",mode.mark[tier],true)
+            refresh(id,"nh_bow_mark",root.."mark.xml",math.floor(mode.mark[tier]*factor+0.5),true)
             if tier==4 then refresh(id,"nh_bow_frost","data/entities/misc/effect_frozen_short.xml",48,false) end
         end
     end
@@ -51,7 +52,7 @@ else
         if not dm then return end
         local hp,max=ComponentGetValue2(dm,"hp"),ComponentGetValue2(dm,"max_hp")
         if hp<=0 then return end
-        if hp<max then ComponentSetValue2(dm,"hp",math.min(max,hp+mode.healPerSecond[tier]/125)) end
+        if hp<max then ComponentSetValue2(dm,"hp",math.min(max,hp+mode.healPerSecond[tier]*factor/125)) end
         refresh(id,"nh_bow_rage","data/entities/misc/effect_berserk.xml",24,false)
         if tier==4 then refresh(id,"nh_bow_ward",root.."ward.xml",24,true) end
     end

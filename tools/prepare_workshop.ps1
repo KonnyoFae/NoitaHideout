@@ -105,6 +105,14 @@ foreach ($relative in $payload.Keys) {
 }
 foreach ($file in Get-ChildItem -LiteralPath $installedRoot -Recurse -File -Force) {
     $relative = $file.FullName.Substring($installedRoot.Length + 1)
+    # An existing Workshop upload can leave this Noita build stamp beside mod.xml.
+    # Compare it normally if the project supplies its own compatibility manifest.
+    if ($relative -eq 'compatibility.xml' -and -not $payload.ContainsKey($relative)) {
+        [xml]$stamp = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+        $root = $stamp.DocumentElement
+        if ($root.Name -ceq 'Mod' -and $root.Attributes.Count -eq 2 -and -not $root.HasChildNodes -and
+            $root.GetAttribute('_format_version') -ceq '0' -and $root.GetAttribute('version_built_with') -match '^[0-9]+$') { continue }
+    }
     if ($relative -notin $metadata -and -not $payload.ContainsKey($relative)) { $differences += "Extra: $relative" }
 }
 if ($differences.Count) {

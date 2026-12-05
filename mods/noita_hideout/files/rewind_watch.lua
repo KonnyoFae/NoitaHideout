@@ -66,7 +66,7 @@ function W.remaining(player)
     return snap and math.max(0,ComponentGetValue2(snap,"value_int")-GameGetFrameNum()) or 0
 end
 
-function W.start(state,player,pay)
+function W.start(state,player,pay,factor)
     local mode=healthMode()
     if mode=="shared_health" then return false,"Shared health cannot be rewound." end
     if mode~="local_health" or not ew.localBody(player) or (ew.enabled() and not ew.ready())
@@ -83,7 +83,7 @@ function W.start(state,player,pay)
     local x,y=EntityGetTransform(player)
     if not dm or ComponentGetValue2(dm,"hp")<=0 or not x or not y then return false,"Rewind unavailable." end
     local snap=EntityAddComponent2(player,"VariableStorageComponent",{_tags=recordTag,name=token,
-        value_int=now+3600,value_string=("%.12g:%.12g"):format(x,y),value_bool=false})
+        value_int=now+math.floor(3600*(factor or 1)+0.5),value_string=("%.12g:%.12g"):format(x,y),value_bool=false})
     if not snap or snap==0 then return false,"Rewind unavailable." end
     if not loadout().capture(state,player,token) or (pay and not pay()) then
         loadout().cancel(player,token)

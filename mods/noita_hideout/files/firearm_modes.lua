@@ -4,11 +4,12 @@ local root="mods/noita_hideout/files/projectiles/"
 local soundBank="data/audio/Desktop/projectiles.bank"
 local clouds={fire="fire",frost="spark_white",shock="spark_electric",toxin="poison",plasma="plasma_fading",blast="spark"}
 
-local function variant(mode,impact,flight)
+local function variant(mode,impact,flight,rank)
     local loss=(impact and 1 or 0)+(flight and 1 or 0)
     local path=root.."multi_"..mode.id..loss
     if flight=="pierce" or (mode.behavior=="missile" and flight=="homing") then path=path.."_"..flight end
     if mode.behavior=="spray" then path=path.."_"..(impact or "fire") end
+    if rank and rank>0 then path=path.."_lv"..rank end
     return path..".xml",loss
 end
 
@@ -47,7 +48,21 @@ local function projectile(mode,loss,impact,flight)
     return table.concat(fragments)
 end
 
+local function impactPath(core,rank)
+    local path=root.."ammo_"..core
+    if rank and rank>0 and (core=="blast" or core=="plasma") then path=path.."_lv"..rank end
+    return path..".xml"
+end
+
 local function register(mods)
+    for rank=1,30 do
+        local factor=1+rank/10
+        local blast=('<ProjectileComponent><config_explosion damage="%s" never_cache="1" /></ProjectileComponent>'):format(factor)
+        local laser=('<LaserEmitterComponent><laser damage_to_entities="%s" /></LaserEmitterComponent>'):format(0.06*factor)
+        for core,override in pairs({blast=blast,plasma=laser}) do
+            ModTextFileSetContent(impactPath(core,rank),('<Entity><Base file="%s">%s</Base></Entity>'):format(impactPath(core),override))
+        end
+    end
     local impacts,flights={false},{false}
     for _,mod in ipairs(mods.order) do table.insert(mod.slot==1 and impacts or flights,mod.id) end
     local written={}
@@ -57,8 +72,18 @@ local function register(mods)
             if not written[path] then
                 ModTextFileSetContent(path,projectile(mode,loss,impact,flight))
                 written[path]=true
+                -- Native gun actions select these immutable definitions at cast
+                -- time, including each EW peer and every pellet in a volley.
+                for rank=1,30 do
+                    local factor=1+rank/10
+                    local hit=math.max(0,mode.damage-loss)*factor/25
+                    local blast=mode.blast and (mode.blast-(mode.behavior=="missile" and loss or 0))*factor/25
+                    local explosion=blast and ('<config_explosion damage="%s" never_cache="1" />'):format(blast) or ""
+                    local scaled=('<Entity><Base file="%s"><ProjectileComponent damage="%s">%s</ProjectileComponent></Base></Entity>'):format(path,hit,explosion)
+                    ModTextFileSetContent(variant(mode,impact,flight,rank),scaled)
+                end
             end
         end end
     end end
 end
-return {guns=modes,path=variant,register=register,soundBank=soundBank,catalog=catalog}
+return {guns=modes,path=variant,impactPath=impactPath,register=register,soundBank=soundBank,catalog=catalog}

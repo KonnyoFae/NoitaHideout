@@ -1,4 +1,6 @@
 local root="mods/noita_hideout/files/"
+local mastery=dofile(root.."weapon_mastery.lua")
+local effects=dofile(root.."mastery_effects.lua")
 local K=NHKatanas or dofile(root.."katanas.lua")
 local combat=dofile(root.."katana_combat.lua")
 local fields=dofile(root.."katana_field.lua")
@@ -49,7 +51,7 @@ local function leaveField()
     if current.slaying and EntityGetIsAlive(current.player) then
         loot.deactivate(current.player,"dragon_king_plunder")
         local ended=math.min(GameGetFrameNum(),current.fieldEnd)
-        ComponentSetValue2(current.slaying,"value_int",ended+K.types.dragon_king.slayingFrames)
+        ComponentSetValue2(current.slaying,"value_int",ended+(current.slayingTail or K.types.dragon_king.slayingFrames))
         ComponentSetValue2(current.slaying,"value_bool",false)
         current.slaying=nil
     end
@@ -155,6 +157,8 @@ local function token(player,frame)
     return "nh_katana/"..player.."/"..frame.."/"..serial
 end
 local function boostAttack(player,a,frame)
+    a.rank=mastery.rank(a.kind)
+    a.damage=a.damage*(1+a.rank/10)
     if a.kind=="dragon_king" then
         a.slaying=slayingRemaining(player,frame)~=nil
     end
@@ -184,7 +188,7 @@ local function apply(player,a,x,y,handX,handY,showFx)
     local tipX,tipY=handX+a.dx*a.reach,handY+a.dy*a.reach
     local event={token=a.token,kind=a.kind,x1=x,y1=y,x2=tipX,y2=tipY,width=a.width,damage=a.damage,
         fxX=handX,fxY=handY,fxReach=a.fxReach,plunder=a.plunder==true,showFx=showFx,levelTakeoff=a.levelTakeoff,
-        burst=a.burst,empowered=a.empowered,slaying=a.slaying}
+        burst=a.burst,rank=a.rank,empowered=a.empowered,slaying=a.slaying}
     local hits=combat.apply(player,event,a.hit)
     network("ew_hideout_katana_attack",event)
     local angle,scale,flip=math.atan2(a.dy,a.dx),a.fxReach/64,a.dx<0 and -1 or 1
@@ -262,7 +266,9 @@ local function technique(c,def,charge,frame)
         if mode.id=="dart" then
             spendTechnique(c,mode,function()
                 local x,y,dx,dy=aim(c.player,charge.mouse)
-                local fired=shoot.volley(c.player,root.."projectiles/sedative_dart.xml",x+dx*5,y-4+dy*5,dx,dy,300,1,0,nil,true)
+                local factor=mastery.factor(c.kind)
+                local function configure(id) effects.remember(id,factor) end
+                local fired=shoot.volley(c.player,root.."projectiles/sedative_dart.xml",x+dx*5,y-4+dy*5,dx,dy,300,1,0,configure,true)
                 if fired then GamePlaySound("data/audio/Desktop/player.bank","player/throw",x,y) end
                 return fired
             end)
@@ -271,7 +277,7 @@ local function technique(c,def,charge,frame)
                 local aura=first(c.player,"VariableStorageComponent","nh_katana_aura")
                     or EntityAddComponent2(c.player,"VariableStorageComponent",{_tags="nh_katana_aura"})
                 if not aura or aura==0 then return false end
-                ComponentSetValue2(aura,"value_int",frame+mode.duration)
+                ComponentSetValue2(aura,"value_int",frame+math.floor(mode.duration*mastery.factor(c.kind)+0.5))
                 local x,y=EntityGetTransform(c.player)
                 GamePlaySound("data/audio/Desktop/projectiles.bank","player_projectiles/kantele/a/create",x,y)
                 return true
@@ -285,6 +291,7 @@ local function technique(c,def,charge,frame)
                     if blast and blast~=0 then EntityKill(blast) end
                     return false
                 end
+                effects.projectile(shot,mastery.factor(c.kind))
                 ComponentSetValue2(shot,"mWhoShot",c.player)
                 return dash(c.player,def,frame,charge.mouse)
             end)
@@ -330,13 +337,14 @@ local function primary(c,def,charge,frame)
 end
 
 local function payRelic(c,def,frame,state)
+    local tail=math.floor((def.slayingFrames or 0)*mastery.factor(c.kind)+0.5)
     local function pay() return resources.spendDurability(state,c.player,c.weapon) end
     if not def.slayingFrames then return pay() end
     local timer=first(c.player,"VariableStorageComponent",slayingTag)
         or EntityAddComponent2(c.player,"VariableStorageComponent",{_tags=slayingTag})
     if not timer or timer==0 or not loot.activate(c.player,"dragon_king_plunder",pay) then return false end
-    c.slaying=timer
-    ComponentSetValue2(timer,"value_int",frame+def.slayingFrames)
+    c.slaying,c.slayingTail=timer,tail
+    ComponentSetValue2(timer,"value_int",frame+tail)
     ComponentSetValue2(timer,"value_bool",true)
     return true
 end
@@ -528,7 +536,7 @@ function M.update(state,player,commit,enabled,ammo)
     if c.shortField and not maintainField(c,c.shortField,c.shortToken,c.shortEnd,frame) then leaveShortField() end
     if c.field then
         if maintainField(c,c.field,c.fieldToken,c.fieldEnd,frame) then
-            if c.slaying then ComponentSetValue2(c.slaying,"value_int",frame+def.slayingFrames) end
+            if c.slaying then ComponentSetValue2(c.slaying,"value_int",frame+(c.slayingTail or def.slayingFrames)) end
             if not suppressInput then bladeMode(c,def,frame) end
         else leaveField(); c.release=input.left or input.right end
     elseif not suppressInput then

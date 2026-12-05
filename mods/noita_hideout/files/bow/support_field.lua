@@ -1,6 +1,6 @@
 local root="mods/noita_hideout/files/bow/"
 local mode=dofile_once(root.."modes.lua")[3]
-return function(owner,x,y,tier,angle)
+return function(owner,x,y,tier,angle,factor)
     local anchor=EntityLoad(root.."anchor.xml",x,y)
     if not anchor or anchor==0 then return false end
     if angle then
@@ -8,6 +8,7 @@ return function(owner,x,y,tier,angle)
     else
         EntitySetComponentsWithTagEnabled(anchor,"nh_planted_arrow",false)
     end
+    dofile("mods/noita_hideout/files/mastery_effects.lua").remember(anchor,factor)
     local field=EntityGetFirstComponentIncludingDisabled(anchor,"VariableStorageComponent","nh_bow_field")
     ComponentSetValue2(field,"value_int",owner)
     ComponentSetValue2(field,"value_float",tier)

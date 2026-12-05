@@ -109,4 +109,10 @@ assert(charmXml:find('effect="CHARM"',1,true))
 for _,xml in ipairs({sedXml,charmXml,text(files.."projectiles/dart_needle.xml")}) do
     assert(xml:find('serialize_duration="1"',1,true))
 end
+local started=now
+assert(D.attach(ally,"pheromone",nil,nil,nil,1.5))
+now=started+6750-1
+assert(D.has(ally,"pheromone"))
+now=now+1
+assert(not D.has(ally,"pheromone"))
 print("Smart darts: 15 s attachment, 300 s interruptible sedation, 60 s uninterruptible charm, refresh and external charm isolation passed.")

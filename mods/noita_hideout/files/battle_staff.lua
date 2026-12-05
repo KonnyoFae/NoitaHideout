@@ -1,4 +1,6 @@
 local staff={}
+local mastery=dofile("mods/noita_hideout/files/weapon_mastery.lua")
+local effects=dofile("mods/noita_hideout/files/mastery_effects.lua")
 local root="mods/noita_hideout/files/"
 local dragonAttack=dofile(root.."companions/dragon_attack.lua")
 local formRoot=root.."staff_forms/"
@@ -28,6 +30,7 @@ local function herdOf(path,seen)
 end
 
 function staff.register()
+    payloads.register()
     forms,pool,herds={},{},{}
     for _,path in ipairs(PolymorphTableGet(false) or {}) do
         local name=path:match("^data/entities/animals/([%w_/]+)%.xml$")
@@ -151,7 +154,7 @@ local function strike(player,stroke,id,x,y)
     if not id or stroke.hit[id] or not EntityGetIsAlive(id) then return end
     stroke.hit[id]=true
     if EntityGetFirstComponent(id,"DamageModelComponent") or hostile(player,id) then
-        EntityInflictDamage(id,1,"DAMAGE_MELEE","$nh_hideout_battle_staff","NORMAL",
+        EntityInflictDamage(id,stroke.factor,"DAMAGE_MELEE","$nh_hideout_battle_staff","NORMAL",
             stroke.kx*80,stroke.ky*80,player,x,y,2)
     end
 end
@@ -255,6 +258,7 @@ local function orb(player,x,y,dx,dy)
     if not id or id==0 then return false end
     GameShootProjectile(player,x+dx*6,y+dy*6,x+dx*120,y+dy*120,id)
     local shot=EntityGetFirstComponent(id,"ProjectileComponent")
+    effects.projectile(shot,mastery.factor("battle_staff"))
     ComponentSetValue2(shot,"mWhoShot",player)
     local genome=EntityGetFirstComponent(player,"GenomeDataComponent")
     if genome then ComponentSetValue2(shot,"mShooterHerdId",ComponentGetValue2(genome,"herd_id")) end
@@ -265,6 +269,15 @@ end
 local function pulse(player,x,y,dx,dy)
     local buff=EntityLoad(root.."staff_mana.xml",x,y)
     if not buff or buff==0 then return false end
+    local factor=mastery.factor("battle_staff")
+    if factor>1 then
+        local life=EntityGetFirstComponentIncludingDisabled(buff,"LifetimeComponent")
+        if life then
+            local frames=math.floor(300*factor+0.5)
+            ComponentSetValue2(life,"lifetime",frames)
+            ComponentSetValue2(life,"kill_frame",GameGetFrameNum()+frames)
+        end
+    end
     EntityAddChild(player,buff)
     repel(player,x,y,dx,dy)
     for step=1,48 do
@@ -309,14 +322,22 @@ local function mimicCast(player,gun,mag,clock,frame,points,cost,form)
         ComponentSetValue2(mag,"value_int",points-cost)
         ComponentSetValue2(clock,"value_int",frame+60)
         print("[noita_hideout] mimic cast: "..form)
+        local factor=mastery.factor("battle_staff")
         local effect=LoadGameEffectEntityTo(player,form)
         if (not effect or effect==0) and EntityGetIsAlive(player) then
             ComponentSetValue2(mag,"value_int",points)
             ComponentSetValue2(clock,"value_int",prior)
             shield.sync(state,player)
-        elseif effect and effect~=0 and EntityGetIsAlive(effect) then
-            local body=EntityGetRootEntity(effect)
-            if body and body~=0 and EntityHasTag(body,"polymorphed_player") then staff.guardMimic(body) end
+        elseif effect and effect~=0 then
+            if EntityGetIsAlive(effect) then
+                if factor>1 then
+                    local poly=EntityGetFirstComponentIncludingDisabled(effect,"GameEffectComponent","nh_staff_mimic")
+                    if poly then ComponentSetValue2(poly,"frames",math.floor(3600*factor+0.5)) end
+                end
+                local body=EntityGetRootEntity(effect)
+                if body and body~=0 and EntityHasTag(body,"polymorphed_player") then staff.guardMimic(body) end
+            end
+            return cost
         end
     end
 end
@@ -330,7 +351,7 @@ local function quickStrike(player,gun,clock,x,y,dx,dy,frame,mode)
     local length=math.sqrt(kx*kx+ky*ky)
     kx,ky=kx/length,ky/length
     local ix,iy=GameVecToPhysicsVec(kx*150,ky*150)
-    swing={mode=mode,start=frame,duration=6,side=side,arc=arc,aim=aim,last=aim-side*arc,
+    swing={factor=mastery.factor("battle_staff"),mode=mode,start=frame,duration=6,side=side,arc=arc,aim=aim,last=aim-side*arc,
         kx=kx,ky=ky,ix=ix,iy=iy,hit={},bodies={}}
     GamePlaySound("data/audio/Desktop/player.bank","player/throw",x,y)
     dragonAttack(player,dx,dy)

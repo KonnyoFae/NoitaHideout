@@ -6,10 +6,11 @@ local fieldTag,still="nh_hourglass_field","nh_hourglass_still"
 local clock="nh_hourglass_clock"
 M.release,M.checkTarget=freeze.release,freeze.checkTarget
 
-function M.activate(player,pay)
+function M.activate(player,pay,factor)
     if not player or player==0 or not EntityGetIsAlive(player) or not EntityHasTag(player,"player_unit")
         or not dofile_once(files.."ew.lua").localBody(player) then return false,"Item unavailable." end
     local now=GameGetFrameNum()
+    local deadline=now+math.floor(M.duration*(factor or 1)+0.5)
     local cast=EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent","nh_hourglass_cast")
     if cast and ComponentGetValue2(cast,"value_int")>now then return false,"Field already active." end
     for _,field in ipairs(EntityGetWithTag(fieldTag) or {}) do
@@ -28,7 +29,7 @@ function M.activate(player,pay)
     if not cast or cast==0 then EntityKill(field); return false,"Item unavailable." end
     local _,_,width=GameGetCameraBounds()
     local radius=math.max(1,(width or 420)*0.5)
-    if not freeze.source(field,"hourglass",now+M.duration,radius) then
+    if not freeze.source(field,"hourglass",deadline,radius) then
         if not existing then EntityRemoveComponent(player,cast) end
         EntityKill(field)
         return false,"Item unavailable."
@@ -38,9 +39,9 @@ function M.activate(player,pay)
         EntityKill(field)
         return false,"Item unavailable."
     end
-    ComponentSetValue2(c,"value_int",now+M.duration)
+    ComponentSetValue2(c,"value_int",deadline)
     ComponentSetValue2(c,"value_float",radius)
-    ComponentSetValue2(cast,"value_int",now+M.duration)
+    ComponentSetValue2(cast,"value_int",deadline)
     M.tick(field,true)
     return true
 end

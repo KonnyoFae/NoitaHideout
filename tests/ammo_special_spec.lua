@@ -10,10 +10,18 @@ actions={}
 local mag={name="scatter_revolver",value_int=6}
 local profile={value_string=""}
 local frame,reactorUntil=42,nil
+local world={noita_hideout_run_v1="1/1"}
+function GlobalsGetValue(key,default) return world[key] or default end
+function GlobalsSetValue(key,value) world[key]=value end
+local mastery=dofile(root.."weapon_mastery.lua")
+local account={profile=1,runSerial=1}
+local remote=false
 function GetUpdatedEntityID() return 1 end
 function EntityGetRootEntity() return 1 end
 function GameGetFrameNum() return frame end
 function EntityHasTag(entity,tag)
+    if entity==1 and tag=="player_unit" then return true end
+    if entity==1 and tag=="ew_client" then return remote end
     if tag=="nh_reactor_active" then return entity==1 and reactorUntil~=nil end
     return entity==2 and tag=="nh_firearm"
 end
@@ -111,19 +119,38 @@ reflecting=true
 fire("scatter_revolver",1,false,false,1)
 assert(mag.value_int==1 and #plain==1)
 reflecting=false
+do
+    mastery.bind(account)
+    local before=mastery.points(account,"pistol")
+    fire("scatter_revolver",3,false,false,6)
+    assert(mastery.points(account,"pistol")==before+6)
+    fire("scatter_revolver",3,false,false,5)
+    remote=true; fire("scatter_revolver",3,false,false,6); remote=false
+    reflecting=true; fire("scatter_revolver",1,false,false,1); reflecting=false
+    reactorUntil=frame+60; fire("scatter_revolver",3,false,false,6); reactorUntil=nil
+    assert(mastery.points(account,"pistol")==before+6,"unpaid or remote shot earned points")
+end
 local old={warehouse={{item={kind="marksman_rifle",rounds=5,configured="frost/pierce"}}}}
 F.migrateMagazines(old); F.migrateMagazines(old)
 assert(old.warehouse[1].item.rounds==30 and old.warehouse[1].item.mode==1 and old.warehouse[1].item.configured=="frost/pierce")
 local runtime=dofile(root.."ammo_runtime.lua")
 frame=10
-local reloadSounds=0
+local reloadSounds,completed=0,0
 function EntityGetTransform(entity) assert(entity==1); return 12,34 end
 function GamePlaySound(bank,event,posX,posY)
-    assert(bank=="data/audio/Desktop/animals.bank" and event=="animals/shotgun_cock" and posX==12 and posY==34)
-    reloadSounds=reloadSounds+1
+    assert(posX==12 and posY==34)
+    if event=="animals/shotgun_cock" then
+        assert(bank=="data/audio/Desktop/animals.bank")
+        reloadSounds=reloadSounds+1
+    else
+        assert(bank=="mods/noita_hideout/files/reload_audio/nh_reload.bank" and event=="nh_reload/complete")
+        assert(mag.value_int>0)
+        completed=completed+1
+    end
 end
 NHFirearms=F
 NHNative={held=function() return 2 end}
+local nativeComponent=EntityGetFirstComponentIncludingDisabled
 local ability={mana=5}
 function EntityGetFirstComponentIncludingDisabled(_,kind,tag)
     if kind=="AbilityComponent" then return ability end
@@ -139,16 +166,17 @@ function GameGetIsGamepadConnected() return false end
 function DEBUG_GetMouseWorld() return aimX,aimY end
 function GameGetCameraBounds() return -100,-60,200,120 end
 mag.name,mag.value_float,mag.value_int="marksman_rifle",3,5
-assert(update().loading==72 and reloadSounds==1)
+local first=update()
+assert(first.loading==72 and first.reloadProgress==0 and reloadSounds==1)
 assert(update({reload=true}).loading==72 and reloadSounds==1)
 update({pressed=true,down=true}); frame=frame+1
 assert(update().index==4 and not mag.value_bool and mag.value_int==5)
 assert(update({reload=true}).loading==72 and mag.value_bool and reloadSounds==2)
 frame=frame+72; update(nil,true)
-assert(state.gearRig.item.reserve==10 and mag.value_int==5)
+assert(state.gearRig.item.reserve==10 and mag.value_int==5 and completed==0)
 update({reload=true}); frame=frame+72; update()
 assert(state.gearRig.item.reserve==0 and mag.value_int==15 and ability.mana==15)
-update({reload=true}); assert(reloadSounds==3)
+assert(not update({reload=true}).reloadProgress and reloadSounds==3 and completed==1)
 for _,point in ipairs({{0,-50,1},{50,0,2},{0,50,3},{-50,0,4},{0,0,4}}) do
     aimX,aimY=point[1],point[2]
     update({pressed=true,down=true}); frame=frame+15
@@ -160,7 +188,8 @@ state.gearRig.item.reserve=10
 update({reload=true}); assert(reloadSounds==3)
 mag.value_int=35
 assert(update({reload=true}).loading==54 and reloadSounds==4)
-frame=frame+54; update(); assert(mag.value_int==36 and reloadSounds==4)
+frame=frame+27; assert(update().reloadProgress==0.5 and completed==1)
+frame=frame+27; update(); assert(mag.value_int==36 and reloadSounds==4 and completed==2)
 mag.value_int=0
 assert(update().loading==54)
 reactorUntil=frame+5400
@@ -168,7 +197,7 @@ frame=frame+54
 local previousReserve=state.gearRig.item.reserve
 local function checkFeed()
     local view=update({reload=true})
-    assert(view.powered and not view.loading and not mag.value_bool and reloadSounds==5)
+    assert(view.powered and not view.loading and not mag.value_bool and reloadSounds==5 and completed==2)
     assert(mag.value_int==0 and ability.mana==0 and state.gearRig.item.reserve==previousReserve)
 end
 checkFeed()
@@ -178,5 +207,19 @@ frame=reactorUntil
 assert(not update().powered and update().loading==54)
 frame=frame+54
 update()
-assert(mag.value_int==previousReserve and state.gearRig.item.reserve==0 and reloadSounds==6)
+assert(mag.value_int==previousReserve and state.gearRig.item.reserve==0 and reloadSounds==6 and completed==3)
+mastery.earn("scatter_revolver",54)
+assert(mastery.rank("scatter_revolver")==1)
+mag.value_int=0
+state.gearRig.item.reserve=1
+assert(update({reload=true}).loading==53)
+frame=frame+13
+assert(math.abs(update().reloadProgress-13/53)<0.000001)
+runtime.update(state,1,function() error("closed inventory committed a reload") end,{enabled=false})
+frame=frame+53
+assert(update().reloadProgress==0 and completed==3)
+EntityGetFirstComponentIncludingDisabled=nativeComponent
+fire("scatter_revolver",1,false,false,1)
+local levelOne=F.modes.path(F.modes.guns.scatter_revolver[1],nil,nil,1)
+assert(plain[1]==levelOne and math.abs(tonumber(variants[levelOne]:match('ProjectileComponent damage="([^"]+)"'))*25-11)<0.001)
 print("Eight modes: 280 loadouts, projectile damage, payloads, costs, empty fire, selection, partial reload, rollback and migration passed.")

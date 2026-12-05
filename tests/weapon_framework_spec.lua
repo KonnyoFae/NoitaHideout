@@ -117,8 +117,14 @@ function GamePlaySound() end
 function EntityGetTransform() return 0,0 end
 NHNative={held=function() return held end}
 local state={gearRig={id=1,item={reserve=3}}}
+local masteryPoints=0
 local function tick(input)
-    return runtime.update(state,1,function(fn) return fn(state) end,input or {enabled=true})
+    input=input or {enabled=true}
+    input.onSpend=function(kind,cost)
+        assert(kind=="fixture_draw")
+        masteryPoints=masteryPoints+cost
+    end
+    return runtime.update(state,1,function(fn) return fn(state) end,input)
 end
 mag.name,mag.value_int="fixture_draw",1
 local view=tick()
@@ -126,9 +132,11 @@ assert(view.charge==1 and view.rounds==0 and ability.mana==0 and not view.loadin
 frame=1
 view=tick()
 assert(view.loading==12 and state.gearRig.item.reserve==3)
+assert(masteryPoints==1,"empty trigger or pending reload earned mastery")
 frame=13
 view=tick()
 assert(view.rounds==2 and state.gearRig.item.reserve==0)
+assert(masteryPoints==2,"shot in the frame a reload finished was lost or counted twice")
 frame=14
 tick({enabled=true,pressed=true,down=true})
 frame=30

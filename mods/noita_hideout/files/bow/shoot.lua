@@ -1,8 +1,9 @@
 local root="mods/noita_hideout/files/bow/"
+local effects=dofile("mods/noita_hideout/files/mastery_effects.lua")
 local shoot={}
 -- Stage the whole volley before launching it. A missing entity cannot produce
 -- a partial paid volley, or arm an impact callback during cleanup.
-function shoot.volley(player,file,x,y,dx,dy,speed,count,spread,configure,notify)
+function shoot.volley(player,file,x,y,dx,dy,speed,count,spread,configure,notify,factor)
     local path=file:match("%.xml$") and file or root..file..".xml"
     local arrows={}
     for i=1,count do
@@ -23,6 +24,7 @@ function shoot.volley(player,file,x,y,dx,dy,speed,count,spread,configure,notify)
         local nx,ny=math.cos(heading),math.sin(heading)
         ComponentSetValue2(a.p,"mWhoShot",player)
         if genome then ComponentSetValue2(a.p,"mShooterHerdId",ComponentGetValue2(genome,"herd_id")) end
+        effects.projectile(a.p,factor)
         if configure then configure(a.id,a.p) end
         GameShootProjectile(player,x,y,x+nx*100,y+ny*100,a.id,notify and i==1 or false)
         ComponentSetValue2(a.v,"mVelocity",nx*speed,ny*speed)

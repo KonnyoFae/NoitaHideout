@@ -19,11 +19,16 @@ local function clock(effect)
     return component(effect,"VariableStorageComponent","nh_dart_clock")
 end
 
+local function lingerFrames(timer,drug)
+    local saved=ComponentGetValue2(timer,"value_float")
+    return saved and saved>0 and saved or drug.linger
+end
+
 function D.has(target,kind)
     local drug=drugs[kind]
     local effect=drug and childWith(target,drug.tag)
     local timer=effect and clock(effect)
-    return timer~=nil and GameGetFrameNum()<ComponentGetValue2(timer,"value_int")+drug.linger
+    return timer~=nil and GameGetFrameNum()<ComponentGetValue2(timer,"value_int")+lingerFrames(timer,drug)
 end
 
 local function setLifetime(entity,duration,now)
@@ -32,7 +37,7 @@ local function setLifetime(entity,duration,now)
     ComponentSetValue2(life,"kill_frame",now+duration)
 end
 
-function D.attach(target,kind,hitX,hitY,heading)
+function D.attach(target,kind,hitX,hitY,heading,factor)
     local drug=drugs[kind]
     if not drug or not target or target==0 or not EntityGetIsAlive(target) then return false end
     local dm=component(target,"DamageModelComponent")
@@ -42,7 +47,7 @@ function D.attach(target,kind,hitX,hitY,heading)
     local x,y=EntityGetTransform(target)
     local effect=childWith(target,drug.tag)
     local oldDetach=effect and ComponentGetValue2(clock(effect),"value_int")
-    if effect and now>=oldDetach+drug.linger then
+    if effect and now>=oldDetach+lingerFrames(clock(effect),drug) then
         -- An entity queued for removal cannot be revived by moving its timer.
         EntityRemoveTag(effect,drug.tag)
         EntityKill(effect)
@@ -94,11 +99,15 @@ function D.attach(target,kind,hitX,hitY,heading)
         ComponentSetValue2(mount,"Transform",hitX-x,hitY-y,1,1,heading)
         EntitySetTransform(needle,hitX,hitY,heading)
     end
-    local duration=D.attachedFrames+drug.linger
-    ComponentSetValue2(clock(effect),"value_int",now+D.attachedFrames)
+    local attached=math.floor(D.attachedFrames*(factor or 1)+0.5)
+    local linger=math.floor(drug.linger*(factor or 1)+0.5)
+    local duration=attached+linger
+    local timer=clock(effect)
+    ComponentSetValue2(timer,"value_float",linger)
+    ComponentSetValue2(timer,"value_int",now+attached)
     ComponentSetValue2(component(effect,"GameEffectComponent"),"frames",duration)
     setLifetime(effect,duration,now)
-    setLifetime(needle,D.attachedFrames,now)
+    setLifetime(needle,attached,now)
     return true
 end
 

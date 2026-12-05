@@ -2,7 +2,7 @@ local files="mods/noita_hideout/files/"
 local targets=dofile_once(files.."field_targets.lua")
 local M={radius=90}
 
-function M.activate(player,pay)
+function M.activate(player,pay,factor)
     if not player or player==0 or not EntityGetIsAlive(player) or not EntityHasTag(player,"player_unit")
         or not dofile_once(files.."ew.lua").localBody(player) then return false,"Item unavailable." end
     if (EntityGetAllChildren(player,"nh_duster_field") or {})[1] then return false,"Field already active." end
@@ -12,7 +12,7 @@ function M.activate(player,pay)
     local clock=EntityGetFirstComponentIncludingDisabled(field,"VariableStorageComponent","nh_duster_until")
     if not clock then EntityKill(field); return false,"Item unavailable." end
     if pay and not pay() then EntityKill(field); return false,"Item unavailable." end
-    ComponentSetValue2(clock,"value_int",GameGetFrameNum()+3600)
+    ComponentSetValue2(clock,"value_int",GameGetFrameNum()+math.floor(3600*(factor or 1)+0.5))
     EntityAddChild(player,field)
     return true
 end

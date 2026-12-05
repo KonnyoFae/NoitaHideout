@@ -8,4 +8,4 @@ local x,y,angle=EntityGetTransform(arrow)
 if not x or not DoesWorldExistAt(math.floor(x)-1,math.floor(y)-1,math.ceil(x)+1,math.ceil(y)+1) then return end
 local tier=ComponentGetValue2(data,"value_float")
 local plant=dofile_once("mods/noita_hideout/files/bow/support_field.lua")
-plant(owner,x,y,tier,angle)
+plant(owner,x,y,tier,angle,dofile("mods/noita_hideout/files/mastery_effects.lua").read(arrow))

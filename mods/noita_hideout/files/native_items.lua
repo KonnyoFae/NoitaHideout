@@ -146,7 +146,7 @@ function NHNative.registerTranslations()
     for _,kind in ipairs(firearms.order) do
         local d=firearms.items[kind]
         labels[#labels+1]={"nh_hideout_"..kind,d.en,d.zh}
-        labels[#labels+1]={"nh_hideout_"..kind.."_desc",d.noteEn,d.noteZh}
+        labels[#labels+1]={"nh_hideout_"..kind.."_desc",d.briefEn or d.noteEn,d.briefZh or d.noteZh}
     end
     local katanas=NHKatanas or dofile("mods/noita_hideout/files/katanas.lua")
     for _,kind in ipairs(katanas.order) do

@@ -4,10 +4,15 @@ local current=missile
 local x,y,angle=14,18,0.2
 local loaded,parent,placed,wall
 local shields={}
+local snapshot,beam=nil,{damage_to_entities=0.09}
 function GetUpdatedEntityID() return current end
 function EntityGetFirstComponentIncludingDisabled(id,kind)
+    if id==missile and kind=="VariableStorageComponent" then return snapshot end
     if id==missile then return kind=="ProjectileComponent" and shot or move end
+    if id==cutter and kind=="LaserEmitterComponent" then return beam end
 end
+function ComponentObjectGetValue2(c,obj,k) assert(c==beam and obj=="laser" and k=="damage_to_entities"); return c[k] end
+function ComponentObjectSetValue2(c,obj,k,v) assert(c==beam and obj=="laser" and k=="damage_to_entities"); c[k]=v end
 function ComponentGetValue2(c,k)
     local v=c[k]
     if type(v)=="table" then return unpack(v) end
@@ -31,7 +36,10 @@ function EntityAddChild(id,child) assert(child==cutter);parent=id end
 function EntitySetTransform(id,ax,ay,a) assert(id==cutter);placed={ax,ay,a} end
 shot={lifetime=100,mWhoShot=owner}
 move={mVelocity={-30,40},mPrevVelocity={30,0}}
+snapshot={value_float=4}
 dofile(root.."missile_impact.lua")
+assert(beam.damage_to_entities==0.36)
+snapshot=nil;beam.damage_to_entities=0.09
 assert(parent==owner and loaded==1 and math.abs(placed[3]-math.atan2(40,-30))<0.00001)
 move.mVelocity={0,0};move.mPrevVelocity={0,-70}
 dofile(root.."missile_impact.lua")
@@ -39,6 +47,7 @@ assert(loaded==2 and math.abs(placed[3]+math.pi/2)<0.00001)
 shot.lifetime=0;dofile(root.."missile_impact.lua")
 assert(loaded==2)
 artillery=true;dofile(root.."missile_impact.lua");assert(loaded==3 and parent==owner)
+assert(beam.damage_to_entities==0.09)
 shot.lifetime=10;shot.mWhoShot=0;dofile(root.."missile_impact.lua");assert(loaded==3)
 
 current=cutter;placed={0,0,0}

@@ -130,7 +130,8 @@ for index,kind in ipairs({"hf_blade","hf_murasama"}) do
     local d=K.types[kind]
     local maxStep=4*d.heavyLunge/(d.heavyLungeFrames+1)
     local e=packet(kind,"heavy",0,-4,maxStep,1,0,810+index)
-    e.burst,e.empowered,e.damage=d.heavyBurst,true,e.damage*K.aura.damageMult
+    e.rank=30
+    e.burst,e.empowered,e.damage=d.heavyBurst,true,e.damage*K.aura.damageMult*4
     local before=calls.attack
     sendAttack(e)
     assert(calls.attack==before+1,"replica rejected legitimate empowered explosive slash")

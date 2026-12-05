@@ -2992,6 +2992,11 @@ do
                 local note=lang=="zh" and d.noteZh or d.noteEn
                 local name=lang=="zh" and d.zh or d.en
                 local m=fixture(lang)
+                local mastery=setfenv(assert(loadfile("mods/noita_hideout/files/weapon_mastery.lua")),
+                    setmetatable({GlobalsGetValue=function(_,default) return default end},{__index=_G}))()
+                local progress={profile=31,runSerial=2,weaponMastery={blade=23549,relic=6150}}
+                local xp=mastery.label(progress,kind,lang)
+                m.masteryText=function(k) if k==kind then return xp end end
                 local category=d.warehouseCategory or "wand"
                 m.secure_loot={{id=1,kind=kind,name=name,rounds=7,mode=1,remaining=d.durability and 37}}
                 m.warehouse[category]={{id=2,kind=kind,name=name,rounds=7,mode=1,remaining=d.durability and 37}}
@@ -3017,6 +3022,7 @@ do
                         end
                     end
                     assert(covers(note,detail),kind.." "..lang.." storage detail lost part of its full instructions")
+                    assert(covers(xp,detail),"missing mastery on stored weapon")
                 end
                 -- Native wand hover remains owned by Noita, rather than
                 -- showing the full custom hideout paragraph over its card.
@@ -3025,6 +3031,11 @@ do
                 textRuns,tipbox={},nil
                 render(m)
                 assert(not tipbox,"native katana hover gained the full hideout tooltip")
+                local row=assert(panels[201],"missing native hover row")
+                assert(drawn[xp] and row.x>=0 and row.y>=0 and row.x+row.w<=width and row.y+row.h<=height)
+                pointer={x=0,y=0}
+                render(m)
+                assert(not panels[201] and not drawn[xp],"mastery lingered after the mouse left")
 
                 if d.scrap then
                     local recipe=assert(NHKatanas.recipe(kind))

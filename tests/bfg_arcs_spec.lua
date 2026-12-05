@@ -1,5 +1,13 @@
 -- Exercise the same per-frame script that is attached to the shipped BFG projectile.
 local script = assert(loadfile("mods/noita_hideout/files/projectiles/bfg_arcs.lua"))
+local effects=dofile("mods/noita_hideout/files/mastery_effects.lua")
+local actors=dofile("mods/noita_hideout/files/projectiles/bfg_actors.lua")
+function dofile_once(path)
+    if path=="mods/noita_hideout/files/mastery_effects.lua" then return effects end
+    assert(path=="mods/noita_hideout/files/projectiles/bfg_actors.lua")
+    return actors
+end
+
 local orb, owner = 40, 1
 local entities, shots, damage, frame = {}, {}, {}, 0
 local function target(id,x,y)
@@ -15,15 +23,32 @@ end
 function GetUpdatedEntityID() return orb end
 function EntityGetFirstComponentIncludingDisabled(id,kind,tag)
     if id==orb then
-        if kind=="VariableStorageComponent" then return tag=="nh_bfg_state" and shots.state or shots.host end
+        if kind=="VariableStorageComponent" then
+            if tag=="nh_bfg_state" then return shots.state end
+            if tag=="nh_bfg_host" then return shots.host end
+            if tag=="nh_mastery_effect" then return shots.mastery end
+        end
         if kind=="ProjectileComponent" then return shots.projectile end
         if kind=="VelocityComponent" then return shots.velocity end
         if kind=="SpriteComponent" then return shots.ring end
     else
+        if kind=="VariableStorageComponent" and tag=="nh_bfg_actor" then return entities[id].actorKey end
         if kind=="GenomeDataComponent" then return entities[id].genome end
         if kind=="DamageModelComponent" then return entities[id].model end
         if kind=="HitboxComponent" then return entities[id].box end
     end
+end
+function EntityAddComponent2(id,kind,fields)
+    assert(kind=="VariableStorageComponent" and fields._tags=="nh_bfg_actor")
+    entities[id].actorKey=fields
+    return fields
+end
+function EntityAddTag(id,tag) assert(tag=="nh_bfg_actor"); entities[id].marked=true end
+function EntityGetWithTag(tag)
+    assert(tag=="nh_bfg_actor")
+    local result={}
+    for id,e in pairs(entities) do if e.marked then result[#result+1]=id end end
+    return result
 end
 EntityGetFirstComponent=EntityGetFirstComponentIncludingDisabled
 function ComponentGetValue2(c,k) return c[k] end
@@ -119,3 +144,70 @@ wall=true
 EntitySetTransform(orb,2,0)
 ticks(1)
 assert(shots.state.name=="out" and entities[orb].x==0)
+
+-- A wide target overlaps the same wave for several ticks. Each pass gets
+-- exactly one call per damage type, including after reloading the script.
+local inflict=EntityInflictDamage
+for _,factor in ipairs({1.1,4}) do
+    wall=false
+    entities={}
+    newShot()
+    shots.mastery={value_float=factor}
+    target(owner,0,0)
+    target(20,40,0)
+    target(21,150,0)
+    entities[21].box={aabb_min_x=-22,aabb_max_x=22,aabb_min_y=-4,aabb_max_y=4}
+    local passes={out={},["in"]={}}
+    EntityInflictDamage=function(id,amount,kind,...)
+        if id==21 then
+            local pass=assert(passes[shots.state.name])
+            assert(not pass[kind] and math.abs(amount-4*factor)<1e-6)
+            pass[kind]=true
+        end
+        return inflict(id,amount,kind,...)
+    end
+    ticks(12)
+    five(20,0.4*factor)
+    target(22,1,0)
+    ticks(1+72)
+    assert(math.abs(damage[22].DAMAGE_ELECTRICITY-12*factor)<1e-6)
+    ticks(18)
+    script=assert(loadfile("mods/noita_hideout/files/projectiles/bfg_arcs.lua"))
+    ticks(6)
+    five(21,4*factor)
+    ticks(24)
+    five(21,8*factor)
+    assert(shots.state.name=="spent")
+    ticks(3)
+    five(21,8*factor)
+    for _,phase in ipairs({"out","in"}) do
+        local count=0
+        for _ in pairs(passes[phase]) do count=count+1 end
+        assert(count==5)
+    end
+end
+
+-- Save/load can both clear mWhoShot and reuse a former target's numeric ID.
+EntityInflictDamage=inflict
+entities={}
+newShot()
+target(owner,0,0)
+target(22,1,0)
+target(21,145,0)
+entities[21].box={aabb_min_x=-24,aabb_max_x=24,aabb_min_y=-3,aabb_max_y=3}
+ticks(1)
+assert(shots.host.value_int==22)
+entities[32],entities[22]=entities[22],nil
+target(22,400,0)
+ticks(72)
+assert(shots.host.value_int==32 and shots.state.name=="out")
+ticks(15)
+five(21,4)
+entities[31],entities[21]=entities[21],nil
+entities[51],entities[owner]=entities[owner],nil
+owner=51
+shots.projectile.mWhoShot=0
+ticks(9)
+assert(shots.projectile.mWhoShot==owner and not damage[31])
+ticks(24)
+five(31,4)

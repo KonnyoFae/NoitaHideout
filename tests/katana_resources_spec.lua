@@ -225,5 +225,14 @@ assert(state.katanaRewardSeen==2 and credit.value_float==2)
 state.runSerial=state.runSerial+1
 rewards.claim(state,1,commit)
 assert(credit.value_int==0 and credit.value_float==0 and liveCharge==148000 and state.gearRig.item.reserve==30)
+assert(rewards.credit(1,10) and rewards.credit(1,20))
+failCommit=true
+rewards.claim(state,1,commit)
+assert(entities[1].comps.DamageModelComponent.hp==6)
+failCommit=false
+rewards.claim(state,1,commit)
+assert(entities[1].comps.DamageModelComponent.hp==8.5)
+rewards.claim(state,1,commit)
+assert(entities[1].comps.DamageModelComponent.hp==8.5)
 dofile=originalDofile
 print("Katana resources: fixed half-cell threshold, tier capacity, panel values, atomic failures, kill attribution, caps, NO_HEAL and saved cursors passed.")
