@@ -1,5 +1,11 @@
 <Entity>
-    <SpriteComponent image_file="data/particles/explosion_016.xml" emissive="1" additive="1" />
-    <LightComponent r="235" g="175" b="90" radius="14" />
-    <LifetimeComponent lifetime="12" />
+    <SpriteComponent image_file="data/particles/explosion_032.xml" emissive="1" additive="1" />
+    <SpriteComponent _tags="nh_pod_ring" image_file="mods/noita_hideout/files/pod_shockwave.png"
+        offset_x="48" offset_y="48" has_special_scale="1" special_scale_x="0.16" special_scale_y="0.16"
+        emissive="1" additive="1" alpha="0.88" />
+    <LightComponent _tags="nh_pod_light" r="255" g="215" b="145" radius="42" />
+    <VariableStorageComponent _tags="nh_pod_fx_age" value_int="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/pod_open_fx.lua"
+        execute_on_added="1" execute_every_n_frame="1" />
+    <LifetimeComponent lifetime="16" />
 </Entity>

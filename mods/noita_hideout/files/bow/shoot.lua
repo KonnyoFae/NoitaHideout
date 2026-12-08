@@ -25,6 +25,9 @@ function shoot.volley(player,file,x,y,dx,dy,speed,count,spread,configure,notify,
         ComponentSetValue2(a.p,"mWhoShot",player)
         if genome then ComponentSetValue2(a.p,"mShooterHerdId",ComponentGetValue2(genome,"herd_id")) end
         effects.projectile(a.p,factor)
+        if factor and factor~=1 and EntityGetFirstComponentIncludingDisabled(a.id,"VariableStorageComponent","nh_shrapnel") then
+            effects.remember(a.id,factor)
+        end
         if configure then configure(a.id,a.p) end
         GameShootProjectile(player,x,y,x+nx*100,y+ny*100,a.id,notify and i==1 or false)
         ComponentSetValue2(a.v,"mVelocity",nx*speed,ny*speed)

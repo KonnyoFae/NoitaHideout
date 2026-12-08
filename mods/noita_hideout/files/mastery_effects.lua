@@ -1,14 +1,32 @@
 -- Store the caster's bonus on transient effects that outlive their cast.
 local M={}
 local tag="nh_mastery_effect"
+local strikeTag="nh_strike_mastery"
 function M.remember(id,factor)
     if factor and factor~=1 then
-        EntityAddComponent2(id,"VariableStorageComponent",{_tags=tag,value_float=factor})
+        local existing=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent",tag)
+        if existing then
+            ComponentSetValue2(existing,"value_float",factor)
+        else
+            EntityAddComponent2(id,"VariableStorageComponent",{_tags=tag,value_float=factor})
+        end
     end
 end
 function M.read(id)
     local c=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent",tag)
     return c and math.max(1,tonumber(ComponentGetValue2(c,"value_float")) or 1) or 1
+end
+function M.rememberStrike(id,enemyFactor,selfFactor,project)
+    EntityAddComponent2(id,"VariableStorageComponent",{_tags=strikeTag,name=project or "",
+        value_float=enemyFactor or 1,value_string=tostring(selfFactor==nil and 1 or selfFactor)})
+end
+function M.readStrike(id)
+    local c=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent",strikeTag)
+    if not c then return 1,1,"" end
+    local enemy=math.max(1,tonumber(ComponentGetValue2(c,"value_float")) or 1)
+    local self=tonumber(ComponentGetValue2(c,"value_string"))
+    if self==nil then self=1 end
+    return enemy,math.max(0,math.min(1,self)),ComponentGetValue2(c,"name") or ""
 end
 function M.projectile(p,factor)
     if not factor or factor==1 then return end
@@ -26,18 +44,10 @@ end
 local root="mods/noita_hideout/files/projectiles/"
 local deck="data/entities/projectiles/deck/"
 function M.glitter(rank) return root.."katana_glitter_"..rank..".xml" end
-function M.plasmaCloud(rank) return root.."plasma_cloud_lv"..rank..".xml" end
 function M.registerProjectiles()
     local mastery=dofile("mods/noita_hideout/files/weapon_mastery.lua")
-    local cloud=ModTextFileGetContent(root.."plasma_cloud.xml")
     for rank=1,30 do
         local factor=mastery.factorForRank(rank)
-        -- Start from the unscaled template for each rank. The native explosion
-        -- spawns this entity independently of the gun and its shooter.
-        local rankedCloud=cloud:gsub('(damage_to_entities%s*=%s*")([%d%.]+)"',function(prefix,base)
-            return prefix..(tonumber(base)*factor)..'"'
-        end)
-        ModTextFileSetContent(M.plasmaCloud(rank),rankedCloud)
         local shard=root.."katana_shrapnel_"..rank..".xml"
         ModTextFileSetContent(shard,('<Entity><Base file="%sglitter_bomb_shrapnel.xml"><ProjectileComponent><config_explosion damage="%s" never_cache="1" /></ProjectileComponent></Base></Entity>'):format(deck,0.5*factor))
         ModTextFileSetContent(M.glitter(rank),('<Entity><Base file="%sglitter_bomb_explosion.xml"><LoadEntitiesComponent entity_file="%s" /></Base></Entity>'):format(deck,shard))

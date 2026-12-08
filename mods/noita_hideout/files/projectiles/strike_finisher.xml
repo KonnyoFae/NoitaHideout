@@ -1,0 +1,16 @@
+<Entity>
+    <Base file="data/entities/projectiles/deck/rocket.xml">
+        <SpriteComponent image_file="mods/noita_hideout/files/projectiles/strike_finisher_sprite.xml"
+            offset_x="10" offset_y="4.5" rect_animation="fly" emissive="1" />
+        <ProjectileComponent damage="24" muzzle_flash_file="" velocity_sets_rotation="1" velocity_sets_scale="0"
+            friendly_fire="0" explosion_dont_damage_shooter="1">
+            <config_explosion damage="0" explosion_sprite="data/particles/explosion_128.xml"
+                audio_enabled="0" camera_shake="22" ray_energy="2200000" max_durability_to_destroy="11"
+                sparks_count_min="22" sparks_count_max="34" />
+        </ProjectileComponent>
+        <AudioComponent _enabled="0" />
+    </Base>
+    <LightComponent radius="85" r="255" g="145" b="50" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/strike_impact.lua" />
+</Entity>

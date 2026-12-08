@@ -73,7 +73,8 @@ local function launch()
     assert(v.payment.cost==5 and v.payment.stock==(state.resources.supply_logistics or 0))
     tick()
     local call=tick("Right").call
-    assert(call.project=="resupply" and not call.targeted and call.phase=="connecting" and call.connectedAt==frame+60)
+    assert(call.project=="resupply" and not call.targeted and call.phase=="connecting" and call.connectedAt==frame+support.responseFrames("data_link_3","resupply"))
+    assert(support.responseFrames("remote_terminal","resupply")==210 and support.responseFrames("data_link_2","resupply")==147 and support.responseFrames("data_link_3","resupply")==84)
     ctrl=false
     frame=call.connectedAt-2
     assert(tick().call.phase=="connecting" and not next(entities))
@@ -274,4 +275,69 @@ do
     end
     assert(state.resources.intel_logistics==15 and globals["cycle_storm.sites.scan_until"])
     selectRadar(); assert(siteMenu().projectStatus=="radar_active")
+end
+
+-- Verify drop pod landing shockwave, grounded vs midair dust, and hostile-only knockback.
+do
+    local supply=dofile(root.."resupply.lua")
+    local enemies={
+        [10]={x=52,y=10,tags={enemy=true},herd=0,vel={0,0}},
+        [11]={x=30,y=10,tags={enemy=true,nh_reinforcement=true},herd=0,vel={0,0}},
+        [12]={x=48,y=10,tags={enemy=true},herd=0,charmed=true,vel={0,0}},
+        [13]={x=56,y=10,tags={enemy=true},herd=100,vel={0,0}},
+        [14]={x=70,y=10,tags={enemy=true},herd=0,walled=true,vel={0,0}},
+    }
+    local oldGetComp,oldGetVal,oldSetVal=EntityGetFirstComponentIncludingDisabled,ComponentGetValue2,ComponentSetValue2
+    local oldTransform,oldHasTag,oldAlive=EntityGetTransform,EntityHasTag,EntityGetIsAlive
+    function EntityGetInRadiusWithTag(x,y,r,tag)
+        assert(tag=="enemy" and r==44)
+        return {1,10,11,12,13,14}
+    end
+    function EntityGetIsAlive(id) return id==1 or enemies[id]~=nil end
+    function EntityHasTag(id,tag) return enemies[id] and enemies[id].tags[tag] or false end
+    function GameGetGameEffectCount(id,effect) return effect=="CHARM" and enemies[id] and enemies[id].charmed and 1 or 0 end
+    function EntityGetHerdRelation(_,id) return enemies[id] and enemies[id].herd or 0 end
+    function EntityGetFirstHitboxCenter(id) return enemies[id].x,enemies[id].y end
+    function EntityGetTransform(id) return enemies[id] and enemies[id].x or 40, enemies[id] and enemies[id].y or 10 end
+    function RaytraceSurfaces(_,_,tx) return tx==70 end
+    function EntityGetFirstComponentIncludingDisabled(id,kind) return kind=="CharacterDataComponent" and enemies[id] or nil end
+    function ComponentGetValue2(e,field) if field=="mVelocity" then return e.vel[1],e.vel[2] end end
+    function ComponentSetValue2(e,field,vx,vy) if field=="mVelocity" then e.vel={vx,vy} end end
+    assert(supply.landingWave(1,40,10)==1)
+    assert(enemies[10].vel[1]>0 and enemies[10].vel[2]<0)
+    for _,id in ipairs({11,12,13,14}) do assert(enemies[id].vel[1]==0 and enemies[id].vel[2]==0) end
+    EntityGetFirstComponentIncludingDisabled,ComponentGetValue2,ComponentSetValue2=oldGetComp,oldGetVal,oldSetVal
+    EntityGetTransform,EntityHasTag,EntityGetIsAlive=oldTransform,oldHasTag,oldAlive
+
+    local fxScript=assert(loadfile(root.."pod_open_fx.lua"))
+    for _,grounded in ipairs({true,false}) do
+        local age,shakes,sounds,particles,ring,light=0,0,0,{},{special_scale_x=0.16,special_scale_y=0.16,alpha=0.88},{radius=42}
+        local env={
+            GetUpdatedEntityID=function() return 500 end,
+            EntityGetFirstComponentIncludingDisabled=function(_,kind,tag)
+                if tag=="nh_pod_fx_age" then return "age" end
+                if tag=="nh_pod_ring" then return ring end
+                if tag=="nh_pod_light" then return light end
+            end,
+            ComponentGetValue2=function(c,k) return c=="age" and age or c[k] end,
+            ComponentSetValue2=function(c,k,v) if c=="age" then age=v else c[k]=v end end,
+            EntityGetTransform=function() return 40,12 end,
+            GameScreenshake=function(s) assert(s==12); shakes=shakes+1 end,
+            GamePlaySound=function(bank,ev) assert(bank=="data/audio/Desktop/projectiles.bank" and ev=="explosions/magic_rocket_small"); sounds=sounds+1 end,
+            RaytracePlatforms=function() if grounded then return true,40,20 end; return false end,
+            GameCreateCosmeticParticle=function(mat,px,py,cnt,vx,vy) particles[#particles+1]={mat=mat,x=px,y=py,cnt=cnt,vx=vx,vy=vy} end,
+            EntityRefreshSprite=function() end,
+        }
+        setfenv(fxScript,setmetatable(env,{__index=_G}))
+        fxScript()
+        assert(shakes==1 and sounds==1 and age==1)
+        if grounded then
+            assert(#particles==6 and particles[1].mat=="smoke" and particles[1].y==18 and particles[1].vx<0 and particles[4].vx>0)
+        else
+            assert(#particles==16 and particles[1].mat=="smoke")
+        end
+        for _=1,15 do fxScript() end
+        assert(ring.special_scale_x==1 and ring.special_scale_y==1 and ring.alpha==0 and light.radius==4)
+    end
+    print("Pod FX: descent assets, grounded lateral dust, midair puff, shockwave expansion and hostile knockback passed.")
 end

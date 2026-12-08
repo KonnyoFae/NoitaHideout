@@ -1,9 +1,14 @@
 <Entity>
     <Base file="data/entities/projectiles/deck/rocket.xml">
-        <SpriteComponent image_file="data/projectiles_gfx/pipe_bomb.xml" rect_animation="" emissive="1" />
-        <ProjectileComponent damage="16" muzzle_flash_file="" velocity_sets_rotation="1" velocity_sets_scale="0">
-            <config_explosion damage="18" explosion_sprite="data/particles/explosion_064.xml"
-                camera_shake="12" sparks_count_min="18" sparks_count_max="30" />
+        <SpriteComponent image_file="mods/noita_hideout/files/projectiles/strike_shell_sprite.xml"
+            offset_x="8" offset_y="3.5" rect_animation="fly" emissive="1" />
+        <ProjectileComponent damage="12" muzzle_flash_file="" velocity_sets_rotation="1" velocity_sets_scale="0"
+            friendly_fire="0" explosion_dont_damage_shooter="1">
+            <config_explosion damage="0" explosion_sprite="data/particles/explosion_064.xml"
+                audio_enabled="0" camera_shake="12" sparks_count_min="16" sparks_count_max="26" />
         </ProjectileComponent>
+        <AudioComponent _enabled="0" />
     </Base>
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/strike_impact.lua" />
 </Entity>

@@ -461,8 +461,10 @@ local function item_details(slot,model,tr)
     end
     if NHEquipment.links[slot.kind] then
         local device=NHEquipment.links[slot.kind]
-        return {slot.name,tr("剩余部署次数 ","Deployments left ")..(slot.remaining or device.uses).."/"..device.uses,
+        local lines={slot.name,tr("剩余部署次数 ","Deployments left ")..(slot.remaining or device.uses).."/"..device.uses,
             tr(device.noteZh,device.noteEn)}
+        if model and model.bombardmentText then lines[#lines+1]=model.bombardmentText end
+        return lines
     end
     local surgery=NHSurgeryKits.types[slot.kind]
     if surgery then
@@ -1539,6 +1541,10 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         label(body+27,tr("当前：","Now: ")..selected.current)
         if selected.next then label(body+39,tr("升级后：","Next: ")..selected.next) end
         local y=body+51
+        if selected.id=="support" and model.bombardmentText then
+            label(y,model.bombardmentText,gold)
+            y=y+13
+        end
         if #selected.costs>0 then
             label(y,tr("物料  库存 / 所需","Materials  stock / cost"),muted)
             for _,input in ipairs(selected.costs) do

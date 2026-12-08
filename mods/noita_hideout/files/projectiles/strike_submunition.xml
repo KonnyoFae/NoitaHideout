@@ -1,0 +1,25 @@
+<Entity tags="projectile_player,rocket,nh_strike_sfw">
+    <Base file="data/entities/base_projectile.xml">
+        <VelocityComponent gravity_y="0" air_friction="5.5" mass="0.06" terminal_velocity="680" />
+    </Base>
+    <ProjectileComponent speed_min="0" speed_max="0" lifetime="340" damage="16"
+        damage_scaled_by_speed="0" velocity_sets_rotation="0" velocity_sets_scale="0"
+        collide_with_world="1" on_collision_die="1" bounces_left="0"
+        on_death_explode="1" on_lifetime_out_explode="1" on_death_gfx_leave_sprite="0"
+        friendly_fire="0" explosion_dont_damage_shooter="1" muzzle_flash_file="">
+        <config_explosion never_cache="1" damage="0" explosion_radius="16" damage_mortals="0"
+            hole_enabled="1" hole_destroy_liquid="0" ray_energy="900000" max_durability_to_destroy="9"
+            camera_shake="12" explosion_sprite="data/particles/explosion_032.xml"
+            explosion_sprite_additive="1" light_enabled="1" light_r="255" light_g="165" light_b="75"
+            sparks_enabled="1" spark_material="spark_yellow" sparks_count_min="12" sparks_count_max="20"
+            audio_enabled="0" />
+    </ProjectileComponent>
+    <SpriteComponent image_file="mods/noita_hideout/files/projectiles/strike_submunition_sprite.xml"
+        offset_x="6" offset_y="3.5" rect_animation="scan" emissive="1" />
+    <LightComponent radius="28" r="255" g="95" b="50" />
+    <VariableStorageComponent _tags="nh_sfw" name="0" value_int="0" value_float="0" value_string="0.18" />
+    <LuaComponent execute_every_n_frame="2"
+        script_source_file="mods/noita_hideout/files/projectiles/strike_sfw_tick.lua" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/strike_impact.lua" />
+</Entity>

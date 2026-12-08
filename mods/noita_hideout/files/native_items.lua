@@ -171,6 +171,12 @@ function NHNative.registerTranslations()
         labels[#labels+1]={"nh_hideout_"..kind,link.en,link.zh}
         labels[#labels+1]={"nh_hideout_"..kind.."_desc",link.noteEn,link.noteZh}
     end
+    local strikePayloads=dofile("mods/noita_hideout/files/strike_payloads.lua")
+    for id,d in pairs(strikePayloads) do
+        labels[#labels+1]={"nh_hideout_strike_"..id,d.en,d.zh}
+    end
+    labels[#labels+1]={"nh_hideout_strike_minelayer","Minefield mine","布雷地雷"}
+    labels[#labels+1]={"nh_hideout_shrapnel","Shrapnel","破片"}
     local shields=NHShields or dofile("mods/noita_hideout/files/shields.lua")
     for _,kind in ipairs(shields.order) do
         local d=shields.types[kind]

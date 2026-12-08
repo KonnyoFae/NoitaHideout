@@ -720,6 +720,7 @@ local function inventory_view(showWarehouse)
     model.workshopOutput=state.order and state.order.output
     model.affinityPoints=function(species) return NHAffinity.points(state,species) end
     model.masteryText=function(kind) return NHStore.mastery.label(state,kind,lang) end
+    model.bombardmentText=NHStore.mastery.bombardmentSummary(state,lang)
     model.essences={}
     for _,key in ipairs(NHEssences.order) do
         local kind=NHEssences.types[key]

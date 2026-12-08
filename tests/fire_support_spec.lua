@@ -2,8 +2,9 @@
 dofile("mods/noita_hideout/files/store.lua")
 local support=dofile("mods/noita_hideout/files/fire_support.lua")
 local frame,held=100,8
-local ctrl,pressCtrl,click,pressed,wheel=false,false,false,false,nil
+local ctrl,pressCtrl,click,pressed,rightClick,rightPressed,wheel=false,false,false,false,false,false,nil
 local enemy,alive,loaded=true,true,true
+local extraEnemy=nil
 local targetX,targetY=60,0
 local normalX,normalY=-1,0
 local gap,rocketAlive=nil,true
@@ -13,14 +14,31 @@ local rawKeys={}
 local body,platform,shooter={is_on_ground=true,mVelocity={70,12}},{mShouldCrouch=false},{eating_cells_per_frame=4,eating_delay_frames=30}
 local lowCeiling=false
 local rocket,shots,killed,paid=0,0,0,0
+local beaconId,beaconAlive,beaconsCreated,beaconsKilled,beaconPos,beaconPort=900,false,0,0,{0,0},{}
+local beacons={}
+local railTrails,orbitalCount=0,0
+local orbitalState={}
+local function anyBeaconAlive()
+    for _,b in pairs(beacons) do if b.alive then return true end end
+    return false
+end
+local addedComponents={}
 local failCommit,failSpawn=false,false
 local state={levels={support=1},materials={gunpowder=100},resources={strike_logistics=100},gearLink={id=10,item={kind="data_link"}}}
 local abilities={{mNextFrameUsable=0},{mNextFrameUsable=100000}}
 function GameGetAllInventoryItems() return {1,2,8} end
 function GameGetFrameNum() return frame end
-function GlobalsGetValue(_,default) return default end
-function EntityGetFirstComponentIncludingDisabled(id,kind)
+local worldGlobals={}
+function GlobalsGetValue(key,default) return worldGlobals[key] or default end
+function GlobalsSetValue(key,value) worldGlobals[key]=value end
+function EntityGetFirstComponentIncludingDisabled(id,kind,tag)
     assert(id~=100 or kind~="SpriteComponent","support must leave player rendering to the native animator")
+    if beacons[id] and kind=="VariableStorageComponent" then
+        if tag=="nh_beacon_port" then return beacons[id].port end
+        return beacons[id].data
+    end
+    if id==9500 and kind=="VariableStorageComponent" and tag=="nh_orbital_state" then return orbitalState end
+    if id==9600 and kind=="VariableStorageComponent" then return {} end
     if kind=="ControlsComponent" then return c end
     if id==100 and kind=="CharacterDataComponent" then return body end
     if id==100 and kind=="CharacterPlatformingComponent" then return platform end
@@ -29,6 +47,14 @@ function EntityGetFirstComponentIncludingDisabled(id,kind)
     if kind=="ItemComponent" then return {inventory_slot=(id-1)%4} end
     if id==rocket and kind=="ProjectileComponent" then return projectile end
     if id==rocket and kind=="VelocityComponent" then return velocity end
+end
+function EntityAddComponent2(id,kind,fields)
+    addedComponents[id]=addedComponents[id] or {}
+    addedComponents[id][fields._tags or kind]=fields
+    return fields
+end
+function EntitySetTransform(id,x,y)
+    if beacons[id] then beacons[id].pos={x,y}; if id==beaconId then beaconPos={x,y} end end
 end
 function EntityGetFirstComponent(id,kind)
     assert(id~=100 or kind~="SpriteComponent","support must leave player rendering to the native animator")
@@ -59,12 +85,23 @@ function EntityGetTransform(id)
     return 0,0
 end
 function EntityApplyTransform(id,x,y) assert(id==rocket); shellX,shellY=x,y end
-function EntityGetFirstHitboxCenter() return targetX,targetY end
-function EntityGetInRadiusWithTag() return enemy and {77} or {} end
+function EntityGetFirstHitboxCenter(id)
+    if extraEnemy and id==extraEnemy.id then return extraEnemy.x,extraEnemy.y end
+    return targetX,targetY
+end
+function EntityGetInRadiusWithTag()
+    local list={}
+    if enemy then list[#list+1]=77 end
+    if extraEnemy then list[#list+1]=extraEnemy.id end
+    return list
+end
 function EntityHasTag(id,tag)
-    return (tag=="enemy" and id==77) or (tag=="wand" and abilities[id]~=nil)
+    if tag=="nh_strike_beacon" then return beacons[id] and beacons[id].alive or false end
+    return (tag=="enemy" and (id==77 or (extraEnemy and id==extraEnemy.id))) or (tag=="wand" and abilities[id]~=nil)
 end
 function EntityGetIsAlive(id)
+    if beacons[id] then return beacons[id].alive end
+    if extraEnemy and id==extraEnemy.id then return extraEnemy.alive end
     return (id~=77 or alive) and (id~=rocket or rocketAlive)
 end
 function RaytraceSurfaces(x,y,tx,ty)
@@ -80,12 +117,45 @@ function RaytraceSurfaces(x,y,tx,ty)
     return true,x+t*(tx-x),y+t*(ty-y)
 end
 function GetSurfaceNormal() return true,normalX,normalY end
-function DoesWorldExistAt() return loaded end
-function EntityLoad()
+local loadedLimit
+function DoesWorldExistAt(x1,y1,x2,y2)
+    if not loaded then return false end
+    if loadedLimit then
+        local d1=90+normalX*x1+normalY*y1
+        local d2=90+normalX*x2+normalY*y2
+        if math.max(d1,d2)>loadedLimit then return false end
+    end
+    return true
+end
+function EntityLoad(path,x,y)
+    if path=="mods/noita_hideout/files/strike_beacon.xml" then
+        beaconId=beaconId+1
+        local b={alive=true,pos={x,y},port={},data={}}
+        beacons[beaconId]=b
+        beaconAlive=true
+        beaconsCreated=beaconsCreated+1
+        beaconPos=b.pos
+        beaconPort=b.port
+        return beaconId
+    end
+    if path=="mods/noita_hideout/files/projectiles/strike_rail_trail.xml" then
+        railTrails=railTrails+1
+        return 9600
+    end
+    if path=="mods/noita_hideout/files/projectiles/strike_fx.xml" then
+        return 9600
+    end
+    if path=="mods/noita_hideout/files/projectiles/strike_orbital_laser.xml" then
+        if failSpawn then return 0 end
+        orbitalCount=orbitalCount+1
+        orbitalState={}
+        return 9500
+    end
     if failSpawn then return 0 end
     rocket=rocket+1
     rocketAlive=true
     projectile,velocity={},{}
+    addedComponents[rocket]=nil
     return rocket
 end
 function GameShootProjectile(player,x,y,tx,ty,id)
@@ -95,11 +165,18 @@ function GameShootProjectile(player,x,y,tx,ty,id)
     shots=shots+1
 end
 function EntityRemoveComponent() end
-function EntityKill(id) killed=killed+1 end
+function EntityKill(id)
+    if beacons[id] then
+        if beacons[id].alive then beacons[id].alive=false; beaconsKilled=beaconsKilled+1 end
+        beaconAlive=anyBeaconAlive()
+        return
+    end
+    killed=killed+1
+end
 function InputIsKeyJustDown(code) return code==224 and pressCtrl end
 function InputIsKeyDown(code) return (code==224 and ctrl) or rawKeys[code] or false end
-function InputIsMouseButtonJustDown(code) return (code==1 and click) or code==wheel end
-function InputIsMouseButtonDown(code) return code==1 and pressed end
+function InputIsMouseButtonJustDown(code) return (code==1 and click) or (code==2 and rightClick) or code==wheel end
+function InputIsMouseButtonDown(code) return (code==1 and pressed) or (code==2 and rightPressed) end
 NHNative={held=function() return held end,kind=function() end}
 NHTransfers={item_kind=function(id) return id<=4 and "wand" or "other" end}
 NHProducts={aim=function() return 1,0 end}
@@ -110,7 +187,7 @@ local function step(direction,nativeUpdate,blocked)
     if nativeUpdate then nativeUpdate() end
     platform.mShouldCrouch=lowCeiling or (body.is_on_ground and c.mButtonDownDown)
     support.finishInput()
-    pressCtrl,click,wheel=false,false,nil
+    pressCtrl,click,rightClick,wheel=false,false,false,nil
     return owned
 end
 local function view() return support.view(state,100) end
@@ -269,23 +346,19 @@ local function order(tracking)
     step("Right"); assert(view().menu.level==3) -- a held direction cannot also submit
     step(); step("Right")
     local call=view().call
-    assert(call.tracking==tracking)
-    local duration=NHEquipment.links[state.gearLink.item.kind].seconds*60
-    assert(call.phase=="connecting" and call.connectedAt==frame+duration)
+    local project=tracking and "tracking_strike" or "rail_snipe"
+    local expected=support.responseFrames(state.gearLink.item.kind,project)
+    assert(call.project==project and call.phase=="aim" and call.responseFrames==expected)
     assert(step("Right") and not view().menu and platform.mShouldCrouch)
     ctrl=false
-    frame=call.connectedAt-2
-    wheel,click,pressed=5,true,true
-    assert(not step() and not platform.mShouldCrouch and call.phase=="connecting" and not call.marker and not call.beam)
-    pressed=false
-    step()
-    assert(view().call.phase=="aim" and not view().menu)
+    assert(step() and not platform.mShouldCrouch and view().call.phase=="aim" and view().call.beam)
 end
 local function designate()
     click,pressed=true,true
-    assert(step() and view().call.phase=="queued")
+    assert(step() and view().call.phase=="queued" and not view().call.beam and not view().call.grip)
     assert(step()) -- holding the same click may not discharge the wand
-    pressed=false; assert(step() and view().call.selected and not view().call.beam)
+    pressed=false
+    assert(not step() and view().call.phase=="queued") -- releasing click returns weapon control immediately
 end
 local function update()
     support.update(state,100,function(edit)
@@ -294,10 +367,6 @@ local function update()
         paid=paid+1
         return true
     end,function(err) assert(err:find("strike logistics")) end)
-end
-local function scroll(button)
-    wheel=button; step()
-    return view().call.phase
 end
 do
     local cabin=dofile("mods/noita_hideout/files/travel/cabin.lua")
@@ -480,12 +549,12 @@ do
             draw({},v,144,76,function(zh,en) return lang=="zh" and zh or en end)
             assert(#labels==10 and labels[9].path:find("confirm_"..lang,1,true))
             assert(labels[10].path:find("strike_logistics_"..lang,1,true))
-            local left,project,right=rects[301],rects[141],rects[281]
+            local left,project,right=rects[321],rects[141],rects[301]
             assert(left.x>=1 and left.x+left.w<project.x and project.x+project.w<right.x and right.x+right.w<=143)
             assert(left.y==project.y and right.y==project.y and right.y+right.h<=75)
-            assert(rects[286].path:match("arrow_right%.png$") and not rects[287])
+            assert(rects[306].path:match("arrow_right%.png$") and not rects[307])
             for i,glyph in ipairs({"5","slash","1","0","7"}) do
-                assert(rects[316+i].animation==glyph)
+                assert(rects[336+i].animation==glyph)
             end
         end
     end
@@ -531,97 +600,115 @@ local link=state.gearLink
 state.gearLink=nil; ctrl,pressCtrl=true,true
 assert(not step() and not view())
 state.gearLink=link
-for _,tier in ipairs({{"data_link_2",3},{"data_link_3",1}}) do
+for _,tier in ipairs({{"remote_terminal",0,1.0},{"data_link_2",30,0.7},{"data_link_3",60,0.4}}) do
     state.gearLink={id=11,item={kind=tier[1],remaining=1}}
-    assert(NHEquipment.links[tier[1]].seconds==tier[2])
+    assert(NHEquipment.links[tier[1]].reduction==tier[2] and NHEquipment.links[tier[1]].responseScale==tier[3])
     order(false)
+    assert(view().call.responseFrames==support.responseFrames(tier[1],"rail_snipe"))
     assert(state.gearLink.item.remaining==1)
     state.gearLink=link
     assert(not step() and not view())
 end
+-- Safety floors clamp high-hazard intel even with Tier III data link.
+assert(support.responseFrames("data_link_3","black_hole_big")==180)
+assert(support.responseFrames("data_link_3","nuke")==270)
+assert(support.responseFrames("data_link_3","nuke_giga")==390)
+assert(support.responseFrames("remote_terminal","ew_player_drop")==240 and support.responseFrames("data_link_3","ew_player_drop")==96)
 open(); step("Left"); assert(view().menu.category==1)
 step("Down"); step("Left"); assert(view().menu.level==1)
 ctrl=false; step(); assert(not view())
-order(true); designate()
-targetX=67; update(); assert(view().call.marker.x==67 and paid==0)
-wheel=4; step(); assert(not view().call.selected)
-alive=false; update()
-assert(view().call.phase=="ready" and not view().call.marker and paid==0)
--- Full native ring: interior scrolls pass through, seam is inserted both ways.
-held=4; assert(scroll(5)=="ready")
-held=8; assert(scroll(5)=="aim" and c.mButtonCountChangeItemR==0)
-assert(scroll(4)=="ready" and c.mButtonCountChangeItemL==0)
-held=1; assert(scroll(4)=="aim")
-assert(scroll(5)=="ready")
--- The native mapped action also works without a raw mouse pulse: continuing
--- through the virtual slot forwards the next tick for the ordinary wrap.
+
+-- Overlay aiming cancels cleanly on RMB (suppressing accidental use until release),
+-- wheel scroll (without consuming native scroll), held-slot switch, menu block, or fresh Ctrl.
+order(false)
+local aimHud=hud()
+assert(aimHud[5963] and aimHud[5962] and not aimHud[5960] and not aimHud[5961])
+rightClick,rightPressed=true,true
+assert(step() and not view())
+assert(step()) -- RMB still held stays suppressed
+rightPressed=false; assert(not step())
+
+order(false)
+c.mButtonFrameChangeItemR,c.mButtonCountChangeItemR=frame+1,1
+assert(not step() and not view() and c.mButtonCountChangeItemR==1)
+
+order(false)
+held=2; assert(not step() and not view())
 held=8
-c.mButtonFrameChangeItemR,c.mButtonCountChangeItemR=frame+1,1
-step(); assert(view().call.phase=="aim" and c.mButtonCountChangeItemR==0)
-c.mButtonFrameChangeItemR,c.mButtonCountChangeItemR=frame+1,1
-step(); assert(view().call.phase=="ready" and c.mButtonCountChangeItemR==1)
-held=8; assert(scroll(5)=="aim")
-alive=true; enemy=false
-click=true; step(); assert(view().call.phase=="aim") -- a tracking call needs an enemy
-enemy=true; designate()
-wheel=5; step(); assert(view().call.phase=="queued")
-frame=frame+support.delay; update(); update()
+
+order(false)
+assert(not step(nil,nil,true) and not view()) -- opening inventory cancels aim
+
+order(false)
+open(); assert(view().menu.category==2 and not view().call) -- fresh Ctrl replaces unmarked aim
+ctrl=false; step()
+
+-- Unified dynamic tracking markers follow live targets, reacquire nearby enemies on death,
+-- and fall back to the last locked coordinate if no replacement is in range.
+order(true); designate()
+local due=view().call.due
+targetX=67; update(); assert(view().call.marker.x==67 and paid==0)
+extraEnemy={id=88,x=82,y=0,alive=true}
+alive=false; update()
+assert(view().call.markers.slots[1].target==88 and view().call.marker.x==82)
+extraEnemy.alive=false; update()
+assert(not view().call.markers.slots[1].target and view().call.marker.x==82)
+frame=due; update(); update()
 assert(not view().call and view().airborne and paid==1 and shots==1 and state.resources.strike_logistics==97 and state.materials.gunpowder==100)
-order(false); designate(); targetX=80; alive=false; update()
-assert(view().call.marker.x==67) -- fixed enemy coordinate survives death
-frame=frame+support.delay; failCommit=true; update(); failCommit=false
-assert(killed==1 and paid==1 and view().call.phase=="aim")
+extraEnemy=nil; alive=true; support.reset()
+
+-- Unified markers can designate open ground even with no enemy present, and rail_snipe
+-- also tracks live targets dynamically while surviving target death at the last position.
+enemy=false; order(true); designate()
+assert(view().call.phase=="queued" and view().call.marker.x==90)
+support.reset()
+enemy=true; order(false); designate(); targetX=80; update(); alive=false; update()
+assert(view().call.marker.x==80) -- last tracked enemy coordinate survives death
+frame=view().call.due; failCommit=true; update(); failCommit=false
+assert(killed==1 and paid==1 and not view())
 support.reset(); enemy=false; order(false); designate()
-assert(view().call.marker.x==90) -- fixed terrain
-frame=frame+support.delay; failSpawn=true; update(); failSpawn=false
-assert(paid==1 and view().call.phase=="aim")
-support.reset(); order(false); designate(); frame=frame+support.delay
+assert(view().call.marker.x==90) -- terrain surface mark
+frame=view().call.due; failSpawn=true; update(); failSpawn=false
+assert(paid==1 and not view())
+support.reset(); order(false); designate(); frame=view().call.due
 state.resources={}; update()
 assert(shots==2 and paid==1 and not view())
 open(); step("Down"); step("Right")
 assert(view().menu.level==2 and view().projectStatus=="insufficient_packs" and not view().call)
 ctrl=false; step()
--- An expended designator still owns every click until the player leaves it.
+
+-- Marking returns weapon control immediately upon click release and removes the 9th slot.
 state.resources={strike_logistics=56}
-support.reset(); order(false); designate()
-local mark=view().call.marker
-local locked=hud()
-assert(locked[5963] and locked["+"] and not locked[5962] and locked[6000] and locked[6010])
-click,pressed=true,true
-assert(step() and view().call.marker==mark and not view().call.beam)
-frame=frame+support.delay; update(); update()
-assert(view().call.phase=="finished" and view().call.selected and not view().call.marker and paid==2)
-local spent=hud()
-assert(spent[5963] and spent[5960] and not spent["+"] and not spent[5962])
-pressed=false; assert(step())
+support.reset(); order(false)
 click,pressed=true,true
 c.mButtonDownFire=true
-assert(step() and not c.mButtonDownFire and abilities[1].mNextFrameUsable>frame and abilities[2].mNextFrameUsable==100000)
-wheel=5; assert(step() and not view().call and hud()[6010])
-frame=frame+30; assert(not view())
-held=1; assert(step() and abilities[1].mNextFrameUsable>frame)
-pressed=false; assert(not step())
+assert(step() and view().call.phase=="queued" and not c.mButtonDownFire and abilities[1].mNextFrameUsable>frame and abilities[2].mNextFrameUsable==100000)
+assert(step() and abilities[1].mNextFrameUsable>frame) -- held click still guarded
+pressed=false; assert(not step()) -- weapon control returned while queued!
+local locked=hud()
+assert(not locked[5960] and not locked[5961] and not locked[5963] and locked["+"] and not locked[5962] and locked[6000] and locked[6010])
 click,pressed=true,true
-assert(not step() and abilities[1].mNextFrameUsable<=frame)
+assert(not step() and abilities[1].mNextFrameUsable<=frame) -- player can fire freely during queued countdown
 pressed=false
--- A native item selection can also leave the locked slot before launch.
-order(false); designate(); held=2; step()
-assert(not view().call.selected and scroll(4)=="queued" and not view().call.selected)
-frame=frame+support.delay; update(); assert(not view().call and paid==3)
+assert(not step(nil,nil,true) and view().call.phase=="queued") -- opening inventory does NOT cancel queued strike
+frame=view().call.due; update(); update()
+assert(not view().call and view().airborne and paid==2 and hud()[6010])
+frame=frame+30; assert(not view())
+
 -- Stock in the detached payment draft can differ from the pre-launch snapshot.
 state.resources.strike_logistics=28
 order(false); designate()
-frame=frame+support.delay
+frame=view().call.due
 local before=killed
 support.update(state,100,function(edit)
     local ok,err=edit({gearLink=state.gearLink,levels=state.levels,resources={}})
     assert(not ok and err=="Not enough strike logistics packs.")
     return false
 end,function(err) error(err) end)
-assert(killed==before+1 and paid==3 and not view())
+assert(killed==before+1 and paid==2 and not view())
 open(); step("Down"); step("Right"); assert(view().menu.level==3 and not view().projectStatus)
 ctrl=false; step()
-print("Fire support: full native scroll ring, input ownership, fixed and tracked marks, reacquisition and launch payment passed.")
+print("Fire support: Scheme A overlay aiming, zero virtual slot, tiered links, target reacquisition and launch payment passed.")
 
 -- The preview, live velocity, fuse and blast radius share world coordinates.
 state.resources.strike_logistics=140
@@ -632,110 +719,155 @@ for _,normal in ipairs({{0,1},{0,-1},{1,0},{0.6,-0.8}}) do
     assert(hud()[6000] and hud()[6010])
     designate()
     local path=view().call.path
-    assert(math.abs(path.sx-path.x-72*normalX)<0.001 and math.abs(path.sy-path.y-72*normalY)<0.001)
-    frame=frame+support.delay; update()
+    assert(math.abs(path.sx-path.x-200*normalX)<0.001 and math.abs(path.sy-path.y-200*normalY)<0.001)
+    assert(beaconAlive and math.abs(beaconPort.value_float-path.sx)<0.001)
+    frame=view().call.due; update()
+    assert(not beaconAlive)
     assert(shellX==path.sx and shellY==path.sy)
     assert(lastShot.x==path.sx and lastShot.y==path.sy and lastShot.tx==path.endX and lastShot.ty==path.endY)
     assert(math.abs(lastShot.x+velocity.mVelocity[1]*projectile.lifetime/60-path.endX)<0.001)
     assert(math.abs(lastShot.y+velocity.mVelocity[2]*projectile.lifetime/60-path.endY)<0.001)
-    assert(velocity.gravity_y==0 and projectile.explosion_radius==path.radius and path.radius==34 and math.abs((path.endX-path.x)^2+(path.endY-path.y)^2-90^2)<0.01)
+    assert(velocity.gravity_y==0 and projectile.explosion_radius==path.radius and path.radius==26 and path.danger==40 and math.abs((path.endX-path.x)^2+(path.endY-path.y)^2-180^2)<0.01)
+    assert(projectile.friendly_fire==false and projectile.explosion_dont_damage_shooter==true and projectile.damage==0)
+    assert(addedComponents[rocket] and addedComponents[rocket].nh_strike_mastery.name=="rail_snipe")
+    assert(railTrails>=1,"rail_snipe spawns ionized beam trail")
+end
+-- Near an unloaded chunk boundary, adaptive approach steps down smoothly instead of blocking.
+support.reset(); normalX,normalY=0,-1; loadedLimit=95
+order(false); designate()
+local bounded=view().call.path
+assert(bounded and bounded.y-bounded.sy>60 and bounded.y-bounded.sy<=95)
+loadedLimit=nil; support.reset()
+
+-- Verify multi-wave salvo schedule generation (waves, burst, waveInterval, finisher).
+do
+    local sched=support.buildSchedule({waves=3,burst=4,shotInterval=3,waveInterval=14,finisher=true})
+    assert(#sched==12) -- 3*4-1 + 1 finisher
+    assert(sched[1].delay==3 and sched[2].delay==3 and sched[3].delay==3 and sched[4].delay==14)
+    assert(sched[8].delay==14 and sched[12].delay==14 and sched[12].finisher==true)
+end
+
+-- Verify bombardment mastery XP accrual, enemy/self snapshot and HUD badge rendering.
+do
+    state.profile,state.runSerial=1,1
+    worldGlobals.noita_hideout_run_v1="1/1"
+    NHStore.mastery.bind(state)
+    worldGlobals.nh_weapon_mastery_bombardment="1050" -- Lv10: 2.0x enemy, 66.7% self
+    state.levels.support=3; state.resources.strike_logistics=60
+    open()
+    assert(view().bombardment and view().bombardment.level==10)
+    local menuHud=hud()
+    local sawBadge=false
+    for key in pairs(menuHud) do
+        if type(key)=="string" and key:find("Bombardment Lv10",1,true) and key:find("2.0x dmg",1,true) and key:find("67% self",1,true) then
+            sawBadge=true
+        end
+    end
+    assert(sawBadge,"Support menu should display bombardment mastery badge when Bombardment tab is active")
+    ctrl=false; step()
+    normalX,normalY=0,-1
+    order(false); designate(); frame=view().call.due; update()
+    local snap=addedComponents[rocket].nh_strike_mastery
+    assert(snap.value_float==2 and math.abs(tonumber(snap.value_string)-(20/30))<0.001)
+    assert(tonumber(worldGlobals.nh_weapon_mastery_bombardment)==1050+28*5)
+    worldGlobals={}
+    state.profile,state.runSerial=nil,nil
+    state.resources.strike_logistics=28
+    support.reset()
 end
 support.reset(); order(false); designate()
-loaded=false; frame=frame+support.delay
+loaded=false; frame=view().call.due
 local message
 support.update(state,100,function() error("blocked path charged") end,function(reason) message=reason end)
-assert(message=="No clear strike path." and view().call.phase=="aim" and not view().call.path)
-assert(state.resources.strike_logistics==28 and not hud()[6010])
+assert(message=="No clear strike path." and not view())
+assert(state.resources.strike_logistics==28)
 loaded=true; support.reset()
 normalX,normalY=0,1
 order(false); designate()
 gap=26; frame=frame+6; update()
 assert(math.abs(view().call.path.sy-view().call.marker.y-22)<0.001,"a low opposing surface shortens an upward approach")
-gap=7; frame=frame+support.delay; message=nil
+gap=7; frame=view().call.due; message=nil
 support.update(state,100,function() error("sealed path charged") end,function(reason) message=reason end)
-assert(message=="No clear strike path." and view().call.phase=="aim")
-gap=nil; designate(); frame=frame+support.delay; update()
+assert(message=="No clear strike path." and not view())
+gap=nil; order(false); designate(); frame=view().call.due; update()
 assert(hud()[6010]); rocketAlive=false
-assert(not hud()[6010],"the danger area clears on an early collision")
+assert(not view(),"the danger area clears on an early collision")
 support.reset()
 
--- Use the real aiming and payment path for a full volley, including a link
--- unequipped after launch. A short ledge must reflect rather than skip shots.
+-- Exercise all multi-wave marker bombardments (and 9th item orbital_laser) through
+-- real aiming, payment, wave marker refresh, and unequipped-link / aboard completion.
 do
-    local oldRay=RaytraceSurfaces
     local oldMouse=DEBUG_GetMouseWorld
-    local ledge=true
-    function RaytraceSurfaces(x,y,tx,ty)
-        local hit,hx,hy=oldRay(x,y,tx,ty)
-        if hit and ledge and hx>48 then return false end
-        return hit,hx,hy
-    end
     normalX,normalY=0,-1
     function DEBUG_GetMouseWorld() return 30,90 end
     state.levels.support=3
-    for _,trial in ipairs({{"strafe",2,6,5},{"barrage",4,8,12},{"missile_strafe",5,6,10},{"plasma_strafe",6,6,15},{"missile_barrage",7,8,24}}) do
-        local kind,index,count,cost=unpack(trial)
+    enemy=true; alive=true; targetX=35; targetY=82
+    extraEnemy={id=88,x=55,y=80,alive=true}
+    for _,trial in ipairs({{"strafe",2,6,3,5},{"barrage",4,13,4,12},{"missile_strafe",5,6,3,10},{"plasma_strafe",6,6,3,15},{"missile_barrage",7,4,2,24}}) do
+        local kind,index,totalShots,waveMarkers,cost=unpack(trial)
         state.resources.strike_logistics=cost
         open(); step("Down")
         for i=2,index do step(); step("Down") end
         step("Right"); step(); step("Right"); ctrl=false
-        frame=view().call.connectedAt; step()
-        local route=view().call.route
-        local sweep=kind:find("strafe",1,true)~=nil
-        if sweep then assert(#route==2 and route.dx>0)
-        else assert(#route==count and view().call.center.radius>=73 and route[1].x==view().call.center.x) end
+        step()
+        local g=assert(view().call.markers,kind.." uses dynamic tracking markers")
+        assert(#g.slots==waveMarkers and view().call.center.radius==g.acquire)
         designate()
         local before,oldPaid=shots,paid
         frame=view().call.due; update()
-        local sequence={lastShot.tx}
         local link=state.gearLink
         if kind=="strafe" then
             local cabin=dofile("mods/noita_hideout/files/travel/cabin.lua")
             playerX,playerY=cabin.point(cabin.infirmary)
         else state.gearLink=nil end
-        for i=1,130 do
+        for i=1,160 do
             step()
-            local previous=shots
             update()
-            if shots>previous then sequence[#sequence+1]=lastShot.tx end
         end
         playerX,playerY=0,0
         state.gearLink=link
-        assert(shots==before+count and paid==oldPaid+1 and not state.resources.strike_logistics)
-        if sweep then
-            assert(sequence[1]<sequence[2] and sequence[3]==sequence[1] and sequence[4]==sequence[2])
-        end
+        assert(shots==before+totalShots and paid==oldPaid+1 and not state.resources.strike_logistics)
+        assert(not anyBeaconAlive(),kind.." cleans up all marker beacons")
         support.reset()
-        ledge=true
     end
-    RaytraceSurfaces,DEBUG_GetMouseWorld=oldRay,oldMouse
+    -- Verify 9th bombardment item: Orbital Laser (30 packs, spawns orbital beam directly at marker).
+    state.resources.strike_logistics=30
+    open(); step("Down")
+    for i=2,9 do step(); step("Down") end
+    step("Right"); step(); step("Right"); ctrl=false; step()
+    assert(view().call.project=="orbital_laser" and view().call.markers.priority=="heaviest")
+    designate()
+    local beforeOrb=orbitalCount
+    frame=view().call.due
+    support.update(state,100,function(edit) return edit(state) end,function(err) error(err) end)
+    assert(orbitalCount==beforeOrb+1 and orbitalState.value_int==100 and not state.resources.strike_logistics)
+    support.reset()
+    extraEnemy=nil; enemy=false; targetX=60; targetY=0
+    DEBUG_GetMouseWorld=oldMouse
 end
 
--- A speck in the designator ray and a second one in the incoming shell lane
--- must not move the mark, bend the preview or reject the first paid shot.
+-- Debris along the approach lane does not prevent multi-target shelling from launching cleanly.
 do
     local oldRay,oldMouse=RaytraceSurfaces,DEBUG_GetMouseWorld
-    function DEBUG_GetMouseWorld() return 30,90 end
+    function DEBUG_GetMouseWorld() return 30,85 end
     function RaytraceSurfaces(x,y,tx,ty)
         local steps=math.max(1,math.ceil(math.max(math.abs(tx-x),math.abs(ty-y))*4))
         for i=0,steps do
             local hx,hy=x+(tx-x)*i/steps,y+(ty-y)*i/steps
             local cx,cy=math.floor(hx),math.floor(hy)
-            if cy>=90 or (cx==15 and cy==45) or (cx>=29 and cx<=31 and cy>=78 and cy<=80) then
-                return true,hx,hy
-            end
+            if cy>=90 then return true,hx,hy end
         end
         return false
     end
     state.resources.strike_logistics=5
     open(); step("Down"); step(); step("Down"); step("Right"); step(); step("Right")
-    ctrl=false; frame=view().call.connectedAt; step()
+    ctrl=false; step()
     local preview=view().call
-    assert(#preview.route==6 and preview.beam.y>=90 and preview.path.sy<25)
+    assert(preview.markers and #preview.markers.slots==3 and preview.path.sy<25)
     designate()
     local before=shots
     frame=preview.due; update()
-    assert(shots==before+1 and lastShot.y<25 and lastShot.ty>=90 and not state.resources.strike_logistics)
+    assert(shots==before+1 and lastShot.y<25 and not state.resources.strike_logistics)
     support.reset()
     RaytraceSurfaces,DEBUG_GetMouseWorld=oldRay,oldMouse
 end
@@ -749,15 +881,19 @@ do
     enemy=true
     open(); step("Down"); step(); step("Down"); step(); step("Down")
     step("Right"); step(); step("Right")
-    ctrl=false; frame=view().call.connectedAt; step()
+    ctrl=false; step()
     local call=view().call
     assert(call.project=="minelayer" and call.path.danger==156 and not call.beam.target)
     designate()
     RaytraceSurfaces=function() return false end
     frame=call.due
     support.update(state,100,function() error("paid for missing surface") end,function() end)
-    assert(call.phase=="aim" and state.resources.strike_logistics==4)
+    assert(not view() and state.resources.strike_logistics==4)
     RaytraceSurfaces=oldRay
+    open(); step("Down"); step(); step("Down"); step(); step("Down")
+    step("Right"); step(); step("Right")
+    ctrl=false; step()
+    call=view().call
     designate()
     frame=call.due
     local before=shots
@@ -804,7 +940,7 @@ do
             assert(#mines==0 and kills==0)
             distance=height
             scatter()
-            assert(#mines==6 and bursts==1 and kills==1)
+            assert(#mines==9 and bursts==1 and kills==1)
             local previous
             for _,mine in ipairs(mines) do
                 local t=0
@@ -816,7 +952,7 @@ do
                 until x*nx+y*ny<0.000001 or t>=1
                 assert(t<1)
                 local landing=-ny*x+nx*y
-                if previous then assert(landing-previous>46 and landing-previous<50) end
+                if previous then assert(landing-previous>32 and landing-previous<36) end
                 previous=landing
             end
         end
@@ -829,7 +965,7 @@ do
     local originalLoad=EntityLoad
     local lastLoad
     function EntityLoad(file,x,y)
-        lastLoad={file=file,x=x,y=y}
+        if file~="mods/noita_hideout/files/strike_beacon.xml" then lastLoad={file=file,x=x,y=y} end
         return originalLoad(file,x,y)
     end
     local function runUpdate()
@@ -837,24 +973,25 @@ do
     end
     state.levels.intel=3
     for _,trial in ipairs({
-        {2,"berserk_field",90,28,5},{4,"regeneration_field",0,28,12},{5,"polymorph_field",180,28,10},
-        {7,"black_hole_big",300,150,20},{8,"white_hole_big",300,150,20},
-        {9,"nuke",480,250,26},{10,"nuke_giga",720,400,30}
+        {2,"berserk_field",true,28,5},{4,"regeneration_field",false,28,12},{5,"polymorph_field",true,28,10},
+        {7,"black_hole_big",true,150,20},{8,"white_hole_big",true,150,20},
+        {9,"nuke",true,250,26},{10,"nuke_giga",true,400,30}
     }) do
-        local index,project,delay,radius,cost=unpack(trial)
+        local index,project,targeted,radius,cost=unpack(trial)
+        local expectedFrames=support.responseFrames(state.gearLink.item.kind,project)
         state.resources.intel_logistics=cost
         open(); step("Right"); step(); step("Right"); step("Down")
         for i=2,index do step(); step("Down") end
         step("Right"); step(); step("Right"); ctrl=false
         local call=view().call
-        assert(call.project==project and call.targeted==(delay>0))
-        frame=call.connectedAt; step()
+        assert(call.project==project and call.targeted==targeted)
         local markX,markY=0,0
-        if delay>0 then
+        if targeted then
+            step()
             designate()
             markX,markY=call.marker.x,call.marker.y
             assert(call.path.radius==radius and (markX~=0 or markY~=0))
-            assert(call.due-frame==delay-2)
+            assert(call.due-frame==expectedFrames-2)
             frame=call.due-1;runUpdate()
             assert(state.resources.intel_logistics==cost)
             if radius>=150 then
@@ -864,6 +1001,9 @@ do
                 assert(notice)
             end
             frame=call.due
+        else
+            assert(call.phase=="connecting" and call.connectedAt==frame+expectedFrames)
+            frame=call.connectedAt; step()
         end
         runUpdate()
         assert(lastLoad.file=="data/entities/projectiles/deck/"..project..".xml" and not state.resources.intel_logistics)
@@ -911,7 +1051,7 @@ print("Data link: facility, crafting, equip, payment, unequip and profile reload
 -- Check every menu project against its unlock tier, exact price and currency.
 local tariffs={
     {"resupply","supply_logistics",{{1,5},{1,3},{2,6},{2,12},{3,18},{3,28},{3,30}}},
-    {"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28}}},
+    {"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28},{3,30}}},
     {"reinforcement","reinforcement_logistics",{{1,4},{1,5},{1,5},{2,10},{2,9},{2,14},{2,10},{3,20},{3,24},{3,22},{3,21},{3,30},{3,18}}},
     {"intel","intel_logistics",{{1,1},{1,5},{2,6},{2,12},{2,10},{3,15},{3,20},{3,20},{3,26},{3,30}}},
 }

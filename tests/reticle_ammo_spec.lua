@@ -54,8 +54,8 @@ assert(render(ammo).x<400 and shots[1].y<195)
 ammo.menu=true
 assert(not render(ammo))
 ammo.menu=nil
-assert(not render(ammo,{menu={}}) and not render(ammo,{call={selected=true}}))
-assert(render(ammo,{call={selected=false}}))
+assert(not render(ammo,{menu={}}) and not render(ammo,{call={phase="aim"}}))
+assert(render(ammo,{call={phase="queued"}}))
 held=3
 assert(render(ammo).label=="18" and not images[7831])
 uses=0

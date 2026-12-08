@@ -1,5 +1,21 @@
 <Entity tags="nh_supply_pod,teleportable_NOT">
     <SpriteComponent image_file="mods/noita_hideout/files/items/drop_pod.png" offset_x="8" offset_y="8" />
-    <LightComponent r="150" g="215" b="165" radius="18" />
+    <LightComponent r="175" g="225" b="180" radius="26" />
+    <ParticleEmitterComponent offset.y="-7" emitted_material_name="spark_yellow" color="ffffb84a"
+        x_pos_offset_min="-2" x_pos_offset_max="2"
+        x_vel_min="-14" x_vel_max="14" y_vel_min="-70" y_vel_max="-28"
+        count_min="2" count_max="4" lifetime_min="0.06" lifetime_max="0.14"
+        render_ultrabright="1" fade_based_on_lifetime="1" custom_alpha="0.92"
+        emission_interval_min_frames="1" emission_interval_max_frames="1"
+        emit_cosmetic_particles="1" create_real_particles="0" is_emitting="1" />
+    <ParticleEmitterComponent offset.y="-8" emitted_material_name="smoke"
+        x_pos_offset_min="-2" x_pos_offset_max="2"
+        x_vel_min="-10" x_vel_max="10" y_vel_min="-32" y_vel_max="-12"
+        count_min="1" count_max="2" lifetime_min="0.18" lifetime_max="0.36"
+        is_trail="1" trail_gap="2" fade_based_on_lifetime="1" custom_alpha="0.62"
+        emission_interval_min_frames="1" emission_interval_max_frames="1"
+        emit_cosmetic_particles="1" create_real_particles="0" is_emitting="1" />
+    <AudioLoopComponent file="data/audio/Desktop/projectiles.bank"
+        event_name="projectiles/rocket_passby" auto_play="1" />
     <LifetimeComponent lifetime="180" />
 </Entity>

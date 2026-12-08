@@ -1,5 +1,3 @@
-local tile="data/ui_gfx/inventory/quick_inventory_box.png"
-local icon="mods/noita_hideout/files/support_pointer_icon.png"
 local grip="mods/noita_hideout/files/support_pointer_grip.png"
 local pixel="data/ui_gfx/1px_white.png"
 local cardPixel="mods/noita_hideout/files/support_card_pixel.png"
@@ -194,6 +192,36 @@ local function drawCategories(gui,v,lang,px,py,sw,sh)
             drawCard(gui,base+20,center-side-costW*scale,projectTop,costW,activeH,scale,costLabel,true,nil,amount)
         end
     end
+    if v.bombardment and GuiGetTextDimensions and GuiText then
+        local b=v.bombardment
+        local pct=math.floor((b.selfFactor or 1)*100+0.5)
+        local prog=b.next and (" "..b.progress.."/"..b.next) or ""
+        local text=lang=="zh"
+            and string.format("轰炸 Lv%d%s · 伤害 %.1f× · 自伤 %d%%",b.level,prog,b.factor,pct)
+            or string.format("Bombardment Lv%d%s · %.1fx dmg · %d%% self",b.level,prog,b.factor,pct)
+        local bScale=0.8*scale
+        local tw,th=GuiGetTextDimensions(gui,text,bScale)
+        local fullW=GuiGetTextDimensions(gui,text)
+        local bw=math.min(sw-6,math.max(tw,fullW)+8)
+        local bh=th+4
+        local bx=math.max(2,math.min(center-bw/2,sw-bw-2))
+        local by=math.max(2,top-above*scale-bh-3)
+        local function barRect(id,rx,ry,rw,rh,color,alpha)
+            GuiZSetForNextWidget(gui,-79)
+            GuiOptionsAddForNextWidget(gui,GUI_OPTION.NoPositionTween)
+            GuiColorSetForNextWidget(gui,color[1],color[2],color[3],1)
+            GuiImage(gui,id,rx,ry,cardPixel,alpha,rw,rh)
+        end
+        barRect(560,bx+1,by+1,bw-2,bh-2,cardFill,0.94)
+        barRect(561,bx,by,bw,1,cardGold,0.95)
+        barRect(562,bx,by+bh-1,bw,1,cardGold,0.95)
+        barRect(563,bx,by+1,1,bh-2,cardGold,0.95)
+        barRect(564,bx+bw-1,by+1,1,bh-2,cardGold,0.95)
+        GuiZSetForNextWidget(gui,-82)
+        GuiOptionsAddForNextWidget(gui,GUI_OPTION.NoPositionTween)
+        GuiColorSetForNextWidget(gui,0.98,0.85,0.52,1)
+        GuiText(gui,bx+4,by+2,text,bScale)
+    end
     GuiIdPop(gui)
 end
 
@@ -248,14 +276,46 @@ local function zoneNotice(gui,v,sw,row,alert,path,due,tr)
     GuiText(gui,x,y,text)
 end
 
-local function drawPattern(gui,screen,v)
-    local function line(id,x,y,tx,ty)
+local function drawPattern(gui,screen,v,frame)
+    local function line(id,x,y,tx,ty,r,g,b,a)
         x,y=screen(x,y)
         tx,ty=screen(tx,ty)
         local dx,dy=tx-x,ty-y
         GuiOptionsAddForNextWidget(gui,GUI_OPTION.NoPositionTween)
-        GuiColorSetForNextWidget(gui,1,0.47,0.12,1)
-        GuiImage(gui,id,x,y,pixel,0.85,math.sqrt(dx*dx+dy*dy),1,math.atan2(dy,dx))
+        GuiColorSetForNextWidget(gui,r or 1,g or 0.47,b or 0.12,1)
+        GuiImage(gui,id,x,y,pixel,a or 0.85,math.sqrt(dx*dx+dy*dy),1,math.atan2(dy,dx))
+    end
+    if v.markers then
+        local g=v.markers
+        local fission=v.project=="plasma_strafe" or (v.strike and v.strike.project=="plasma_strafe")
+        local cr,cg,cb=fission and 0.15 or 1,fission and 0.95 or 0.47,fission and 0.72 or 0.12
+        for i=0,23 do
+            local a,b=i*math.pi/12,(i+0.78)*math.pi/12
+            line(6200+i,g.cx+g.acquire*math.cos(a),g.cy+g.acquire*math.sin(a),
+                g.cx+g.acquire*math.cos(b),g.cy+g.acquire*math.sin(b),cr,cg,cb,0.68)
+        end
+        local drawnTargets={}
+        local alpha=0.45+0.55*(0.5+0.5*math.cos((frame or 0)/4))
+        for _,slot in ipairs(g.slots) do
+            if not slot.spent then
+                if not slot.target or not drawnTargets[slot.target] then
+                    if slot.target then drawnTargets[slot.target]=true end
+                    local sx,sy=screen(slot.x,slot.y)
+                    if slot.target then
+                        GuiColorSetForNextWidget(gui,fission and 0.15 or 0.25,1,fission and 0.78 or 0.35,alpha)
+                        GuiText(gui,sx-4,sy-6,"+",1.25)
+                        if slot.stackTotal and slot.stackTotal>1 then
+                            GuiColorSetForNextWidget(gui,1,0.92,0.45,0.95)
+                            GuiText(gui,sx+5,sy-6,"x"..slot.stackTotal,0.85)
+                        end
+                    else
+                        GuiColorSetForNextWidget(gui,cr,cg,cb,0.72)
+                        GuiText(gui,sx-3,sy-5,"+")
+                    end
+                end
+            end
+        end
+        return
     end
     if v.center then
         local c=v.center
@@ -263,7 +323,7 @@ local function drawPattern(gui,screen,v)
             local a,b=i*math.pi/12,(i+0.78)*math.pi/12
             line(6200+i,c.x+c.radius*math.cos(a),c.y+c.radius*math.sin(a),c.x+c.radius*math.cos(b),c.y+c.radius*math.sin(b))
         end
-        local nextPoint=v.route[v.index or 1]
+        local nextPoint=v.route and v.route[v.index or 1]
         if nextPoint then line(6224,nextPoint.x-2,nextPoint.y,nextPoint.x+2,nextPoint.y) end
     elseif v.route then
         local route=v.route
@@ -295,9 +355,9 @@ return function(gui,v,sw,sh,tr)
     local function screen(x,y) return (x-cx)*sw/cw,(y-cy)*sh/ch end
     local call=v.call
     local frame=GameGetFrameNum()
-    if v.salvo then drawPattern(gui,screen,v.salvo)
-    elseif call and call.route and call.path and (call.phase=="queued" or call.phase=="aim" and not v.menu) then
-        drawPattern(gui,screen,call)
+    if v.salvo then drawPattern(gui,screen,v.salvo,frame)
+    elseif call and (call.markers or call.route) and call.path and (call.phase=="queued" or call.phase=="aim" and not v.menu) then
+        drawPattern(gui,screen,call,frame)
     end
     if v.airborne then
         local p=v.airborne.path
@@ -328,48 +388,52 @@ return function(gui,v,sw,sh,tr)
     if closest then zoneNotice(gui,v,sw,row,closest.alert,closest.path,nil,tr) end
     if call and call.phase=="connecting" then
         local x,y=screen(v.x,v.y)
-        local seconds=math.max(0,math.ceil((call.connectedAt-frame)/60))
-        local text=string.format(tr("数据链连接中 · %d 秒","Connecting · %d s"),seconds)
+        local seconds=math.max(0,(call.connectedAt-frame)/60)
+        local text=string.format(tr("支援响应中 · %.1f 秒","Support inbound · %.1f s"),seconds)
         if not v.menu then GuiText(gui,x-GuiGetTextDimensions(gui,text)/2,y+12,text) end
     elseif call and call.targeted then
-        local w,h=GuiGetImageDimensions(gui,tile)
-        local sx=(tonumber(MagicNumbersGetValue("UI_BARS_POS_X")) or 0)+8*w+2
-        local sy=tonumber(MagicNumbersGetValue("UI_BARS_POS_Y")) or 0
-        local alpha=1
-        if call.phase=="queued" or call.phase=="finished" then alpha=0.32
-        elseif call.phase=="ready" then alpha=0.65+0.35*math.cos(frame/7) end
-        GuiImage(gui,5960,sx,sy,tile,alpha)
-        local iw,ih=GuiGetImageDimensions(gui,icon)
-        GuiImage(gui,5961,sx+3,sy+3,icon,alpha,(w-6)/iw,(h-6)/ih)
-        if call.selected and call.grip and not v.menu then
-            local g=call.grip
-            local x,y=screen(g.x,g.y)
-            GuiImage(gui,5963,x,y,grip,1,sw/cw,sh/ch,math.atan2(g.dy*sh/ch,g.dx*sw/cw))
-        end
-        if call.phase=="aim" and call.beam and not v.menu then
-            local b=call.beam
-            local x,y=screen(b.sx,b.sy)
-            local tx,ty=screen(b.x,b.y)
-            local dx,dy=tx-x,ty-y
-            local length=math.sqrt(dx*dx+dy*dy)
-            if length>0.01 then
-                local angle=math.atan2(dy,dx)
-                GuiColorSetForNextWidget(gui,1,0.1,0.1,1)
-                GuiImage(gui,5962,x,y,pixel,0.9,length,1,angle)
-                if b.target then
-                    GuiColorSetForNextWidget(gui,1,0.25,0.18,1)
-                    GuiText(gui,tx-3,ty-5,"+")
-                end
-                if b.hit and (not call.tracking or b.target) and not call.path then
-                    GuiColorSetForNextWidget(gui,1,0.55,0.25,1)
-                    GuiText(gui,tx+4,ty+3,tr("弹道受阻","Path blocked"))
+        if call.phase=="aim" and not v.menu then
+            if call.grip then
+                local g=call.grip
+                local x,y=screen(g.x,g.y)
+                GuiImage(gui,5963,x,y,grip,1,sw/cw,sh/ch,math.atan2(g.dy*sh/ch,g.dx*sw/cw))
+            end
+            if call.beam then
+                local b=call.beam
+                local x,y=screen(b.sx,b.sy)
+                local tx,ty=screen(b.x,b.y)
+                local dx,dy=tx-x,ty-y
+                local length=math.sqrt(dx*dx+dy*dy)
+                if length>0.01 then
+                    local angle=math.atan2(dy,dx)
+                    GuiColorSetForNextWidget(gui,1,0.1,0.1,1)
+                    GuiImage(gui,5962,x,y,pixel,0.9,length,1,angle)
+                    if b.target then
+                        GuiColorSetForNextWidget(gui,1,0.25,0.18,1)
+                        GuiText(gui,tx-3,ty-5,"+")
+                    end
+                    if b.hit and (not call.tracking or b.target) and not call.path then
+                        GuiColorSetForNextWidget(gui,1,0.55,0.25,1)
+                        GuiText(gui,tx+4,ty+3,tr("弹道受阻","Path blocked"))
+                    end
                 end
             end
+            local px,py=screen(v.x,v.y)
+            local prompt=string.format(tr("左键标定 · 右键取消 · %.1f秒","LMB mark · RMB cancel · %.1fs"),
+                (call.responseFrames or 60)/60)
+            local pw=GuiGetTextDimensions(gui,prompt)
+            GuiColorSetForNextWidget(gui,0.98,0.85,0.52,1)
+            GuiText(gui,math.max(2,math.min(px-pw/2,sw-pw-2)),math.min(sh-12,py+12),prompt)
         elseif call.phase=="queued" and call.marker then
             local x,y=screen(call.marker.x,call.marker.y)
             local alpha=0.35+0.65*(0.5+0.5*math.cos(frame/4))
             GuiColorSetForNextWidget(gui,0.2,1,0.3,alpha)
             GuiText(gui,x-4,y-6,"+",1.3)
+            if call.due then
+                local remaining=math.max(0,(call.due-frame)/60)
+                GuiColorSetForNextWidget(gui,0.75,1,0.75,0.92)
+                GuiText(gui,x+5,y-5,string.format("%.1fs",remaining))
+            end
         end
     end
     local m=v.menu

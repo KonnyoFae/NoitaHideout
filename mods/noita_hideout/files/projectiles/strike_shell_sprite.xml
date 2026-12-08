@@ -1,0 +1,3 @@
+<Sprite filename="mods/noita_hideout/files/projectiles/strike_shell_sprite.png" offset_x="8" offset_y="3.5" default_animation="fly">
+    <RectAnimation name="fly" pos_x="0" pos_y="0" frame_count="3" frame_width="14" frame_height="7" frame_wait="0.04" frames_per_row="3" loop="1" />
+</Sprite>

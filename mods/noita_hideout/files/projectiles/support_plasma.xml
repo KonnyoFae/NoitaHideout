@@ -1,20 +1,29 @@
-<Entity>
-    <Base file="mods/noita_hideout/files/projectiles/bullet_base.xml">
-        <VelocityComponent terminal_velocity="430" />
-        <SpriteComponent image_file="data/projectiles_gfx/plasmaball_small.xml" rect_animation="fireball"
-            has_special_scale="1" special_scale_x="2" special_scale_y="1" />
-        <ProjectileComponent speed_min="430" speed_max="430" lifetime="65" damage="1.6"
-            muzzle_flash_file="" shoot_light_flash_radius="55" shoot_light_flash_r="130" shoot_light_flash_g="215" shoot_light_flash_b="255">
-            <config_explosion explosion_radius="10" damage="0.6" damage_mortals="1" hole_enabled="0"
-                explosion_sprite="data/particles/explosion_016_plasma.xml" explosion_sprite_additive="1"
-                load_this_entity="mods/noita_hideout/files/projectiles/plasma_cloud.xml"
-                audio_enabled="1" audio_event_name="explosions/magic_rocket_small" />
-        </ProjectileComponent>
+<Entity tags="projectile_player,rocket,nh_explicit_flight_sprite">
+    <Base file="data/entities/base_projectile.xml">
+        <VelocityComponent gravity_y="0" air_friction="-2.5" mass="0.06" terminal_velocity="620" />
     </Base>
-    <LightComponent radius="36" r="110" g="200" b="255" />
-    <ParticleEmitterComponent emitted_material_name="plasma_fading" is_trail="1" trail_gap="0.9"
-        count_min="1" count_max="2" lifetime_min="0.05" lifetime_max="0.10" fade_based_on_lifetime="1"
-        create_real_particles="0" emit_cosmetic_particles="1" is_emitting="1"
-        emission_interval_min_frames="1" emission_interval_max_frames="1" />
-    <AudioComponent file="data/audio/Desktop/projectiles.bank" event_root="player_projectiles/bullet_heavy_fast" />
+    <ProjectileComponent speed_min="250" speed_max="270" lifetime="85" damage="0.8"
+        damage_scaled_by_speed="0" velocity_sets_rotation="1" velocity_sets_scale="0"
+        collide_with_world="1" on_collision_die="1" bounces_left="0"
+        on_death_explode="1" on_lifetime_out_explode="1" on_death_gfx_leave_sprite="0"
+        never_hit_player="1" friendly_fire="0" collide_with_shooter_frames="-1" explosion_dont_damage_shooter="1"
+        muzzle_flash_file="" camera_shake_when_shot="1.5"
+        shoot_light_flash_r="25" shoot_light_flash_g="255" shoot_light_flash_b="192" shoot_light_flash_radius="55">
+        <config_explosion never_cache="1" explosion_radius="10" damage="1.0" damage_mortals="1"
+            hole_enabled="1" hole_destroy_liquid="0" ray_energy="450000" max_durability_to_destroy="8"
+            camera_shake="3.5" explosion_sprite="data/particles/explosion_016_slime.xml"
+            explosion_sprite_additive="1" light_enabled="1" light_r="25" light_g="255" light_b="192"
+            sparks_enabled="1" spark_material="spark_teal" sparks_count_min="10" sparks_count_max="18"
+            audio_enabled="1" audio_event_name="explosions/magic_rocket_small" />
+    </ProjectileComponent>
+    <HomingComponent target_tag="enemy" homing_targeting_coeff="12" homing_velocity_multiplier="1" detect_distance="110" />
+    <SpriteComponent image_file="mods/noita_hideout/files/experimental/fission_rocket_swarm_sprite.xml" emissive="1" />
+    <Base file="mods/noita_hideout/files/experimental/fission_exhaust.xml" />
+    <LightComponent radius="34" r="20" g="255" b="190" />
+    <AudioComponent file="data/audio/Desktop/projectiles.bank" event_root="player_projectiles/bullet_rocket" />
+    <VariableStorageComponent _tags="nh_shrapnel" name="fission" value_int="16" value_float="0.65" value_string="$nh_hideout_heavy_plasma" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/shrapnel_burst.lua" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/fission_rocket_impact.lua" />
 </Entity>

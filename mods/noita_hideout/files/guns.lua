@@ -34,8 +34,10 @@ G.missile_launcher=supportGun("导弹发射器","Missile launcher",12,290,nil,ni
     "追踪弹命中后沿来向继续等离子切割，预装12发","Homing missiles cut forward with plasma on impact. 12 rounds.")
 G.railgun=supportGun("轨道炮","Railgun",20,1800,nil,36,root.."projectiles/support_rail.xml","rail",
     "按住左键蓄力，发射可贯穿敌人和薄层地形的重弹，预装20发","Hold to charge a shot that punches through enemies and thin terrain. 20 rounds.")
-G.heavy_plasma=supportGun("重等离子炮","Heavy plasma cannon",24,430,14,nil,root.."projectiles/support_plasma.xml","plasma",
-    "按住左键连射等离子弹，命中点向八个方向射出短等离子切割束，预装24发","Hold to fire plasma bolts. Each impact sends eight short plasma cutters outwards. 24 rounds.")
+G.heavy_plasma=supportGun("裂解火箭发射器","Fission rocket launcher",24,260,16,nil,root.."projectiles/support_plasma.xml","plasma",
+    "按住左键连发齐射三枚裂解火箭，命中引发爆炸、穿甲破片与范围裂解削抗中毒，预装24发","Hold to auto-fire three-rocket fission salvos that deal blast, AP shrapnel, resistance stripping, and poison. 24 salvos.")
+G.heavy_plasma.volley=3
+G.heavy_plasma.spread=math.rad(14)
 G.bfg=supportGun("BFG","BFG",4,145,nil,nil,root.."projectiles/support_bfg.xml","bfg",
     "光球吞噬地形，吸附敌人并持续电击，向周围释放五属性绿电。冲击波扩张后收回球心，引发核爆。预装4发","The terrain-eating orb latches on and electrocutes its target. Green arcs and both shockwave passes deal five damage types. The returning wave triggers a nuclear blast. Four shots.")
 -- The native quick slot has its own 16px icon. Draw the original texels

@@ -1,0 +1,19 @@
+<Entity tags="ew_no_enemy_sync">
+    <SpriteComponent _tags="nh_strike_ring_fire" _enabled="0"
+        image_file="mods/noita_hideout/files/projectiles/strike_ring_fire.png"
+        offset_x="64" offset_y="64" has_special_scale="1" special_scale_x="0.15" special_scale_y="0.15"
+        emissive="1" additive="1" alpha="0.92" />
+    <SpriteComponent _tags="nh_strike_ring_plasma" _enabled="0"
+        image_file="mods/noita_hideout/files/projectiles/strike_ring_plasma.png"
+        offset_x="64" offset_y="64" has_special_scale="1" special_scale_x="0.15" special_scale_y="0.15"
+        emissive="1" additive="1" alpha="0.92" />
+    <SpriteComponent _tags="nh_strike_ring_fission" _enabled="0"
+        image_file="mods/noita_hideout/files/projectiles/strike_ring_fission.png"
+        offset_x="64" offset_y="64" has_special_scale="1" special_scale_x="0.15" special_scale_y="0.15"
+        emissive="1" additive="1" alpha="0.92" />
+    <LightComponent _tags="nh_strike_light" r="255" g="170" b="85" radius="48" />
+    <VariableStorageComponent _tags="nh_strike_fx" name="fire" value_int="0" value_float="34" value_string="14" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/projectiles/strike_fx.lua"
+        execute_on_added="1" execute_every_n_frame="1" />
+    <LifetimeComponent lifetime="110" />
+</Entity>

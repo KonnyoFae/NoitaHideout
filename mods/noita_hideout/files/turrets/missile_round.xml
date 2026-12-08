@@ -6,8 +6,11 @@
         <ProjectileComponent damage="0.8" speed_min="240" speed_max="240" friction="0" direction_random_rad="0"
             lifetime="100" lifetime_randomness="0" bounces_left="0" on_lifetime_out_explode="0"
             friendly_fire="0" never_hit_player="1" collide_with_shooter_frames="-1" explosion_dont_damage_shooter="1" camera_shake_when_shot="1">
-            <config_explosion explosion_radius="16" damage="0.8" damage_mortals="1" hole_enabled="0" create_cell_probability="0" camera_shake="1" />
+            <config_explosion never_cache="1" explosion_radius="11" damage="0.8" damage_mortals="1" hole_enabled="0" create_cell_probability="0" camera_shake="1" />
         </ProjectileComponent>
     </Base>
+    <VariableStorageComponent _tags="nh_shrapnel" name="he" value_int="16" value_float="0.45" value_string="$nh_reinforcement_missile_turret" />
     <LuaComponent execute_every_n_frame="12" script_source_file="mods/noita_hideout/files/companions/swarm_target.lua" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/shrapnel_burst.lua" />
 </Entity>

@@ -1,8 +1,13 @@
 <Entity>
     <Base file="data/entities/projectiles/deck/rocket.xml">
-        <ProjectileComponent velocity_sets_rotation="1" muzzle_flash_file="" />
+        <ProjectileComponent velocity_sets_rotation="1" muzzle_flash_file="">
+            <config_explosion never_cache="1" explosion_radius="10" />
+        </ProjectileComponent>
     </Base>
     <HomingComponent target_tag="enemy" homing_targeting_coeff="18" homing_velocity_multiplier="1" detect_distance="120" />
+    <VariableStorageComponent _tags="nh_shrapnel" name="ap" value_int="15" value_float="2.2" value_string="$nh_hideout_missile_launcher" />
     <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
         script_source_file="mods/noita_hideout/files/projectiles/missile_impact.lua" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/shrapnel_burst.lua" />
 </Entity>

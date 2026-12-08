@@ -161,4 +161,37 @@ function R.deliver(call,pay)
     if #packs<count then return false,"Supply pod could not open." end
     return false
 end
+function R.landingWave(player,x,y)
+    if not EntityGetInRadiusWithTag then return 0 end
+    local pushed=0
+    local radius=44
+    for _,id in ipairs(EntityGetInRadiusWithTag(x,y,radius,"enemy") or {}) do
+        if id~=player and EntityGetIsAlive(id) and not EntityHasTag(id,"nh_reinforcement") then
+            local charmed=GameGetGameEffectCount and GameGetGameEffectCount(id,"CHARM")>0
+            local friendly=EntityGetHerdRelation and player and EntityGetHerdRelation(player,id)>=40
+            if not charmed and not friendly then
+                local ex,ey
+                if EntityGetFirstHitboxCenter then ex,ey=EntityGetFirstHitboxCenter(id) end
+                if not ex then ex,ey=EntityGetTransform(id) end
+                if ex and (not RaytraceSurfaces or not RaytraceSurfaces(x,y,ex,ey)) then
+                    local dx,dy=ex-x,ey-y
+                    local dist=math.sqrt(dx*dx+dy*dy)
+                    local nx,ny=dist>0.01 and dx/dist or (id%2==0 and 1 or -1),dist>0.01 and dy/dist or -0.5
+                    local power=math.max(0.25,1-dist/(radius+8))
+                    local body=EntityGetFirstComponentIncludingDisabled(id,"CharacterDataComponent")
+                    if body then
+                        local vx,vy=ComponentGetValue2(body,"mVelocity")
+                        ComponentSetValue2(body,"mVelocity",(vx or 0)+nx*150*power,(vy or 0)+math.min(-35,ny*90*power-40*power))
+                        pushed=pushed+1
+                    elseif PhysicsBodyIDGetFromEntity and PhysicsApplyForce and #(PhysicsBodyIDGetFromEntity(id) or {})>0 then
+                        PhysicsApplyForce(id,nx*90*power,-55*power)
+                        pushed=pushed+1
+                    end
+                end
+            end
+        end
+    end
+    return pushed
+end
+
 return R

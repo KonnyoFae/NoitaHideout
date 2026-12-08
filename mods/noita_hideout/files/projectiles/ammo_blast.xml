@@ -1,8 +1,11 @@
 <Entity>
     <Base file="data/entities/projectiles/deck/explosion_light.xml">
         <ProjectileComponent explosion_dont_damage_shooter="1">
-            <config_explosion explosion_radius="16" damage="1" camera_shake="1.5" create_cell_probability="0"
+            <config_explosion never_cache="1" explosion_radius="11" damage="1" camera_shake="1.5" create_cell_probability="0"
                 explosion_sprite="data/particles/explosion_016.xml" sparks_count_min="5" sparks_count_max="12" load_this_entity="" />
         </ProjectileComponent>
     </Base>
+    <VariableStorageComponent _tags="nh_shrapnel" name="he" value_int="16" value_float="0.5" value_string="$nh_hideout_shrapnel" />
+    <LuaComponent execute_every_n_frame="-1" execute_on_removed="1"
+        script_source_file="mods/noita_hideout/files/projectiles/shrapnel_burst.lua" />
 </Entity>

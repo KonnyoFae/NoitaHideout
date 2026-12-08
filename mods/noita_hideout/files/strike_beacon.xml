@@ -1,0 +1,7 @@
+<Entity tags="nh_strike_beacon,ew_no_enemy_sync">
+    <LightComponent _tags="nh_beacon_light" r="255" g="105" b="55" radius="24" />
+    <VariableStorageComponent _tags="nh_beacon_data" name="fire" value_int="0" value_float="32" value_string="90" />
+    <VariableStorageComponent _tags="nh_beacon_port" name="" value_int="0" value_float="0" value_string="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/strike_beacon.lua" execute_every_n_frame="1" />
+    <LifetimeComponent lifetime="960" />
+</Entity>

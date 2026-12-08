@@ -4,23 +4,34 @@ M.sweepTrace=terrain.trace
 local dir="mods/noita_hideout/files/projectiles/"
 local shell=dir.."strike_shell.xml"
 local missile=dir.."strike_missile.xml"
-M.tracking_strike={projectile=shell,radius=34,speed=420,direct=60,blast=30}
-M.strafe={pattern="sweep",projectile=shell,radius=23,speed=380,shots=6,spacing=16,interval=13}
+M.tracking_strike={projectile=shell,radius=18,danger=28,speed=440,direct=24,blast=14,
+    waves=1,burst=3,shotInterval=6,markers=1,acquireRadius=95,chaseRadius=155}
+M.strafe={projectile=shell,radius=15,danger=23,speed=410,
+    waves=2,burst=3,shotInterval=4,waveInterval=14,shots=6,spacing=16,markers=3,acquireRadius=105,chaseRadius=155,fallbackSpread=42}
 M.minelayer={surfaceOnly=true,projectile=dir.."strike_minelayer.xml",radius=0,danger=156,speed=320}
-M.barrage={pattern="area",projectile=shell,radius=26,speed=380,shots=8,spread=47,interval=10}
-M.missile_strafe={pattern="sweep",projectile=missile,radius=25,danger=67,speed=340,shots=6,spacing=18,interval=10}
-M.plasma_strafe={pattern="sweep",projectile=dir.."strike_plasma.xml",radius=19,speed=470,shots=6,spacing=18,interval=9}
-M.missile_barrage={pattern="area",projectile=missile,radius=28,danger=67,speed=340,shots=8,spread=56,interval=9}
-M.rail_snipe={projectile=dir.."strike_rail.xml",radius=34,speed=1800,through=90}
+M.barrage={projectile=shell,radius=17,danger=26,speed=400,
+    waves=3,burst=4,shotInterval=4,waveInterval=16,finisher=true,
+    finisherSpec={projectile=dir.."strike_finisher.xml",radius=28,danger=42,speed=380,payloadId="barrage_finisher"},
+    spread=47,markers=4,acquireRadius=135,chaseRadius=185,fallbackSpread=54}
+M.missile_strafe={projectile=missile,radius=16,danger=67,speed=370,
+    waves=2,burst=3,shotInterval=5,waveInterval=14,shots=6,spacing=18,markers=3,acquireRadius=115,chaseRadius=165,fallbackSpread=46,homing=true}
+M.plasma_strafe={projectile=dir.."strike_plasma.xml",radius=16,danger=26,speed=390,
+    waves=2,burst=3,shotInterval=5,waveInterval=14,shots=6,spacing=18,markers=3,acquireRadius=115,chaseRadius=165,fallbackSpread=48,homing=true}
+M.missile_barrage={projectile=dir.."strike_sfw_carrier.xml",radius=18,danger=67,speed=360,
+    waves=2,burst=2,shotInterval=8,waveInterval=22,spread=56,markers=2,acquireRadius=150,chaseRadius=200,fallbackSpread=62,homing=true}
+M.rail_snipe={projectile=dir.."strike_rail.xml",radius=26,danger=40,speed=1800,through=180,
+    markers=1,acquireRadius=120,chaseRadius=180,priority="heaviest"}
+M.orbital_laser={orbital=true,projectile=dir.."strike_orbital_laser.xml",radius=28,danger=36,speed=1000,
+    markers=1,acquireRadius=140,chaseRadius=220,priority="heaviest"}
 
 -- Fixed intelligence targets use the cursor or the first blocking surface.
 local deck="data/entities/projectiles/deck/"
-M.berserk_field={placed=true,range=240,radius=28,delay=90,projectile=deck.."berserk_field.xml"}
-M.polymorph_field={placed=true,range=240,radius=28,delay=180,projectile=deck.."polymorph_field.xml"}
-M.black_hole_big={placed=true,range=360,radius=150,delay=300,alert={"巨大黑洞","Large black hole"},projectile=deck.."black_hole_big.xml"}
-M.white_hole_big={placed=true,range=360,radius=150,delay=300,alert={"巨大白洞","Large white hole"},projectile=deck.."white_hole_big.xml"}
-M.nuke={range=560,radius=250,speed=420,delay=480,alert={"核弹","Nuke"},projectile=deck.."nuke.xml"}
-M.nuke_giga={range=560,radius=400,speed=420,delay=720,alert={"超级核弹","Giga nuke"},projectile=deck.."nuke_giga.xml"}
+M.berserk_field={placed=true,range=240,radius=28,projectile=deck.."berserk_field.xml"}
+M.polymorph_field={placed=true,range=240,radius=28,projectile=deck.."polymorph_field.xml"}
+M.black_hole_big={placed=true,range=360,radius=150,alert={"巨大黑洞","Large black hole"},projectile=deck.."black_hole_big.xml"}
+M.white_hole_big={placed=true,range=360,radius=150,alert={"巨大白洞","Large white hole"},projectile=deck.."white_hole_big.xml"}
+M.nuke={range=560,radius=250,speed=420,alert={"核弹","Nuke"},projectile=deck.."nuke.xml"}
+M.nuke_giga={range=560,radius=400,speed=420,alert={"超级核弹","Giga nuke"},projectile=deck.."nuke_giga.xml"}
 
 -- Search from the open side of the current surface. A ray that starts in a
 -- raised step can report its own origin as a hit; retry from slightly farther out.
@@ -54,7 +65,8 @@ function M.sweep(spec,first,px,py,last)
     local x,y=first.x,first.y
     local step,missed,maxGap=2,0,6
     local sinceShot=0
-    while #route<spec.shots do
+    local targetCount=spec.shots or ((spec.waves or 1)*(spec.burst or 1))
+    while #route<targetCount do
         local advance=missed+step
         local hx,hy=surfaceAhead(x+dx*advance,y+dy*advance,nx,ny)
         if hx and (hx-x)*dx+(hy-y)*dy>0.4 then
@@ -91,7 +103,8 @@ function M.area(spec,x,y,seed)
         return seed/2147483647
     end
     local points={{x=x,y=y,ox=0,oy=0}}
-    local sectors=spec.shots-1
+    local targetCount=spec.shots or ((spec.waves or 1)*(spec.burst or 1))
+    local sectors=math.max(1,targetCount-1)
     for i=1,sectors do
         local function sample()
             local angle=(i-1+random())*2*math.pi/sectors

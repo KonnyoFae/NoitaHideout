@@ -1,20 +1,22 @@
 # Noita 藏身处模组项目规划
 
-**原始规划基于 0.42.7，旅行与救援已按 0.42.20 更新。** 玩家在矿区搜集法杖、法术和物料，在圣山存下这趟收获，回到母舰整理装备。带回来的资产可以立即用于建设和制造，也可以投入田地、栏舍与后勤，换取下一趟探索所需的物资。操作与配方见[玩家手册](mods/noita_hideout/README_zh.md)。
+**原始规划基于 0.42.7，当前现状表已按 0.50.0 及武器熟练度更新对齐。** 玩家在矿区搜集法杖、法术和物料，在圣山存下这趟收获，回到母舰整理装备。带回来的资产可以立即用于建设和制造，也可以投入田地、栏舍与后勤，换取下一趟探索所需的物资。操作与配方见[玩家手册](mods/noita_hideout/README_zh.md)。
 
 新增多功能武器的注册入口、模式定义、动画接入和验收步骤见[多功能武器开发指南](docs/多功能武器开发指南.md)。
+
+支援交互重构、三级数据链响应机制、独立轰炸熟练度与火力轰炸全线重做设计见[支援与火力轰炸重构规划](docs/支援与火力轰炸重构规划.md)。
 
 ## 当前可以怎么玩
 
 | 部件 | 已接入的玩法与边界 |
 | --- | --- |
 | 领域遗物 | 静滞沙漏将敌人、投射物和独立物理块定在施放处周围 30 秒。自由像素按原版规则运动。无尘掸帚的排斥领域随玩家移动 60 秒，保留完整地形。两件均可手持启动、入库和分解。[遗物表](mods/noita_hideout/files/red_collectibles.lua) |
-| 存取与旅行 | 出生点、圣山、地表地标和母舰共享仓库与工坊。数据链在野外部署十分钟的小型终端，在附近可存取、改杖、返航。月上母舰的控制台按主世界和东西平行世界列出已发现的航点。[终端](mods/noita_hideout/files/terminals/remote.lua) · [旅行网络](mods/noita_hideout/files/travel/network.lua) |
-| 仓储与死亡 | 法杖保留属性、法术顺序与余次，瓶袋保留容量与混合物。仓库、安全箱、存款和五个专用装备槽随档案跨局保存。普通随身物品会随真正死亡而丢失，放在安全箱内的针剂包则保住已扣除用量后的余量。[物品转移](mods/noita_hideout/files/transfers.lua) · [装备槽](mods/noita_hideout/files/shields.lua) · [针剂包结算](mods/noita_hideout/files/pouches.lua) |
-| 工坊与炼金 | 确认制作或升级时即扣料并交付。原版液体、粉末可装卸和按固定配方炼成、分解；红化把点金水等原料接入贤者之石、不死药和后勤资源。17 类精华支持 117 张投射物和 41 张静态投射物的合成与拆解。另有 9 张特殊卡走普通碎片回收。[工坊与配方](mods/noita_hideout/files/store.lua) · [逐卡分类](#原版法术逐卡分类) |
+| 存取与旅行 | 出生点、圣山、冻结避难所东崖、金字塔西麓、湖心岛、天空／地狱商店和母舰共享仓库与工坊，地表地标统一为通讯塔。数据链在野外部署十分钟的小型终端，在附近可存取、改杖、返航。月上母舰控制台按主世界和东西平行世界列出已发现航点，兼容 Deepend 泊位与日夜节奏。[终端](mods/noita_hideout/files/terminals/remote.lua) · [旅行网络](mods/noita_hideout/files/travel/network.lua) |
+| 仓储与死亡 | 法杖保留属性、法术顺序与余次，瓶袋保留容量与混合物，停用外部法术／物料模组后提供缺失提示与原位转换／拆解。仓库、安全箱、存款和五个专用装备槽随档案跨局保存。普通随身物品会随真正死亡而丢失，放在安全箱内的针剂包则保住已扣除用量后的余量。[物品转移](mods/noita_hideout/files/transfers.lua) · [装备槽](mods/noita_hideout/files/shields.lua) · [针剂包结算](mods/noita_hideout/files/pouches.lua) |
+| 工坊与炼金 | 确认制作或升级时即扣料并交付。原版液体、粉末可装卸和按固定配方炼成、分解；红化把点金水等原料接入贤者之石、不死药和后勤资源。20 类精华支持 422 张原版法术的提取与合成，并新增裂解／聚合两系 8 张实验性法术。[工坊与配方](mods/noita_hideout/files/store.lua) · [实验性法术](mods/noita_hideout/files/experimental/spell_framework.lua) · [逐卡分类](#原版法术逐卡分类) |
 | 农牧与战利品 | 最多四块田按局内时间独立收获。鸡牛、蜂箱、凝胶池提供食材或针剂，龙巢寻回物品与金币，猫窝和狗窝带回战利品容器。农产、畜产既能供给食品与医疗，也能投入后勤。普通敌人掉落的行囊、背包和保险盒给外出搜集提供另一条来源。[种植](mods/noita_hideout/files/farming.lua) · [畜牧](mods/noita_hideout/files/livestock.lua) · [战利品](mods/noita_hideout/files/loot_bags.lua) |
 | 医疗与随行 | 绷带与三级医疗包按最大生命恢复，三级手术包另能清除已识别的异常。14 种针剂每支可用五次，提供短时治疗、防护或增益。九位同伴提供攻击、专属免疫、好感赠礼与救援；四张塔罗可以补充装备并触发各自的效果。针剂包与卡片夹均有 4、8、12 格三档。[针剂](mods/noita_hideout/files/injectors.lua) · [同伴](mods/noita_hideout/files/companions.lua) · [塔罗](mods/noita_hideout/files/tarot.lua) |
-| 装备与战斗 | 有可切换模式的左轮、步枪和武装杖，另有封堵、等离子切割、急冻和干扰发射器，以及巡飞弹发射器、智能费洛蒙弹发射器、智能麻醉枪、护盾、弹挂和三种雕像诱饵。遗物链在安全箱内激活原版遗物的持有效果，初始一个插槽，可扩到四个。[枪械](mods/noita_hideout/files/firearms.lua) · [诱饵](mods/noita_hideout/files/turrets.lua) · [遗物链](mods/noita_hideout/files/relics.lua) |
+| 装备与战斗 | 有可切换模式的左轮、步枪、四模式猎杀弓、武装杖与三把太刀（高频振动刀、高频村正、大红遗物龙王），另有封堵、等离子切割、急冻和干扰发射器，以及巡飞弹发射器、智能费洛蒙手枪、智能麻醉枪、护盾、弹挂和三种雕像诱饵。已接入 7 类跨局武器／遗物熟练度、准星弹药显示与装填完成音。遗物链在安全箱内激活原版遗物的持有效果，初始一个插槽，可扩到四个。[枪械](mods/noita_hideout/files/firearms.lua) · [武器熟练度](mods/noita_hideout/files/weapon_mastery.lua) · [诱饵](mods/noita_hideout/files/turrets.lua) · [遗物链](mods/noita_hideout/files/relics.lua) |
 | 支援与救援 | 装备数据链后可呼叫补给、轰炸、机械增援或情报，各自消耗对应资源包。补给站按等级投送预设补给箱，也可投送指定武器。致命伤优先由随行同伴救援，其次是单次保险，再按原版额外生命处理；遇险处的金匣可追回遗落金币。[支援项目](mods/noita_hideout/files/fire_support.lua) · [补给交付](mods/noita_hideout/files/resupply.lua) · [救援](mods/noita_hideout/files/rescue.lua) |
 | 风暴与野外目标 | 每 20 分钟一轮，核心持续 3 分钟。沙漠油钻、雪原炼气塔各有生产、守点和采收过程，产物可分馏、制碎片或出售。运输艇提供可搜刮的货舱和保险柜。情报站可定位已生成的目标，母舰在风暴核心登记船体修复。[风暴调度](mods/noita_hideout/files/storm/runtime.lua) · [设施](mods/noita_hideout/files/storm/sites/stations.lua) · [运输艇](mods/noita_hideout/files/storm/sites/airship.lua) |
 

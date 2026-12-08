@@ -23,14 +23,14 @@ if not motion then
     x,y=hx+3*nx,hy+3*ny
 end
 
--- Aim at six separate points on the marked plane, compensating for the
+-- Aim at nine separate points on the marked plane, compensating for the
 -- scatter projectile's gravity. Shorten the flight under a low ceiling.
 local clearance=math.max(3,(x-hx)*nx+(y-hy)*ny)
 local seconds=math.min(0.6,0.8*math.sqrt(2*clearance/220))
 local dir="mods/noita_hideout/files/projectiles/"
 EntityLoad("mods/noita_hideout/files/pod_open_fx.xml",x,y)
-for i=1,6 do
-    local offset=(i-3.5)*48
+for i=1,9 do
+    local offset=(i-5)*34
     local id=EntityLoad(dir.."mine_scatter.xml",x,y)
     if id and id~=0 then
         local velocity=EntityGetFirstComponentIncludingDisabled(id,"VelocityComponent")

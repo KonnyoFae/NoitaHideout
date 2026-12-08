@@ -1,47 +1,57 @@
--- The virtual slot borrows the fire input, never the player's held entity.
-local S={resource="strike_logistics",delay=90,station="support",shortage="Not enough strike logistics packs.",
+-- Overlay aiming borrows fire input while active and returns control immediately on mark or cancel.
+local S={resource="strike_logistics",station="support",shortage="Not enough strike logistics packs.",
     projects={}}
 local resupply=dofile("mods/noita_hideout/files/resupply.lua")
 local reinforcements=dofile("mods/noita_hideout/files/reinforcements.lua")
 local locations=dofile("mods/noita_hideout/files/storm/sites/locations.lua")
 local cabin=dofile("mods/noita_hideout/files/travel/cabin.lua")
+local masteryEffects=dofile("mods/noita_hideout/files/mastery_effects.lua")
+local strikePayloads=dofile("mods/noita_hideout/files/strike_payloads.lua")
+local strikeMarkers=dofile("mods/noita_hideout/files/strike_markers.lua")
 local recon={resource="intel_logistics",station="intel",shortage="Not enough intel logistics packs."}
 local pricing,services={},{}
 local playerDrop={resource="supply_logistics",shortage=resupply.shortage}
 local playerProjects={"ew_player_drop"}
 local playerCode={"Up","Down","Right","Left","Up"}
-pricing.ew_player_drop={cost=5}
+pricing.ew_player_drop={cost=5,response=4.0,minResponse=1.0}
 services.ew_player_drop=playerDrop
 local function playersVisible() return NHEWReinforce and NHEWReinforce.visible() end
--- Each menu entry carries its unlock tier and its fixed price per call.
+-- Each menu entry carries its unlock tier, fixed price per call, base response seconds and minimum floor.
 local function category(service,entries)
     local order={}
     for i,entry in ipairs(entries) do
-        local id,level,cost=unpack(entry)
+        local id,level,cost,response,minResponse=unpack(entry)
         order[i]=id
         services[id]=service
-        pricing[id]={level=level,cost=cost}
+        pricing[id]={level=level,cost=cost,response=response,minResponse=minResponse}
     end
     S.projects[#S.projects+1]=order
 end
 category(resupply,{
-    {"resupply",1,5},{"heavy_mg",1,3},{"auto_grenade",2,6},{"heavy_plasma",2,12},
-    {"missile_launcher",3,18},{"railgun",3,28},{"bfg",3,30},
+    {"resupply",1,5,3.5,0.8},{"heavy_mg",1,3,3.5,0.8},{"auto_grenade",2,6,4.5,1.0},{"heavy_plasma",2,12,4.5,1.0},
+    {"missile_launcher",3,18,6.0,1.2},{"railgun",3,28,6.0,1.2},{"bfg",3,30,6.0,1.2},
 })
 category(S,{
-    {"tracking_strike",1,3},{"strafe",1,5},{"minelayer",1,4},{"barrage",2,12},{"missile_strafe",2,10},
-    {"plasma_strafe",2,15},{"missile_barrage",3,24},{"rail_snipe",3,28},
+    {"tracking_strike",1,3,2.5,0.8},{"strafe",1,5,3.5,1.0},{"minelayer",1,4,3.5,1.0},{"barrage",2,12,4.5,1.2},
+    {"missile_strafe",2,10,4.5,1.2},{"plasma_strafe",2,15,4.5,1.2},{"missile_barrage",3,24,5.5,1.5},{"rail_snipe",3,28,5.5,1.5},
+    {"orbital_laser",3,30,5.5,1.5},
 })
 category(reinforcements,{
-    {"gun_drone",1,4},{"robot_soldier",1,5},{"mg_turret",1,5},
-    {"repair_drone",2,10},{"robot_spy",2,9},{"missile_crab",2,14},{"chaingun_turret",2,10},
-    {"shield_drone",3,20},{"laser_drone",3,24},{"robot_assassin",3,22},{"robot_monk",3,21},{"necrobot",3,30},
-    {"missile_turret",3,18},
+    {"gun_drone",1,4,3.5,0.8},{"robot_soldier",1,5,3.5,0.8},{"mg_turret",1,5,3.5,0.8},
+    {"repair_drone",2,10,4.5,1.0},{"robot_spy",2,9,4.5,1.0},{"missile_crab",2,14,4.5,1.0},{"chaingun_turret",2,10,4.5,1.0},
+    {"shield_drone",3,20,6.0,1.2},{"laser_drone",3,24,6.0,1.2},{"robot_assassin",3,22,6.0,1.2},{"robot_monk",3,21,6.0,1.2},
+    {"necrobot",3,30,6.0,1.2},{"missile_turret",3,18,6.0,1.2},
 })
 category(recon,{
-    {"recon",1,1},{"berserk_field",1,5},{"enemy_radar",2,6},{"regeneration_field",2,12},{"polymorph_field",2,10},
-    {"site_radar",3,15},{"black_hole_big",3,20},{"white_hole_big",3,20},{"nuke",3,26},{"nuke_giga",3,30},
+    {"recon",1,1,2.5,0.6},{"berserk_field",1,5,3.5,0.8},{"enemy_radar",2,6,2.5,0.6},{"regeneration_field",2,12,2.5,0.6},
+    {"polymorph_field",2,10,3.5,0.8},{"site_radar",3,15,3.5,0.8},{"black_hole_big",3,20,6.0,3.0},{"white_hole_big",3,20,6.0,3.0},
+    {"nuke",3,26,8.0,4.5},{"nuke_giga",3,30,12.0,6.5},
 })
+function S.responseFrames(linkKind,project)
+    local entry=pricing[project]
+    if not entry then return 60 end
+    return NHEquipment.responseFrames(linkKind,entry.response,entry.minResponse)
+end
 local radarScripts={enemy_radar="data/scripts/perks/radar.lua"}
 local function hasRadar(player,project)
     for _,c in ipairs(EntityGetComponent(player,"LuaComponent","perk_component") or {}) do
@@ -49,7 +59,7 @@ local function hasRadar(player,project)
     end
     return #(EntityGetAllChildren(player,"nh_"..project) or {})>0
 end
-local menu,call,owner,releaseFire
+local menu,call,owner,releaseFire,releaseCancel
 local patterns=dofile("mods/noita_hideout/files/strike_patterns.lua")
 local activeZones={}
 local airborne,salvo
@@ -185,9 +195,48 @@ function S.finishInput()
     restoreEating()
 end
 
+local function clearBeacon()
+    if call and call.beacon and EntityGetIsAlive(call.beacon) and EntityHasTag(call.beacon,"nh_strike_beacon") then
+        EntityKill(call.beacon)
+    end
+    if call then
+        if call.markers then strikeMarkers.clearBeacons(call.markers) end
+        call.beacon=nil
+    end
+end
+
 local function closeCall()
+    clearBeacon()
     if call and call.pod and EntityGetIsAlive(call.pod) and EntityHasTag(call.pod,"nh_supply_pod") then EntityKill(call.pod) end
     call=nil
+end
+
+local function syncBeacon(x,y,path)
+    local beacon=call and call.beacon
+    if not beacon or not EntityGetIsAlive(beacon) or not EntityHasTag(beacon,"nh_strike_beacon") then return end
+    if EntitySetTransform then EntitySetTransform(beacon,x,y) end
+    if path then
+        local port=EntityGetFirstComponentIncludingDisabled(beacon,"VariableStorageComponent","nh_beacon_port")
+        if port then
+            ComponentSetValue2(port,"value_float",path.sx)
+            ComponentSetValue2(port,"value_string",tostring(path.sy))
+        end
+    end
+end
+
+local function spawnBeacon(x,y,due,totalFrames,radius,style,path)
+    if not EntityLoad then return end
+    local id=EntityLoad("mods/noita_hideout/files/strike_beacon.xml",x,y)
+    if not id or id==0 or not EntityHasTag(id,"nh_strike_beacon") then return end
+    local data=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent","nh_beacon_data")
+    if data then
+        ComponentSetValue2(data,"name",style or "fire")
+        ComponentSetValue2(data,"value_int",due)
+        ComponentSetValue2(data,"value_float",radius or 32)
+        ComponentSetValue2(data,"value_string",tostring(math.max(1,totalFrames or 90)))
+    end
+    call.beacon=id
+    syncBeacon(x,y,path)
 end
 
 local function aboard(x,y)
@@ -196,18 +245,23 @@ local function aboard(x,y)
     return cabin.inside(x,y) or cabin.wouldEmbed(x,y+1)
 end
 
+local function cancelAim()
+    if call and call.phase=="aim" then closeCall() end
+end
+
 local function cancelOnBoard()
     closeCall()
     closeCommands()
     restoreEating()
-    eatUntilUp=nil
+    eatUntilUp,releaseCancel=nil,nil
 end
 
 function S.reset(keepZones)
     closeCall()
+    if salvo and salvo.markers then strikeMarkers.clearBeacons(salvo.markers) end
     closeCommands()
     restoreEating()
-    owner,releaseFire,airborne,salvo,eatUntilUp=nil,nil,nil,nil,nil
+    owner,releaseFire,releaseCancel,airborne,salvo,eatUntilUp=nil,nil,nil,nil,nil,nil
     if not keepZones then activeZones={} end
     stageKeys={}
     lastWheelStamp={}
@@ -223,55 +277,8 @@ local function wheel(c)
             return key=="ChangeItemR" and 1 or -1
         end
     end
-    if InputIsMouseButtonJustDown(5) then return 1 end
-    if InputIsMouseButtonJustDown(4) then return -1 end
-end
-
--- Intercept only the seam of the native ring. Once inside, reversing returns
--- to the anchor; continuing lets the engine wrap to the opposite end.
-local function atEdge(player,dir,held)
-    if not held then return true end
-    local first,last,lo,hi=nil,nil,math.huge,-math.huge
-    for _,parent in ipairs(EntityGetAllChildren(player) or {}) do
-        if EntityGetName(parent)=="inventory_quick" then
-            for _,id in ipairs(EntityGetAllChildren(parent) or {}) do
-                local item=EntityGetFirstComponentIncludingDisabled(id,"ItemComponent")
-                if item then
-                    local x=ComponentGetValue2(item,"inventory_slot")
-                    local kind=NHNative.kind(id) or NHTransfers.item_kind(id)
-                    local rank=x+(NHFirearms.lane(kind)=="wand" and 0 or 4)
-                    if rank<lo then first,lo=id,rank end
-                    if rank>hi then last,hi=id,rank end
-                end
-            end
-            break
-        end
-    end
-    return held==(dir==1 and last or first)
-end
-
-local function leaveSlot()
-    call.selected,call.anchor,call.enteredFrom,call.beam,call.grip=false,nil,nil,nil,nil
-    if call.phase=="finished" then closeCall()
-    elseif call.phase=="aim" then call.phase,call.path,call.probe="ready",nil,nil end
-end
-
-local function cycle(player,c,dir)
-    local held=NHNative.held(player)
-    local consume
-    if call.selected then
-        consume=call.enteredFrom~=dir
-        leaveSlot()
-    elseif call.phase=="ready" and atEdge(player,dir,held) then
-        call.phase,call.anchor,call.enteredFrom,call.selected="aim",held,dir,true
-        consume=true
-    end
-    if consume then
-        for _,key in ipairs({"ChangeItemR","ChangeItemL"}) do
-            clear(c,key)
-            ComponentSetValue2(c,"mButtonCount"..key,0)
-        end
-    end
+    if InputIsMouseButtonJustDown and InputIsMouseButtonJustDown(5) then return 1 end
+    if InputIsMouseButtonJustDown and InputIsMouseButtonJustDown(4) then return -1 end
 end
 
 local function interval(pos,dir,low,high)
@@ -302,7 +309,7 @@ local function aim(x,y,dx,dy,spec)
     local sweep=spec.pattern=="sweep"
     local trace=sweep and patterns.sweepTrace or RaytraceSurfaces
     local reach=spec.range or 240
-    if spec.range and not GameGetIsGamepadConnected() then
+    if (spec.range or spec.markers) and not GameGetIsGamepadConnected() then
         local mx,my=DEBUG_GetMouseWorld()
         reach=math.min(reach,math.sqrt((mx-x)^2+(my-y)^2))
     end
@@ -327,6 +334,9 @@ local function aim(x,y,dx,dy,spec)
                 target,limit=id,distance
             end
         end
+    end
+    if spec.markers then
+        return {sx=x,sy=y,x=x+dx*limit,y=y+dy*limit,target=target,hit=true}
     end
     return {sx=x,sy=y,x=x+dx*limit,y=y+dy*limit,target=target,hit=target~=nil or hit}
 end
@@ -368,20 +378,32 @@ local function strikePath(x,y,ox,oy,spec)
             nx,ny=dx/length,dy/length
         end
     end
+    local maxApproach=spec.approach or 200
+    local function worldLoaded(ax,ay,bx,by)
+        return DoesWorldExistAt(math.floor(math.min(ax,bx))-1,math.floor(math.min(ay,by))-1,
+            math.ceil(math.max(ax,bx))+1,math.ceil(math.max(ay,by))+1)
+    end
     local function lane(dx,dy)
-        local sx,sy=x+dx*72,y+dy*72
+        local sx,sy=x+dx*maxApproach,y+dy*maxApproach
         local hit,tx,ty=trace(px,py,sx,sy)
-        local length=hit and math.min(72,(tx-x)*dx+(ty-y)*dy-4) or 72
+        local length=hit and math.min(maxApproach,(tx-x)*dx+(ty-y)*dy-4) or maxApproach
         if length<10 then return end
         sx,sy=x+dx*length,y+dy*length
-        if not DoesWorldExistAt(math.floor(math.min(sx,x))-1,math.floor(math.min(sy,y))-1,
-            math.ceil(math.max(sx,x))+1,math.ceil(math.max(sy,y))+1) then return end
+        if not worldLoaded(sx,sy,x,y) then
+            if not worldLoaded(x+dx*10,y+dy*10,x,y) then return end
+            local lo,hi=10,length
+            for _=1,7 do
+                local mid=(lo+hi)*0.5
+                if worldLoaded(x+dx*mid,y+dy*mid,x,y) then lo=mid else hi=mid end
+            end
+            length=lo
+            sx,sy=x+dx*length,y+dy*length
+        end
         -- Trace back to just before impact so the marked solid itself is allowed.
         if trace(sx,sy,x+dx*2,y+dy*2) then return end
         local extra=spec.through or 0
         local endX,endY=x-extra*dx,y-extra*dy
-        if extra>0 and not DoesWorldExistAt(math.floor(math.min(x,endX))-1,math.floor(math.min(y,endY))-1,
-            math.ceil(math.max(x,endX))+1,math.ceil(math.max(y,endY))+1) then return end
+        if extra>0 and not worldLoaded(x,y,endX,endY) then return end
         return {sx=sx,sy=sy,x=x,y=y,endX=endX,endY=endY,frames=math.ceil((length+extra)*60/spec.speed),
             radius=spec.radius,danger=spec.danger,nx=nx,ny=ny}
     end
@@ -411,14 +433,40 @@ local function salvoPath(v)
     return strikePath(m.x,m.y,m.ox,m.oy,v.spec)
 end
 
+local function markerStrikePath(group,spec,slot,scanAll)
+    if slot then
+        local path=strikePath(slot.x,slot.y,slot.ox,slot.oy,spec)
+        if path then return path,slot end
+    end
+    if scanAll then
+        for _,s in ipairs(strikeMarkers.activeSlots(group)) do
+            if s~=slot then
+                local path=strikePath(s.x,s.y,s.ox,s.oy,spec)
+                if path then return path,s end
+            end
+        end
+    end
+    local fallback=strikePath(group.cx,group.cy,group.ox,group.oy,spec)
+    return fallback,slot or strikeMarkers.peek(group)
+end
+
 local function refreshPath(x,y,ox,oy,force,px,py)
     local frame=GameGetFrameNum()
     local memo=call.probe
+    local spec=patterns[call.project]
     if not force and memo and frame-memo.frame<6 and memo.x==x and memo.y==y and memo.ox==ox and memo.oy==oy and memo.px==px and memo.py==py then return end
     call.probe={x=x,y=y,ox=ox,oy=oy,frame=frame,px=px,py=py}
-    local spec=patterns[call.project]
-    if spec.pattern=="area" and call.phase=="aim" then
-        call.route=patterns.area(spec,x,y,call.connectedAt%2147483646+1)
+    if spec.markers then
+        if call.phase=="aim" then
+            call.markers=strikeMarkers.recenter(call.markers,x,y,ox,oy,spec,call.seed,owner)
+        else
+            strikeMarkers.update(call.markers,owner)
+        end
+        call.center={x=call.markers.cx,y=call.markers.cy,radius=call.markers.acquire}
+        local lead=strikeMarkers.peek(call.markers)
+        call.path=markerStrikePath(call.markers,spec,lead)
+    elseif spec.pattern=="area" and call.phase=="aim" then
+        call.route=patterns.area(spec,x,y,call.seed)
         call.center={x=x,y=y,radius=spec.spread+(spec.danger or spec.radius)}
         call.route[1].ox,call.route[1].oy=ox,oy
         call.path=strikePath(x,y,ox,oy,spec)
@@ -430,17 +478,32 @@ local function refreshPath(x,y,ox,oy,force,px,py)
     end
 end
 
-local function rearm()
-    call.due=nil
-    call.phase=call.selected and "aim" or "ready"
-    call.target,call.marker,call.beam,call.path,call.probe=nil,nil,nil,nil,nil
+local function aliveEnemy(id)
+    if not id or id==0 or not EntityGetIsAlive(id) or not EntityHasTag(id,"enemy") then return end
+    local damage=EntityGetFirstComponentIncludingDisabled(id,"DamageModelComponent")
+    if damage and ComponentGetValue2(damage,"hp")<=0 then return end
+    local x,y=EntityGetFirstHitboxCenter(id)
+    if not x or not DoesWorldExistAt(math.floor(x)-1,math.floor(y)-1,math.ceil(x)+1,math.ceil(y)+1) then return end
+    return x,y
+end
+
+local function reacquireTarget(x,y)
+    local best,bestDist,bx,by
+    for _,id in ipairs(EntityGetInRadiusWithTag(x,y,48,"enemy") or {}) do
+        local ex,ey=aliveEnemy(id)
+        if ex then
+            local dist=(ex-x)^2+(ey-y)^2
+            if not bestDist or dist<bestDist then best,bestDist,bx,by=id,dist,ex,ey end
+        end
+    end
+    return best,bx,by
 end
 
 local function projectStatus(state,project)
     local service=services[project]
     if not service then return "no_projects" end
     if not call and salvo and patterns[project] then return "support_busy" end
-    if call then return call.phase=="finished" and "switch_designator" or "support_busy" end
+    if call then return "support_busy" end
     local required=pricing[project].level
     if required and NHStore.level(state,service.station)<required then return "need_station_"..required end
     if project=="site_radar" and locations.active(GameGetFrameNum()) then return "radar_active" end
@@ -470,7 +533,7 @@ local function enterPlayerCode(state,edge)
         if not ticket then menu.entered=0;if reason then GamePrint(reason) end;return end
         local link=state.gearLink
         call={phase="connecting",project="ew_player_drop",linkId=link.id,ticket=ticket,
-            connectedAt=GameGetFrameNum()+60*NHEquipment.links[link.item.kind].seconds}
+            connectedAt=GameGetFrameNum()+S.responseFrames(link.item.kind,"ew_player_drop")}
         menu=nil
     end
 end
@@ -514,10 +577,17 @@ local function browse(c,state)
                 menu.level=3
             else
                 local link=state.gearLink
-                call={phase="connecting",project=project,targeted=patterns[project]~=nil,tracking=project=="tracking_strike",linkId=link.id,
-                    weapon=services[project]==resupply and project~="resupply" and project or nil,
-                    tier=project=="resupply" and NHStore.level(state,"resupply") or nil,
-                    connectedAt=GameGetFrameNum()+60*NHEquipment.links[link.item.kind].seconds}
+                local targeted=patterns[project]~=nil
+                local frames=S.responseFrames(link.item.kind,project)
+                if targeted then
+                    call={phase="aim",project=project,targeted=true,tracking=false,linkId=link.id,
+                        responseFrames=frames,seed=GameGetFrameNum()%2147483646+1}
+                else
+                    call={phase="connecting",project=project,targeted=false,linkId=link.id,
+                        weapon=services[project]==resupply and project~="resupply" and project or nil,
+                        tier=project=="resupply" and NHStore.level(state,"resupply") or nil,
+                        connectedAt=GameGetFrameNum()+frames}
+                end
                 menu=nil
             end
         end
@@ -544,7 +614,7 @@ function S.input(state,player,blocked)
     if onBoard and (call or commandLink or eatUntilUp) then cancelOnBoard() end
     local c=EntityGetFirstComponentIncludingDisabled(player,"ControlsComponent")
     if blocked or not c or ComponentGetValue2(c,"enabled")==false then
-        closeCommands(); eatUntilUp=nil; return false
+        cancelAim(); closeCommands(); eatUntilUp,releaseCancel=nil,nil; return false
     end
     if opening and onBoard then
         GamePrint(GameTextGetTranslatedOrNot("$nh_support_disabled_aboard"))
@@ -556,6 +626,7 @@ function S.input(state,player,blocked)
     end
     if commandLink and (not InputIsKeyDown(224) or commandLink~=state.gearLink.id) then closeCommands() end
     if opening then
+        cancelAim()
         commandLink=state.gearLink.id
         menu={level=1,category=2,fresh=true}
     end
@@ -563,43 +634,62 @@ function S.input(state,player,blocked)
     if commandLink then
         if menu then browse(c,state) end
         holdStance(player,c)
-    elseif call and call.targeted then
-        if call.phase=="connecting" and GameGetFrameNum()>=call.connectedAt then
-            call.phase,call.anchor,call.selected="aim",NHNative.held(player),true
+    elseif call and call.phase=="aim" then
+        if not call.aimReady then
+            call.aimReady=true
+            call.anchor=NHNative.held(player)
+            for _,key in ipairs({"ChangeItemR","ChangeItemL"}) do
+                lastWheelStamp[key]=ComponentGetValue2(c,"mButtonFrame"..key)
+            end
         end
-        owned=call.selected==true
-        if call.selected and NHNative.held(player)~=call.anchor then
-            leaveSlot()
-        elseif call.phase~="connecting" then
-            local dir=wheel(c)
-            if dir then cycle(player,c,dir) end
-        end
-        if call and call.selected then
+        local rightDown=(InputIsMouseButtonJustDown and InputIsMouseButtonJustDown(2))
+            or ComponentGetValue2(c,"mButtonDownFire2")==true
+        if rightDown then
+            closeCall()
+            releaseCancel=true
+            owned=true
+        elseif NHNative.held(player)~=call.anchor or wheel(c)~=nil then
+            closeCall()
+        else
             owned=true
             local x,y,dx,dy=handRay(player)
             if x then call.grip={x=x,y=y,dx=dx,dy=dy} end
-            if call.phase=="aim" then call.beam=x and aim(x,y,dx,dy,patterns[call.project]) end
+            call.beam=x and aim(x,y,dx,dy,patterns[call.project])
             local b=call.beam
             if b and b.hit and (not call.tracking or b.target) then
-                local x,y=b.x,b.y
+                local mx,my=b.x,b.y
                 local ox,oy=-dx*3,-dy*3
-                if b.target then x,y=EntityGetFirstHitboxCenter(b.target); ox,oy=0,0 end
+                if b.target then mx,my=EntityGetFirstHitboxCenter(b.target); ox,oy=0,0 end
                 local px,py=EntityGetTransform(player)
-                refreshPath(x,y,ox,oy,false,px,py)
+                refreshPath(mx,my,ox,oy,false,px,py)
                 if InputIsMouseButtonJustDown(1) and call.path then
-                    call.phase,call.target,call.marker="queued",b.target,{x=x,y=y,ox=ox,oy=oy}
-                    call.due=GameGetFrameNum()+(patterns[call.project].delay or S.delay)
-                    call.beam=nil
+                    local spec=patterns[call.project]
+                    call.phase,call.target,call.marker="queued",b.target,{x=mx,y=my,ox=ox,oy=oy}
+                    call.due=GameGetFrameNum()+call.responseFrames
+                    call.beam,call.grip,call.anchor,call.aimReady=nil,nil,nil,nil
+                    releaseFire=true
+                    local payload=strikePayloads[call.project]
+                    local style=payload and payload.fx or (spec.fx or "fire")
+                    if spec.markers then
+                        call.markers=strikeMarkers.recenter(call.markers,mx,my,ox,oy,spec,call.seed,player)
+                        call.center={x=call.markers.cx,y=call.markers.cy,radius=call.markers.acquire}
+                        local lead=strikeMarkers.peek(call.markers)
+                        if lead then call.marker.x,call.marker.y=lead.x,lead.y end
+                        strikeMarkers.syncBeacons(call.markers,call.due,call.responseFrames,spec.danger or spec.radius,style,call.path)
+                    else
+                        spawnBeacon(mx,my,call.due,call.responseFrames,call.center and call.center.radius or call.path.danger or call.path.radius,style,call.path)
+                    end
                 end
-            elseif call.phase=="aim" then
-                call.path,call.probe,call.route,call.center=nil,nil,nil,nil
+            else
+                call.path,call.probe,call.route,call.center,call.markers=nil,nil,nil,nil,nil
             end
         end
     end
     if commandLink or eatUntilUp then blockEating(player,c) end
     if owned and InputIsMouseButtonDown(1) then releaseFire=true end
     if not InputIsMouseButtonDown(1) then releaseFire=false end
-    if owned or releaseFire then
+    if releaseCancel and not InputIsMouseButtonDown(2) then releaseCancel=false end
+    if owned or releaseFire or releaseCancel then
         -- Native switching can equip another wand later in this same frame.
         -- Keep the held click from casting it even if the engine resamples Fire.
         if releaseFire then
@@ -656,7 +746,56 @@ local function scan(player,project,pay,report)
     end
 end
 
-local function launchRound(player,path,spec)
+local function buildSchedule(spec)
+    local list={}
+    if spec.waves and spec.burst then
+        local shotGap=spec.shotInterval or spec.interval or 4
+        local waveGap=spec.waveInterval or 14
+        for w=1,spec.waves do
+            for b=1,spec.burst do
+                if not (w==1 and b==1) then
+                    list[#list+1]={delay=b==1 and waveGap or shotGap,newWave=b==1}
+                end
+            end
+        end
+        if spec.finisher then list[#list+1]={delay=waveGap,finisher=true,newWave=true,waveCount=1,priority="heaviest"} end
+    elseif spec.shots and spec.shots>1 then
+        for _=2,spec.shots do list[#list+1]={delay=spec.interval or 10} end
+    end
+    return list
+end
+S.buildSchedule=buildSchedule
+
+local function spawnRailTrail(path)
+    if not EntityLoad or not path then return end
+    local dx,dy=(path.endX or path.x)-path.sx,(path.endY or path.y)-path.sy
+    local length=math.sqrt(dx*dx+dy*dy)
+    if length<4 then return end
+    local angle=math.atan2(dy,dx)
+    local trail=EntityLoad("mods/noita_hideout/files/projectiles/strike_rail_trail.xml",path.sx,path.sy)
+    if trail and trail~=0 then
+        if EntitySetTransform then EntitySetTransform(trail,path.sx,path.sy,angle) end
+        local cfg=EntityGetFirstComponentIncludingDisabled(trail,"VariableStorageComponent","nh_rail_trail")
+        if cfg then
+            ComponentSetValue2(cfg,"value_float",length)
+            ComponentSetValue2(cfg,"value_string",tostring(angle))
+        end
+    end
+end
+
+local function launchRound(player,path,spec,strike,targetId)
+    if spec.orbital then
+        local id=EntityLoad(spec.projectile,path.x,path.y)
+        if not id or id==0 then return end
+        local orbState=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent","nh_orbital_state")
+        if not orbState then EntityKill(id); return end
+        ComponentSetValue2(orbState,"value_int",player)
+        ComponentSetValue2(orbState,"value_float",targetId or 0)
+        if strike and EntityAddComponent2 then
+            masteryEffects.rememberStrike(id,strike.enemyFactor or 1,strike.selfFactor,strike.project)
+        end
+        return {id=id,component=orbState,path=path,expires=GameGetFrameNum()+420}
+    end
     local id=EntityLoad(spec.projectile,path.sx,path.sy)
     if not id or id==0 then return end
     local shot=EntityGetFirstComponentIncludingDisabled(id,"ProjectileComponent")
@@ -684,19 +823,96 @@ local function launchRound(player,path,spec)
     -- A contact payload must cross the marked surface before its flight timer expires.
     ComponentSetValue2(shot,"lifetime",path.frames+(spec.surfaceOnly and 3 or 0))
     ComponentObjectSetValue2(shot,"config_explosion","explosion_radius",path.radius)
-    if spec.direct then ComponentSetValue2(shot,"damage",spec.direct) end
-    if spec.blast then ComponentObjectSetValue2(shot,"config_explosion","damage",spec.blast) end
+    if spec.homing and targetId and targetId~=0 and EntityGetIsAlive(targetId) and EntityAddComponent2 then
+        EntityAddComponent2(id,"HomingComponent",{target_tag="nh_strike_no_auto",predefined_target=targetId,
+            detect_distance=220,homing_targeting_coeff=36,homing_velocity_multiplier=1})
+    end
+    local enemyFactor=strike and strike.enemyFactor or 1
+    if strike then
+        local payloadId=spec.payloadId or strike.project
+        ComponentSetValue2(shot,"friendly_fire",false)
+        ComponentSetValue2(shot,"explosion_dont_damage_shooter",true)
+        if spec.direct then
+            ComponentSetValue2(shot,"damage",spec.direct*enemyFactor)
+        else
+            local baseDirect=ComponentGetValue2(shot,"damage")
+            if baseDirect and baseDirect>0 and enemyFactor~=1 then
+                ComponentSetValue2(shot,"damage",baseDirect*enemyFactor)
+            end
+        end
+        if strikePayloads[payloadId] then
+            ComponentObjectSetValue2(shot,"config_explosion","damage",0)
+        elseif spec.blast then
+            ComponentObjectSetValue2(shot,"config_explosion","damage",spec.blast*enemyFactor)
+        end
+        if EntityAddComponent2 then
+            masteryEffects.rememberStrike(id,enemyFactor,strike.selfFactor,payloadId)
+            if enemyFactor~=1 then masteryEffects.remember(id,enemyFactor) end
+        end
+    else
+        if spec.direct then ComponentSetValue2(shot,"damage",spec.direct) end
+        if spec.blast then ComponentObjectSetValue2(shot,"config_explosion","damage",spec.blast) end
+    end
     return {id=id,component=shot,path=path,expires=GameGetFrameNum()+path.frames+2}
 end
 
+local function playSounds(list,x,y)
+    if not list or not GamePlaySound then return end
+    for _,cue in ipairs(list) do GamePlaySound(cue[1],cue[2],x,y) end
+end
+
 local function advanceSalvo(player)
-    if not salvo or GameGetFrameNum()<salvo.due then return end
-    if salvo.index>salvo.spec.shots then salvo=nil; return end
-    local path=salvoPath(salvo)
-    if path then airborne=launchRound(player,path,salvo.spec) or airborne end
+    if not salvo then return end
+    if salvo.markers then
+        strikeMarkers.update(salvo.markers,player)
+        local payload=salvo.strike and strikePayloads[salvo.strike.project]
+        local style=payload and payload.fx or (salvo.spec.fx or "fire")
+        strikeMarkers.syncBeacons(salvo.markers,salvo.due,salvo.spec.interval or salvo.spec.shotInterval or 10,salvo.spec.danger or salvo.spec.radius,style,nil)
+    end
+    if GameGetFrameNum()<salvo.due then return end
+    local step=salvo.schedule[salvo.step]
+    if not step then
+        if salvo.markers then strikeMarkers.clearBeacons(salvo.markers) end
+        salvo=nil
+        return
+    end
+    local roundSpec=step.finisher and salvo.spec.finisherSpec or salvo.spec
+    local path,targetId
+    if salvo.markers then
+        local slot=strikeMarkers.peek(salvo.markers)
+        local usedSlot
+        path,usedSlot=markerStrikePath(salvo.markers,roundSpec,slot,true)
+        if usedSlot then
+            targetId=usedSlot.target
+            strikeMarkers.consume(salvo.markers,usedSlot.index)
+        end
+    else
+        path=step.finisher and strikePath(salvo.origin.x,salvo.origin.y,salvo.origin.ox,salvo.origin.oy,roundSpec) or salvoPath(salvo)
+    end
+    if path then
+        local fired=launchRound(player,path,roundSpec,salvo.strike,targetId)
+        if fired then
+            airborne=fired
+            local payloadId=roundSpec.payloadId or (salvo.strike and salvo.strike.project)
+            local payload=payloadId and strikePayloads[payloadId]
+            if payload then playSounds(payload.launchSounds,path.sx,path.sy) end
+        end
+    end
     salvo.index=salvo.index+1
-    salvo.due=GameGetFrameNum()+salvo.spec.interval
-    if salvo.index>salvo.spec.shots and airborne then salvo.due=airborne.expires end
+    salvo.step=salvo.step+1
+    local nextStep=salvo.schedule[salvo.step]
+    if nextStep then
+        if salvo.markers and (nextStep.newWave or #strikeMarkers.activeSlots(salvo.markers)==0) then
+            strikeMarkers.nextWave(salvo.markers,player,nextStep.waveCount or salvo.spec.markers or salvo.spec.burst,nextStep.priority or salvo.spec.priority)
+        end
+        salvo.due=GameGetFrameNum()+nextStep.delay
+    elseif airborne then
+        if salvo.markers then strikeMarkers.clearBeacons(salvo.markers) end
+        salvo.due=airborne.expires
+    else
+        if salvo.markers then strikeMarkers.clearBeacons(salvo.markers) end
+        salvo=nil
+    end
 end
 
 function S.update(state,player,commit,report)
@@ -712,7 +928,7 @@ function S.update(state,player,commit,report)
         return commit(function(draft) return S.pay(draft,order.linkId,order.project,order.tier) end)
     end
     local redirect=service==playerDrop and call.ticket and call.ticket.redirect
-    if not redirect and not call.paid and call.phase~="finished" and (state.resources[service.resource] or 0)<pricing[call.project].cost then
+    if not redirect and not call.paid and (state.resources[service.resource] or 0)<pricing[call.project].cost then
         closeCall()
         report(service.shortage)
         return
@@ -748,7 +964,10 @@ function S.update(state,player,commit,report)
                 local ok,err
                 if service==resupply then ok,err=resupply.deliver(call,pay)
                 else ok=reinforcements.deploy(player,call,pay,report) end
-                if ok then EntityLoad("mods/noita_hideout/files/pod_open_fx.xml",call.x,call.y) end
+                if ok then
+                    EntityLoad("mods/noita_hideout/files/pod_open_fx.xml",call.x,call.y)
+                    resupply.landingWave(player,call.x,call.y)
+                end
                 closeCall()
                 if err then report(err) end
             elseif result=="failed" then
@@ -760,51 +979,91 @@ function S.update(state,player,commit,report)
     end
     if call.phase~="queued" then return end
     local m=call.marker
-    if call.tracking then
-        local id=call.target
-        if not EntityGetIsAlive(id) or not EntityHasTag(id,"enemy") then rearm(); return end
-        local damage=EntityGetFirstComponentIncludingDisabled(id,"DamageModelComponent")
-        if damage and ComponentGetValue2(damage,"hp")<=0 then rearm(); return end
-        local x,y=EntityGetFirstHitboxCenter(id)
-        if not x or not DoesWorldExistAt(math.floor(x)-1,math.floor(y)-1,math.ceil(x)+1,math.ceil(y)+1) then rearm(); return end
-        m.x,m.y=x,y
-    end
     local due=GameGetFrameNum()>=call.due
     local spec=patterns[call.project]
-    if spec.shots then
-        if not due then return end
+    local firstSlot
+    if spec.markers and call.markers then
+        strikeMarkers.update(call.markers,player)
+        local lead=strikeMarkers.peek(call.markers)
+        if lead then m.x,m.y=lead.x,lead.y end
+        local now=GameGetFrameNum()
+        if due or not call.path or not call.pathFrame or now-call.pathFrame>=6 then
+            call.path,firstSlot=markerStrikePath(call.markers,spec,lead,due)
+            call.pathFrame=now
+        else
+            firstSlot=lead
+        end
+        if not due then
+            local payload=strikePayloads[call.project]
+            local style=payload and payload.fx or (spec.fx or "fire")
+            strikeMarkers.syncBeacons(call.markers,call.due,call.responseFrames,spec.danger or spec.radius,style,call.path)
+            return
+        end
+    elseif spec.shots or spec.waves then
+        if not due then syncBeacon(m.x,m.y,call.path); return end
         local p=call.route[1]
         call.path=strikePath(p.x,p.y,p.ox,p.oy,spec)
-    else refreshPath(m.x,m.y,m.ox,m.oy,due) end
-    if not due then return end
+    else
+        refreshPath(m.x,m.y,m.ox,m.oy,due)
+        if not due then syncBeacon(m.x,m.y,call.path); return end
+    end
     local path=call.path
-    if not path then rearm(); report("No clear strike path."); return end
-    local shot=launchRound(player,path,spec)
-    if not shot then rearm(); return end
-    local rejected=false
+    if not path then closeCall(); report("No clear strike path."); return end
+    local strike
+    if service==S then
+        local rank=NHStore and NHStore.mastery and NHStore.mastery.bombardmentRank() or 0
+        strike={project=call.project,rank=rank,
+            enemyFactor=NHStore and NHStore.mastery and NHStore.mastery.factorForRank(rank) or 1,
+            selfFactor=NHStore and NHStore.mastery and NHStore.mastery.selfDamageFactorForRank(rank) or 1}
+    end
+    local shot=launchRound(player,path,spec,strike,firstSlot and firstSlot.target)
+    if not shot then closeCall(); return end
     if not commit(function(draft)
-        local ok,reason=S.pay(draft,call.linkId,call.project)
-        rejected=not ok
-        return ok,reason
+        return S.pay(draft,call.linkId,call.project)
     end) then
         EntityRemoveComponent(shot.id,shot.component)
         EntityKill(shot.id)
-        if rejected then closeCall() else rearm() end
+        closeCall()
         return
+    end
+    if service==S and NHStore and NHStore.mastery then
+        NHStore.mastery.bombardmentSpent(pricing[call.project].cost)
+    end
+    local payload=strike and strikePayloads[strike.project]
+    if payload then playSounds(payload.launchSounds,spec.orbital and path.x or path.sx,spec.orbital and path.y or path.sy) end
+    if strike and strike.project=="rail_snipe" then spawnRailTrail(path) end
+    if spec.orbital and EntityLoad then
+        local fx=EntityLoad("mods/noita_hideout/files/projectiles/strike_fx.xml",path.x,path.y)
+        if fx and fx~=0 then
+            local cfg=EntityGetFirstComponentIncludingDisabled(fx,"VariableStorageComponent","nh_strike_fx")
+            if cfg then
+                ComponentSetValue2(cfg,"name","fire")
+                ComponentSetValue2(cfg,"value_float",44)
+                ComponentSetValue2(cfg,"value_string","24")
+            end
+        end
     end
     if spec.alert then
         shot.alert=spec.alert
         activeZones[#activeZones+1]=shot
-    elseif not spec.placed then
+    elseif not spec.placed and not spec.orbital then
         airborne=shot
     end
-    if spec.shots then
-        salvo={spec=spec,route=call.route,center=call.center,origin=call.marker,sweep=spec.pattern=="sweep",
-            index=2,due=GameGetFrameNum()+spec.interval}
+    local schedule=buildSchedule(spec)
+    if call.markers and firstSlot then
+        strikeMarkers.consume(call.markers,firstSlot.index)
     end
-    if call.selected then
-        call.phase,call.target,call.marker,call.path,call.route,call.center="finished",nil,nil,nil,nil,nil
-    else closeCall() end
+    if #schedule>0 then
+        local handoff=call.markers
+        call.markers=nil
+        if handoff and (schedule[1].newWave or #strikeMarkers.activeSlots(handoff)==0) then
+            strikeMarkers.nextWave(handoff,player,schedule[1].waveCount or spec.markers or spec.burst,schedule[1].priority or spec.priority)
+        end
+        salvo={spec=spec,route=call.route,center=call.center,origin=call.marker,markers=handoff,
+            sweep=spec.pattern=="sweep",index=2,step=1,schedule=schedule,strike=strike,
+            due=GameGetFrameNum()+schedule[1].delay}
+    end
+    closeCall()
 end
 
 function S.view(state,player)
@@ -824,9 +1083,12 @@ function S.view(state,player)
         local cost=service==playerDrop and NHEWReinforce.redirectAvailable() and 0 or pricing[project].cost
         payment={resource=service.resource,cost=cost,stock=state.resources[service.resource] or 0}
     end
+    local bombardment=menu and menu.category==2 and NHStore and NHStore.mastery
+        and NHStore.mastery.bombardmentStatus(state) or nil
     return {menu=menu,projects=projects,projectStatus=status,playerCategory=menu and playersVisible(),
         playerCode=menu and menu.category==5 and menu.level==2 and playerCode or nil,
         call=call,x=x,y=y,payment=payment,airborne=airborne,salvo=salvo,activeZones=activeZones,
+        bombardment=bombardment,
         alert=call and patterns[call.project] and patterns[call.project].alert}
 end
 return S

@@ -677,17 +677,27 @@ do
     for i,kind in ipairs({"heavy_mg","auto_grenade","missile_launcher","railgun","bfg","heavy_plasma","flare_gun"}) do
         selected=assert(adapters[kind].adapter.restore({kind=kind,remaining=1},0,0))
         local before=mastery.points(state,"support")
+        local beforeId=new_id
         assert(NHProducts.fireHeld(player) and not selected)
         local e=entities[last_shot.id]
         local trained=i<=6
         local factor=trained and 1.1 or 1
         assert(e.ProjectileComponent.damage==2*factor and e.ProjectileComponent.config_explosion.damage==3*factor)
         assert(mastery.points(state,"support")==before+(trained and 1 or 0))
-        if kind=="missile_launcher" or kind=="bfg" then assert(e.VariableStorageComponent.value_float==1.1) end
+        if trained then assert(e.VariableStorageComponent.value_float==1.1) end
         if kind=="bfg" then assert(e.nh_bfg_host.name==entities[player].nh_bfg_actor.value_string) end
         if kind=="heavy_plasma" then
-            assert(e.ProjectileComponent.config_explosion.load_this_entity=="mods/noita_hideout/files/projectiles/plasma_cloud_lv1.xml")
-            assert(e.ProjectileComponent.config_explosion.never_cache)
+            -- Fission rocket launcher fires a 3-rocket volley per round, all scaled by support mastery.
+            assert(new_id-beforeId>=3)
+            local rockets=0
+            for eid=beforeId+1,new_id do
+                if entities[eid] and entities[eid].path==NHGuns.types.heavy_plasma.projectile then
+                    rockets=rockets+1
+                    assert(entities[eid].ProjectileComponent.damage==2*factor)
+                    assert(entities[eid].VariableStorageComponent.value_float==1.1)
+                end
+            end
+            assert(rockets==3)
         end
     end
     entities[player].extraTags.ew_client=true

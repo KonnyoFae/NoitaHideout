@@ -1,0 +1,11 @@
+<Entity tags="ew_no_enemy_sync">
+    <SpriteComponent _tags="nh_rail_beam"
+        image_file="mods/noita_hideout/files/projectiles/strike_rail_beam.png"
+        offset_x="0" offset_y="6" has_special_scale="1" special_scale_x="1" special_scale_y="1.25"
+        emissive="1" additive="1" alpha="0.96" />
+    <LightComponent _tags="nh_rail_light" r="125" g="220" b="255" radius="80" />
+    <VariableStorageComponent _tags="nh_rail_trail" name="" value_int="0" value_float="180" value_string="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/projectiles/strike_rail_trail.lua"
+        execute_on_added="1" execute_every_n_frame="1" />
+    <LifetimeComponent lifetime="42" />
+</Entity>

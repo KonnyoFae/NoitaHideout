@@ -29,11 +29,11 @@ local function supportStation(id,zh,en,essence,tiers)
     define(id,"support",zh,en,3,nil,{essence=essence,tiers=tiers})
 end
 supportStation("support","轰炸支援站","Bombardment station","essence_high_energy",{
-    {"重炮追踪、徐进弹幕、布雷器","Tracked shell, creeping barrage and minelayer"},
-    {"重炮区域轰炸、导弹扫射、等离子扫射","Shell barrage, missile and plasma runs"},
-    {"导弹区域轰炸、磁轨炮狙击","Missile barrage and railgun snipe"}})
+    {"重炮追踪、多重炮击、布雷器","Tracked shell, multi-target shelling and minelayer"},
+    {"重炮区域轰炸、导弹扫射、裂解导弹扫射","Shell barrage, missile and fission missile runs"},
+    {"导弹区域轰炸、磁轨炮狙击、轨道激光","Missile barrage, railgun snipe and orbital laser"}})
 supportStation("resupply","补给支援站","Supply station","essence_healing",{
-    {"基础补给箱、重机枪","Basic boxes and heavy machine gun"},{"进阶补给箱、连发榴弹、重等离子炮","Improved boxes, grenade launcher and heavy plasma"},
+    {"基础补给箱、重机枪","Basic boxes and heavy machine gun"},{"进阶补给箱、连发榴弹、裂解火箭发射器","Improved boxes, grenade launcher and fission rocket launcher"},
     {"高级补给箱、导弹发射器、轨道炮与 BFG","Advanced boxes, missiles, railgun and BFG"}})
 supportStation("reinforcement","增援支援站","Reinforcement station","essence_creation",{
     {"机枪无人机、机械士兵、机枪塔","Gun drone, soldier and MG turret"},

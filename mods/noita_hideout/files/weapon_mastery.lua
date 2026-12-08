@@ -7,13 +7,17 @@ M.family={scatter_revolver="pistol",marksman_rifle="rifle",hunting_bow="bow",bat
 M.names={pistol={"手枪","Pistol"},rifle={"长枪","Rifle"},bow={"弓","Bow"},staff={"杖","Staff"},blade={"刀","Blade"}}
 M.names.relic={"遗物","Relic"}
 M.names.support={"支援","Support"}
+M.names.bombardment={"轰炸","Bombardment"}
 for _,kind in ipairs({"salvage_bell","rewind_watch","stasis_hourglass","dustless_duster","mana_reactor"}) do
     M.family[kind]="relic"
 end
 local prefix="nh_weapon_mastery_"
 local maxPoints=2147483647
 
-local function run(state) return state.profile.."/"..state.runSerial end
+local function run(state)
+    if not state or state.profile==nil or state.runSerial==nil then return "" end
+    return state.profile.."/"..state.runSerial
+end
 local function saved(state,family) return state.weaponMastery and state.weaponMastery[family] or 0 end
 local function live(family) return tonumber(GlobalsGetValue(prefix..family,"0")) or 0 end
 
@@ -57,8 +61,12 @@ function M.durabilitySpent(cost)
     award("relic",cost*10)
 end
 
+function M.bombardmentSpent(packs)
+    if packs and packs>0 then award("bombardment",packs*5) end
+end
+
 function M.threshold(family,level)
-    return 60*level+(family=="relic" and 5 or 25)*level*(level-1)
+    return 60*level+((family=="relic" or family=="bombardment") and 5 or 25)*level*(level-1)
 end
 
 function M.level(family,points)
@@ -70,40 +78,76 @@ function M.level(family,points)
     return lo
 end
 
+function M.familyRank(family)
+    if not family or not M.names[family] or not GlobalsGetValue then return 0 end
+    local ticket=GlobalsGetValue(prefix.."run","")
+    if not ticket or ticket=="" or ticket~=GlobalsGetValue("noita_hideout_run_v1","") then return 0 end
+    return M.level(family,live(family))
+end
+
 -- Gameplay callers run on the owning player. Network events and delayed
 -- projectiles carry the original action's bonus instead of looking it up again.
 function M.rank(kind)
     local family=M.family[kind]
-    if not family or not GlobalsGetValue then return 0 end
-    local ticket=GlobalsGetValue(prefix.."run","")
-    if not ticket or ticket=="" or ticket~=GlobalsGetValue("noita_hideout_run_v1","") then return 0 end
-    local rank=M.level(family,live(family))
-    if kind=="dragon_king" then rank=rank+M.level("relic",live("relic")) end
+    if not family then return 0 end
+    local rank=M.familyRank(family)
+    if kind=="dragon_king" then rank=rank+M.familyRank("relic") end
     return rank
 end
 
 function M.factorForRank(rank) return 1+rank/10 end
 function M.factor(kind) return M.factorForRank(M.rank(kind)) end
+function M.bombardmentRank() return M.familyRank("bombardment") end
+function M.bombardmentFactor() return M.factorForRank(M.bombardmentRank()) end
+function M.selfDamageFactorForRank(rank)
+    return math.max(0,1-math.min(30,math.max(0,rank or 0))/30)
+end
+function M.selfDamageFactor() return M.selfDamageFactorForRank(M.bombardmentRank()) end
 
 function M.points(state,family)
     local total=saved(state,family)
-    if GlobalsGetValue(prefix.."run","")==run(state) then return math.max(total,live(family)) end
+    local ticket=run(state)
+    if ticket~="" and GlobalsGetValue and GlobalsGetValue(prefix.."run","")==ticket then return math.max(total,live(family)) end
     return total
+end
+
+function M.familyLabel(state,family,lang)
+    local names=M.names[family]
+    if not names then return end
+    local points=M.points(state,family)
+    local level=M.level(family,points)
+    local title=(lang=="zh" and names[1] or names[2]).." Lv"..level
+    if level==30 then return title end
+    local floor=M.threshold(family,level)
+    return title.." "..(points-floor).."/"..(M.threshold(family,level+1)-floor)
+end
+
+function M.bombardmentStatus(state)
+    local points=M.points(state,"bombardment")
+    local level=M.level("bombardment",points)
+    local floor=M.threshold("bombardment",level)
+    local nextNeed=level<30 and (M.threshold("bombardment",level+1)-floor) or nil
+    return {level=level,points=points,progress=points-floor,next=nextNeed,
+        factor=M.factorForRank(level),selfFactor=M.selfDamageFactorForRank(level)}
+end
+
+function M.bombardmentSummary(state,lang)
+    local base=M.familyLabel(state,"bombardment",lang)
+    local info=M.bombardmentStatus(state)
+    local pct=math.floor(info.selfFactor*100+0.5)
+    if lang=="zh" then return string.format("%s · 伤害 %.1f× · 自伤 %d%%",base,info.factor,pct) end
+    return string.format("%s · %.1fx dmg · %d%% self",base,info.factor,pct)
 end
 
 function M.label(state,kind,lang)
     local family=M.family[kind]
     if not family then return end
-    local names=M.names[family]
-    local points=M.points(state,family)
-    local level=M.level(family,points)
-    local title=(lang=="zh" and names[1] or names[2]).." Lv"..level
     if kind=="dragon_king" then
+        local names=M.names[family]
+        local title=(lang=="zh" and names[1] or names[2]).." Lv"..M.level(family,M.points(state,family))
         return title.." · "..(lang=="zh" and "遗物" or "Relic").." Lv"..M.level("relic",M.points(state,"relic"))
     end
-    if level==30 then return title end
-    local floor=M.threshold(family,level)
-    return title.." "..(points-floor).."/"..(M.threshold(family,level+1)-floor)
+    return M.familyLabel(state,family,lang)
 end
 
 function M.changed(state)

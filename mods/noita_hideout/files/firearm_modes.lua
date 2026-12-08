@@ -13,7 +13,7 @@ local function variant(mode,impact,flight,rank)
     return path..".xml",loss
 end
 
-local function projectile(mode,loss,impact,flight)
+local function projectile(kind,mode,loss,impact,flight)
     local missile,sniper,spray=mode.behavior=="missile",mode.behavior=="sniper",mode.behavior=="spray"
     local trail=spray and clouds[impact or "fire"] or mode.trail
     local pierce=sniper or flight=="pierce"
@@ -23,7 +23,8 @@ local function projectile(mode,loss,impact,flight)
         ('<ProjectileComponent speed_min="%d" speed_max="%d" lifetime="%d" damage="%s" penetrate_entities="%d" ground_penetration_coeff="%s" ground_penetration_max_durability_to_destroy="%d" on_lifetime_out_explode="%d" camera_shake_when_shot="%s" muzzle_flash_file="data/entities/particles/muzzle_flashes/muzzle_flash_small.xml">'):format(
             mode.speed,mode.speed,mode.life,damage,pierce and 1 or 0,sniper and (flight=="pierce" and 9 or 5) or 0,sniper and (flight=="pierce" and 12 or 9) or 0,explosion and 1 or 0,mode.shake or 0)}
     if explosion then
-        fragments[#fragments+1]=('<config_explosion explosion_radius="%d" damage="%s" damage_mortals="1" camera_shake="%d" explosion_sprite="data/particles/explosion_%s.xml" explosion_sprite_lifetime="0.25" explosion_sprite_additive="1" light_enabled="1" sparks_enabled="1" spark_material="%s" sparks_count_min="8" sparks_count_max="16" audio_enabled="1" audio_event_name="explosions/magic_rocket_small" />'):format(mode.radius,explosion,missile and 4 or 1,missile and "032" or "016",missile and "spark" or "spark_blue")
+        local blastRadius=math.max(4,math.floor(mode.radius*0.65+0.5))
+        fragments[#fragments+1]=('<config_explosion explosion_radius="%d" damage="%s" damage_mortals="1" camera_shake="%d" explosion_sprite="data/particles/explosion_%s.xml" explosion_sprite_lifetime="0.25" explosion_sprite_additive="1" light_enabled="1" sparks_enabled="1" spark_material="%s" sparks_count_min="8" sparks_count_max="16" audio_enabled="1" audio_event_name="explosions/magic_rocket_small" />'):format(blastRadius,explosion,missile and 4 or 1,missile and "032" or "016",missile and "spark" or "spark_blue")
     elseif spray then
         fragments[#fragments+1]='<config_explosion hole_enabled="0" material_sparks_enabled="0" />'
     end
@@ -41,6 +42,11 @@ local function projectile(mode,loss,impact,flight)
     if spray and (not impact or impact=="fire") then
         fragments[#fragments+1]='<ParticleEmitterComponent emitted_material_name="fire" count_min="1" count_max="2" lifetime_min="0.2" lifetime_max="0.45" emission_interval_min_frames="4" emission_interval_max_frames="4" create_real_particles="1" emit_cosmetic_particles="0" is_emitting="1" />'
     end
+    if explosion then
+        local profile=mode.behavior=="beam" and "plasma" or "ap"
+        fragments[#fragments+1]=('<VariableStorageComponent _tags="nh_shrapnel" name="%s" value_int="%d" value_float="%s" value_string="$nh_hideout_%s" />'):format(profile,mode.radius,explosion*0.5,kind)
+        fragments[#fragments+1]='<LuaComponent execute_every_n_frame="-1" execute_on_removed="1" script_source_file="mods/noita_hideout/files/projectiles/shrapnel_burst.lua" />'
+    end
     if not mode.pellets then
         fragments[#fragments+1]='<AudioComponent file="'..soundBank..'" event_root="'..mode.sound..'" />'
     end
@@ -57,20 +63,19 @@ end
 local function register(mods)
     for rank=1,30 do
         local factor=1+rank/10
-        local blast=('<ProjectileComponent><config_explosion damage="%s" never_cache="1" /></ProjectileComponent>'):format(factor)
-        local laser=('<LaserEmitterComponent><laser damage_to_entities="%s" /></LaserEmitterComponent>'):format(0.06*factor)
-        for core,override in pairs({blast=blast,plasma=laser}) do
-            ModTextFileSetContent(impactPath(core,rank),('<Entity><Base file="%s">%s</Base></Entity>'):format(impactPath(core),override))
-        end
+        local blast=('<Entity><Base file="%s"><ProjectileComponent><config_explosion damage="%s" never_cache="1" /></ProjectileComponent></Base><VariableStorageComponent _tags="nh_shrapnel" name="he" value_int="16" value_float="%s" value_string="$nh_hideout_shrapnel" /></Entity>'):format(impactPath("blast"),factor,0.5*factor)
+        local plasma=('<Entity><Base file="%s"><LaserEmitterComponent><laser damage_to_entities="%s" /></LaserEmitterComponent></Base></Entity>'):format(impactPath("plasma"),0.06*factor)
+        ModTextFileSetContent(impactPath("blast",rank),blast)
+        ModTextFileSetContent(impactPath("plasma",rank),plasma)
     end
     local impacts,flights={false},{false}
     for _,mod in ipairs(mods.order) do table.insert(mod.slot==1 and impacts or flights,mod.id) end
     local written={}
-    for _,list in pairs(modes) do for _,mode in ipairs(list) do
+    for kind,list in pairs(modes) do for _,mode in ipairs(list) do
         for _,impact in ipairs(impacts) do for _,flight in ipairs(flights) do
             local path,loss=variant(mode,impact,flight)
             if not written[path] then
-                ModTextFileSetContent(path,projectile(mode,loss,impact,flight))
+                ModTextFileSetContent(path,projectile(kind,mode,loss,impact,flight))
                 written[path]=true
                 -- Native gun actions select these immutable definitions at cast
                 -- time, including each EW peer and every pellet in a volley.
@@ -79,7 +84,9 @@ local function register(mods)
                     local hit=math.max(0,mode.damage-loss)*factor/25
                     local blast=mode.blast and (mode.blast-(mode.behavior=="missile" and loss or 0))*factor/25
                     local explosion=blast and ('<config_explosion damage="%s" never_cache="1" />'):format(blast) or ""
-                    local scaled=('<Entity><Base file="%s"><ProjectileComponent damage="%s">%s</ProjectileComponent></Base></Entity>'):format(path,hit,explosion)
+                    local shrapnel=blast and ('<VariableStorageComponent _tags="nh_shrapnel" name="%s" value_int="%d" value_float="%s" value_string="$nh_hideout_%s" />'):format(
+                        mode.behavior=="beam" and "plasma" or "ap",mode.radius,blast*0.5,kind) or ""
+                    local scaled=('<Entity><Base file="%s"><ProjectileComponent damage="%s">%s</ProjectileComponent></Base>%s</Entity>'):format(path,hit,explosion,shrapnel)
                     ModTextFileSetContent(variant(mode,impact,flight,rank),scaled)
                 end
             end

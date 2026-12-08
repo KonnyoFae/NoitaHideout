@@ -320,47 +320,66 @@ local function throw(player,definition,pay,aim,weapon,kind)
     else
         x,y=x+dx*forward,y+dy*forward
     end
-    local projectile=EntityLoad(definition.projectile,x,y)
-    if not projectile or projectile==0 then return end
-    local shot=EntityGetFirstComponentIncludingDisabled(projectile,"ProjectileComponent")
-    local velocity=EntityGetFirstComponentIncludingDisabled(projectile,"VelocityComponent")
-    local patrolReady=not anchorX or EntityAddComponent2(projectile,"VariableStorageComponent",
-        {_tags="nh_patrol_anchor",value_int=math.floor(anchorX+0.5),value_float=anchorY})
-    if not shot or not velocity or not patrolReady or not pay() then
-        if shot then EntityRemoveComponent(projectile,shot) end
-        EntityKill(projectile)
-        return
+    local count=definition.volley or 1
+    local spread=definition.spread or 0
+    local staged={}
+    local function abortStaged()
+        for _,item in ipairs(staged) do
+            if item.shot then EntityRemoveComponent(item.id,item.shot) end
+            EntityKill(item.id)
+        end
     end
-    if kind and NHStore.mastery.family[kind]=="support" and NHStore.mastery.localShooter(player) then
-        local rank=NHStore.mastery.rank(kind)
-        local factor=NHStore.mastery.factorForRank(rank)
-        masteryEffects.projectile(shot,factor)
-        if kind=="heavy_plasma" and rank>0 then
-            ComponentObjectSetValue2(shot,"config_explosion","load_this_entity",masteryEffects.plasmaCloud(rank))
-        elseif kind=="missile_launcher" or kind=="bfg" then
-            masteryEffects.remember(projectile,factor)
+    for i=1,count do
+        local projectile=EntityLoad(definition.projectile,x,y)
+        if not projectile or projectile==0 then abortStaged(); return end
+        local shot=EntityGetFirstComponentIncludingDisabled(projectile,"ProjectileComponent")
+        local velocity=EntityGetFirstComponentIncludingDisabled(projectile,"VelocityComponent")
+        local patrolReady=not anchorX or EntityAddComponent2(projectile,"VariableStorageComponent",
+            {_tags="nh_patrol_anchor",value_int=math.floor(anchorX+0.5),value_float=anchorY})
+        staged[i]={id=projectile,shot=shot,velocity=velocity}
+        if not shot or not velocity or not patrolReady then abortStaged(); return end
+    end
+    if not pay() then abortStaged(); return end
+    local rank,factor=0,1
+    local trained=kind and NHStore.mastery.family[kind]=="support" and NHStore.mastery.localShooter(player)
+    if trained then
+        rank=NHStore.mastery.rank(kind)
+        factor=NHStore.mastery.factorForRank(rank)
+    end
+    local genome=EntityGetFirstComponentIncludingDisabled(player,"GenomeDataComponent")
+    local herd=genome and ComponentGetValue2(genome,"herd_id")
+    local baseAngle=math.atan2(dy,dx)
+    for i,item in ipairs(staged) do
+        local projectile,shot,velocity=item.id,item.shot,item.velocity
+        if trained then
+            masteryEffects.projectile(shot,factor)
+            if rank>0 then masteryEffects.remember(projectile,factor) end
             if kind=="bfg" then
                 local host=EntityGetFirstComponentIncludingDisabled(projectile,"VariableStorageComponent","nh_bfg_host")
                 ComponentSetValue2(host,"name",bfgActors.key(player))
             end
         end
-        NHStore.mastery.earn(kind,1)
+        local nx,ny=dx,dy
+        if count>1 and spread~=0 then
+            local heading=baseAngle+(i-(count+1)/2)*spread
+            nx,ny=math.cos(heading),math.sin(heading)
+        end
+        -- GameShootProjectile has no return value. Set ownership and velocity as in
+        -- the vanilla shoot_projectile helper after the engine registers the shot.
+        local vx,vy=nx*definition.speed,ny*definition.speed
+        GameShootProjectile(player,x,y,x+vx,y+vy,projectile)
+        if tipX then
+            local px,py,angle,sx,sy=EntityGetTransform(projectile)
+            if px~=x or py~=y then EntityApplyTransform(projectile,x,y,angle,sx,sy) end
+        end
+        ComponentSetValue2(shot,"mWhoShot",player)
+        if herd then ComponentSetValue2(shot,"mShooterHerdId",herd) end
+        ComponentSetValue2(velocity,"mVelocity",vx,vy)
     end
-    -- GameShootProjectile has no return value. Set ownership and velocity as in
-    -- the vanilla shoot_projectile helper after the engine registers the shot.
-    local vx,vy=dx*definition.speed,dy*definition.speed
-    GameShootProjectile(player,x,y,x+vx,y+vy,projectile)
+    if trained then NHStore.mastery.earn(kind,1) end
     if definition.heldSprite and scaledSprite and EntityGetIsAlive(weapon) then
         NHGuns.animateShot(player,weapon,scaledSprite,definition.fireFrames)
     end
-    if tipX then
-        local px,py,angle,sx,sy=EntityGetTransform(projectile)
-        if px~=x or py~=y then EntityApplyTransform(projectile,x,y,angle,sx,sy) end
-    end
-    ComponentSetValue2(shot,"mWhoShot",player)
-    local genome=EntityGetFirstComponentIncludingDisabled(player,"GenomeDataComponent")
-    if genome then ComponentSetValue2(shot,"mShooterHerdId",ComponentGetValue2(genome,"herd_id")) end
-    ComponentSetValue2(velocity,"mVelocity",vx,vy)
     if definition.muzzle then
         local flash=EntityLoad(definition.muzzle,x,y)
         if flash and flash~=0 and attachFlash and EntityGetIsAlive(weapon) then
