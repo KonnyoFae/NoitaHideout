@@ -1,4 +1,5 @@
 local entity=GetUpdatedEntityID()
+if EntityHasTag(entity,"nh_tactical_held") then return end
 local sprite=EntityGetFirstComponentIncludingDisabled(entity,"SpriteComponent","enabled_in_hand")
 if not sprite or not ComponentGetValue2(sprite,"has_special_scale") then return end
 local _,_,_,scaleX,scaleY=EntityGetTransform(entity)

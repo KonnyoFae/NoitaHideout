@@ -1,16 +1,23 @@
 local S={types={},legacyIcons={},order={},chargerOrder={},chargers={},cell=60000,charger="shield_charger"}
-local function define(kind,zh,en,cells,resist,scrap,legacySprite,effects,poly)
+local function define(kind,zh,en,cells,resist,scrap,legacySprite,effects,poly,fissionFilter)
+    local tier=cells<=2 and 1 or cells==3 and 2 or 3
     local d={kind=kind,zh=zh,en=en,cells=cells,resist=resist,scrap=scrap,effects=effects or {},poly=poly,
+        tier=tier,fissionFilter=fissionFilter or 0,
         icon="mods/noita_hideout/files/items/"..kind..".png"}
     S.legacyIcons[kind]="data/ui_gfx/perk_icons/"..legacySprite..".png"
     S.order[#S.order+1]=kind
     S.types[kind]=d
 end
-define("shield_basic","一级护盾","I · Arcane shield",2,25,3,"shield")
-define("shield_fire","二级抗火盾","II · Fire shield",3,50,6,"protection_fire",{"PROTECTION_FIRE"})
-define("shield_electric","二级抗电盾","II · Electric shield",3,50,6,"protection_electricity",{"PROTECTION_ELECTRICITY"})
-define("shield_storm","三级火电盾","III · Fire and lightning shield",4,75,12,"electricity",{"PROTECTION_FIRE","PROTECTION_ELECTRICITY"},true)
-define("shield_frost","三级冰毒盾","III · Frost and poison shield",4,75,12,"freeze_field",{"PROTECTION_FREEZE","PROTECTION_RADIOACTIVITY","PROTECTION_FOOD_POISONING"},true)
+define("shield_basic","一级护盾","I · Arcane shield",2,25,3,"shield",nil,nil,0)
+define("shield_fire","二级抗火盾","II · Fire shield",3,50,6,"protection_fire",{"PROTECTION_FIRE"},nil,1)
+define("shield_electric","二级抗电盾","II · Electric shield",3,50,6,"protection_electricity",{"PROTECTION_ELECTRICITY"},nil,1)
+define("shield_storm","三级火电盾","III · Fire and lightning shield",4,75,12,"electricity",{"PROTECTION_FIRE","PROTECTION_ELECTRICITY"},true,2)
+define("shield_frost","三级冰毒盾","III · Frost and poison shield",4,75,12,"freeze_field",{"PROTECTION_FREEZE","PROTECTION_RADIOACTIVITY","PROTECTION_FOOD_POISONING"},true,2)
+function S.fissionMode(kind)
+    local d=kind and S.types[kind]
+    if not d or (d.fissionFilter or 0)<=0 then return "none" end
+    return d.fissionFilter>=2 and "immune" or "drain"
+end
 local function charger(kind,zh,en,scrap,gold,seconds,restore,legacySprite)
     local d={kind=kind,zh=zh,en=en,scrap=scrap,gold=gold,uses=8,castFrames=seconds*60,restore=restore,
         icon="mods/noita_hideout/files/items/"..kind..".png"}
@@ -29,8 +36,10 @@ function S.recipe(d)
     local zh,en
     if d.cells then
         item.charge=d.cells*S.cell
-        zh=d.cells.." 格 · 盾上减伤 "..d.resist.."%"..(d.poly and " · 防变形" or "")
-        en=d.cells.." cells · "..d.resist.."% resistance"..(d.poly and " · Polymorph immunity" or "")
+        local fissionZh=d.fissionFilter==2 and " · 免疫裂解污染" or d.fissionFilter==1 and " · 抗裂解(耗盾)" or ""
+        local fissionEn=d.fissionFilter==2 and " · Fission immunity" or d.fissionFilter==1 and " · Fission filter (drains)" or ""
+        zh=d.cells.." 格 · 盾上减伤 "..d.resist.."%"..(d.poly and " · 防变形" or "")..fissionZh
+        en=d.cells.." cells · "..d.resist.."% resistance"..(d.poly and " · Polymorph immunity" or "")..fissionEn
     else
         item.count,item.remaining=4,d.uses
         zh,en=d.noteZh,d.noteEn
@@ -65,8 +74,13 @@ function S.recharge(charge,repair,cells,mana)
     return charge,0
 end
 
-S.fields={"gearShield","gearCharger","gearRig","gearAmmo","gearLink"}
+local backpacks=NHBackpacks or dofile("mods/noita_hideout/files/backpacks.lua")
+local tacticalWeapons=NHTacticalWeapons or dofile("mods/noita_hideout/files/tactical_weapons.lua")
+S.fields={"gearShield","gearCharger","gearRig","gearAmmo","gearLink","gearBackpack","weaponPrimary","weaponMulti","weaponSupport"}
 function S.slot(kind)
+    local weaponSlot=tacticalWeapons.slot(kind)
+    if weaponSlot then return weaponSlot end
+    if backpacks.types[kind] then return 6 end
     if NHEquipment.links[kind] then return 5 end
     if S.types[kind] then return 1 end
     if S.chargers[kind] then return 2 end
@@ -79,6 +93,8 @@ function S.supply(kind)
 end
 
 function S.valid(item)
+    if tacticalWeapons.isTacticalWeapon(item.kind) then return tacticalWeapons.valid(item) end
+    if backpacks.types[item.kind] then return backpacks.valid(item) end
     if NHEquipment.links[item.kind] then
         return NHEquipment.linkUses(item.kind,item.remaining)~=nil and (item.count==nil or item.count==1)
     end
@@ -96,33 +112,45 @@ end
 function S.move(s,r)
     local loading=r.destination=="gear"
     local store=loading and r.source or r.destination
-    if store~="safe" and store~="warehouse" then return false,"Inventory slot changed." end
+    if store~="safe" and store~="warehouse" and store~="backpack" then return false,"Inventory slot changed." end
     local field=S.field(r.kind)
     local supply=S.supply(r.kind)
+    local supportCap=tacticalWeapons.stackableCapacity(r.kind)
     if not field then return false,"Inventory slot changed." end
+    if field=="gearBackpack" and store=="backpack" then return false,"Cannot store a backpack inside a backpack." end
     local index=NHStore.slotIndex(s,store,loading and r.from or r.safeSlot,r.kind)
     local row=index and s[store][index]
     local gear=s[field]
     if loading then
-        if not row or row.id~=r.entity or row.item.kind~=r.kind or not S.valid(row.item) then return false,"Inventory slot changed." end
-        if supply and gear then return false,"Equipment slot occupied." end
-        if supply and row.item.count>1 then
+        local stackCount=row and (row.item.count or 1) or 1
+        local validRow=row and row.id==r.entity and row.item.kind==r.kind
+            and (supportCap and (NHGuns.rounds(row.item)~=nil) or S.valid(row.item))
+        if not validRow then return false,"Inventory slot changed." end
+        if (supply or (supportCap and stackCount>1)) and gear then return false,"Equipment slot occupied." end
+        if field=="gearBackpack" then
+            local newCap=backpacks.types[r.kind].capacity
+            if not backpacks.canFit(s,newCap) then return false,"Empty some backpack slots before switching to a smaller pack." end
+            backpacks.compactForCapacity(s,newCap)
+        end
+        if (supply or supportCap) and stackCount>1 then
             if s.nextItemId>=NHStore.maxResourceAmount then return false,"Item ID limit reached." end
             local unit={}
             for k,v in pairs(row.item) do unit[k]=v end
             unit.count=1
-            row.item.count,row.item.remaining=row.item.count-1,supply.uses
+            row.item.count,row.item.remaining=stackCount-1,supply and supply.uses or supportCap
             s[field]={id=s.nextItemId,item=unit}
             s.nextItemId=s.nextItemId+1
         else
             table.remove(s[store],index)
             if gear then gear.slot=row.slot; table.insert(s[store],gear) end
             row.slot=nil
+            if supportCap then row.item.count=1 end
             s[field]=row
         end
     else
         if r.source~="gear" or not gear or gear.id~=r.entity or gear.item.kind~=r.kind then return false,"Inventory slot changed." end
-        if row and supply and NHStore.stackSlot(s,store,gear.item,r.safeSlot) then
+        if field=="gearBackpack" and backpacks.usedCount(s)>0 then return false,"Empty the backpack before removing it." end
+        if row and (supply or supportCap) and NHStore.stackSlot(s,store,gear.item,r.safeSlot) then
             NHStore.mergeStack(row.item,gear.item)
         else
             if not NHStore.freeSlot(s,store,r.safeSlot,r.kind) then return false,"Inventory slot changed." end
@@ -131,7 +159,9 @@ function S.move(s,r)
         end
         s[field]=nil
     end
-    if (field=="gearShield" or field=="gearRig") and s[field] then s[field].epoch=s.revision+1 end
+    if (field=="gearShield" or field=="gearRig" or field=="weaponPrimary" or field=="weaponMulti" or field=="weaponSupport") and s[field] then
+        s[field].epoch=s.revision+1
+    end
     if field=="gearShield" and s[field] then s[field].equippedAt=s[field].epoch end
     return true
 end

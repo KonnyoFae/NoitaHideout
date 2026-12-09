@@ -18,7 +18,8 @@ local function widget(gui,z)
     GuiZSetForNextWidget(gui,z)
 end
 
-return function(gui,player,ammo,support,sw,sh)
+return function(gui,player,ammo,support,sw,sh,tactical)
+    if tactical and tactical.active then return end
     if ammo and ammo.menu or support and (support.menu or support.call and support.call.phase=="aim") then return end
     local held=NHNative.held(player)
     if not held then return end

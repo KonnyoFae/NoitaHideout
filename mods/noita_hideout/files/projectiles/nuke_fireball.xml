@@ -1,0 +1,8 @@
+<Entity name="nh_nuke_fireball" tags="nh_nuke_fireball,teleportable_NOT">
+    <SpriteComponent _tags="nh_fireball_sprite" image_file="mods/noita_hideout/files/projectiles/nuke_fireball_fission.png"
+        offset_x="32" offset_y="32" alpha="1" has_special_scale="1" special_scale_x="0.4" special_scale_y="0.4"
+        z_index="-2" smooth_filtering="1" emissive="1" additive="1" />
+    <LightComponent _tags="nh_fireball_light" _enabled="1" radius="340" r="185" g="255" b="230" fade_out_time="0.2" />
+    <VariableStorageComponent _tags="nh_fireball_cfg" name="fission" value_int="135" value_float="125" value_string="95:0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/projectiles/nuke_fireball.lua" execute_every_n_frame="1" />
+</Entity>

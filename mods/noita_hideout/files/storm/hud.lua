@@ -111,7 +111,36 @@ local function station_label(x,y,label,scale,lit,gas)
     GuiText(gui,x,y,label,scale)
 end
 
+local function hintCard(lines,sw,sh,panelY)
+    if type(lines)=="string" then lines={lines} end
+    if #lines==0 then return end
+    local maxW,scale,lineH=0,0.85,9
+    for _,line in ipairs(lines) do
+        local w=GuiGetTextDimensions(gui,line)
+        maxW=math.max(maxW,w)
+    end
+    scale=math.min(0.85,(sw-16)/math.max(maxW,1))
+    local boxW=math.ceil(maxW*scale)+8
+    local step=math.max(8,math.ceil(lineH*scale)+1)
+    local boxH=#lines*step+6
+    local x=math.max(4,math.min(sw-boxW-4,mouse_x-boxW/2))
+    local y=panelY-boxH-5
+    if y<2 then y=math.min(sh-boxH-2,mouse_y+12) end
+    rect(45,x,y,boxW,boxH,0.05,0.08,0.12,0.95,-95)
+    rect(46,x,y,boxW,1,0.36,0.50,0.62,0.90,-96)
+    rect(47,x,y+boxH-1,boxW,1,0.36,0.50,0.62,0.90,-96)
+    rect(48,x,y+1,1,boxH-2,0.36,0.50,0.62,0.90,-96)
+    rect(49,x+boxW-1,y+1,1,boxH-2,0.36,0.50,0.62,0.90,-96)
+    for i,line in ipairs(lines) do
+        GuiZSetForNextWidget(gui,-97)
+        if i==1 then GuiColorSetForNextWidget(gui,1,0.86,0.48,1)
+        else GuiColorSetForNextWidget(gui,0.88,0.93,0.96,1) end
+        GuiText(gui,x+4,y+3+(i-1)*step,line,scale)
+    end
+end
+
 local function hint(text,sw,sh,panelY)
+    if type(text)=="table" then return hintCard(text,sw,sh,panelY) end
     local w,h=GuiGetTextDimensions(gui,text)
     local scale=math.min(0.85,(sw-12)/math.max(w,1))
     w,h=w*scale,h*scale
@@ -139,14 +168,14 @@ local function measure_timers(effects,fps,locale)
                 -- scaled measurement reports. Reserve one full digit cell per glyph.
                 row.width=math.max(GuiGetTextDimensions(gui,row.time),5*#row.time)
             end
-            row.icon,row.label=effect.icon,effect.label
+            row.icon,row.label,row.details=effect.icon,effect.label,effect.details
             widest=math.max(widest,row.width)
         end
     end
     return count,8+1+widest
 end
 
-return function(weather, current, elapsed, age, stations, locations, effects)
+return function(weather, current, elapsed, age, stations, locations, effects, inventoryOpen, yieldMode)
     if not gui then
         dofile_once("data/scripts/lib/utilities.lua")
         gui = GuiCreate()
@@ -176,10 +205,35 @@ return function(weather, current, elapsed, age, stations, locations, effects)
     local rigW=GuiGetTextDimensions(gui,rigLabel)
     local space=GuiGetTextDimensions(gui,wellLabel.." "..rigLabel)-wellW-rigW
     local headerW=statusW+progressW+wellW+rigW+space+12
-    local width=math.min(sw-16,math.max(chinese and 200 or 218,headerW))
+    local baseWidth=math.min(sw-16,math.max(chinese and 200 or 218,headerW))
+    local width=baseWidth
+    local x=sw-width-8
+    local yielded=false
+    if inventoryOpen then
+        if yieldMode=="home" then
+            -- At Hideout: yield to bottom-left below vanilla wand editing so the entire right-half height is free.
+            local homeOccupied=math.min(sw-10,330*math.min(1,(sw-10)/330))
+            local homeLeft=sw-5-homeOccupied
+            if homeLeft>=130 then
+                width=math.min(baseWidth,math.max(116,math.floor(homeLeft-14)))
+                x=8
+                yielded=true
+            else
+                x=8
+                yielded=false
+            end
+        else
+            -- In the field: slide immediately left of the compact 154px Tactical Panel so it gets full vertical height.
+            local tacReserve=164
+            if sw-tacReserve>=124 then
+                width=math.min(baseWidth,math.max(116,math.floor(sw-tacReserve-10)))
+                x=math.max(6,sw-tacReserve-width)
+                yielded=true
+            end
+        end
+    end
     if width<=0 or sh<20 then return end
     local headerScale=math.min(1,width/headerW)
-    local x=sw-width-8
     local rigX=x+width-rigW*headerScale
     local wellX=rigX-(wellW+space)*headerScale
     local progressX=x+statusW*headerScale+(wellX-x-(statusW+progressW)*headerScale)/2
@@ -199,8 +253,9 @@ return function(weather, current, elapsed, age, stations, locations, effects)
     local gridY=26
     local height=(rows>0 and gridY+rows*10*gridScale or 25)
     local y=sh-6-height
-    if locations then draw_scan(locations,sw,y-4,chinese) end
+    if locations then draw_scan(locations,yielded and (x+width+8) or sw,y-4,chinese) end
     local hovered=aiming_at(x-3,y-2,width+6,height+4)
+    local hidePanel=hovered and not inventoryOpen
     local tip
     if hovered then
         if wellPending and aiming_at(wellX,y,wellW*headerScale,9*headerScale) then
@@ -208,8 +263,15 @@ return function(weather, current, elapsed, age, stations, locations, effects)
         elseif rigPending and aiming_at(rigX,y,rigW*headerScale,9*headerScale) then
             tip=chinese and "沙漠待落地" or "Pending · Desert"
         end
-    else
-        rect(1,x-3,y-2,width+6,height+4,0.06,0.09,0.13,0.82,5)
+    end
+    if not hidePanel then
+        rect(1,x-3,y-2,width+6,height+4,0.05,0.08,0.12,inventoryOpen and 0.78 or 0.82,5)
+        if inventoryOpen then
+            rect(2,x-3,y-2,width+6,1,0.34,0.48,0.58,0.75,4)
+            rect(3,x-3,y+height+1,width+6,1,0.34,0.48,0.58,0.75,4)
+            rect(4,x-3,y-1,1,height+2,0.34,0.48,0.58,0.75,4)
+            rect(5,x+width+2,y-1,1,height+2,0.34,0.48,0.58,0.75,4)
+        end
         GuiColorSetForNextWidget(gui,1,0.88,0.59,1)
         GuiText(gui,x,y,status,headerScale)
         GuiText(gui,progressX,y,progress,headerScale)
@@ -239,14 +301,28 @@ return function(weather, current, elapsed, age, stations, locations, effects)
         local effect=timer_rows[i]
         local cellX=x+(i-1)%columns*(cellW+4)*gridScale
         local cellY=y+gridY+math.floor((i-1)/columns)*10*gridScale
-        if not hovered then
+        local cellOver=aiming_at(cellX-1,cellY-1,(cellW+2)*gridScale,10*gridScale)
+        if not hidePanel then
+            if inventoryOpen and cellOver then
+                rect(11000+i,cellX-1,cellY-1,(cellW+2)*gridScale,9*gridScale,0.34,0.78,0.92,0.22,2)
+            end
             effect_icon(10000+i,cellX,cellY,8*gridScale,effect.icon)
             GuiColorSetForNextWidget(gui,1,0.88,0.59,1)
             GuiText(gui,cellX+9*gridScale,cellY,effect.time,0.8*gridScale)
-        elseif effect.label and aiming_at(cellX,cellY,cellW*gridScale,8*gridScale) then
-            tip=effect.label
+        end
+        if effect.label and cellOver then
+            if inventoryOpen and effect.details and #effect.details>0 then
+                local card={effect.label.."  ("..effect.time..")"}
+                for _,line in ipairs(effect.details) do card[#card+1]=line end
+                tip=card
+            elseif inventoryOpen then
+                tip={effect.label.."  ("..effect.time..")"}
+            else
+                tip=effect.label
+            end
         end
     end
-    -- The panel yields to the reticle; an optional hint sits outside its bounds.
+    -- The panel yields to the reticle in combat; when Tab inventory is open it relocates clear of the Tactical Loadout.
     if tip then hint(tip,sw,sh,y) end
+    return {x=x-3,y=y-2,width=width+6,height=height+4,yielded=yielded,bottomInset=yielded and 0 or (sh-(y-2))}
 end

@@ -55,7 +55,7 @@ function bow.updateHeld(ctx)
     local clock=EntityGetFirstComponentIncludingDisabled(gun,"VariableStorageComponent","nh_bow_clock")
     local controls=EntityGetFirstComponentIncludingDisabled(player,"ControlsComponent")
     if not clock or not controls then bow.reset(); return end
-    local down=ComponentGetValue2(controls,"mButtonDownFire")
+    local down=ctx.fireDown~=nil and ctx.fireDown or ComponentGetValue2(controls,"mButtonDownFire")
     local pressed=down and not wasDown
     wasDown=down
     if ctx.blocked or (lastMode and lastMode~=index) then

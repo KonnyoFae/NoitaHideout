@@ -19,10 +19,10 @@ local function update()
 end
 
 local effects
-local function draw(player,lang)
-    if not phase then return end
+local function draw(player,lang,inventoryOpen,yieldMode)
+    if not phase then return nil end
     effects=effects or dofile(root.."effects.lua")
-    draw_cycle(weather,phase,elapsed,age,stations,locations,effects(player,lang,GameGetFrameNum(),locations))
+    return draw_cycle(weather,phase,elapsed,age,stations,locations,effects(player,lang,GameGetFrameNum(),locations),inventoryOpen,yieldMode)
 end
 
 return {update = update, draw = draw, preloadAudio = weather.preloadAudio}

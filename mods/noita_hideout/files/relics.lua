@@ -142,7 +142,7 @@ end
 function NHRelics.move(s,ref,r)
     local row
     if r.sourceCell then row=NHRelics.take(s,ref,r.sourceCell,r.entity)
-    elseif r.source=="safe" or r.source=="warehouse" then
+    elseif r.source=="safe" or r.source=="backpack" or r.source=="warehouse" then
         local at=NHStore.slotIndex(s,r.source,r.from,"relic")
         row=at and s[r.source][at]
         if not row or row.id~=r.entity or row.item.kind~="relic" then return false,"Inventory slot changed." end
@@ -151,7 +151,7 @@ function NHRelics.move(s,ref,r)
     if not row then return false,"Inventory slot changed." end
     if r.targetCell then
         if NHRelics.put(s,ref,r.targetCell,row) then return true end
-    elseif (r.destination=="warehouse" or r.destination=="safe") and r.safeSlot
+    elseif (r.destination=="warehouse" or r.destination=="safe" or r.destination=="backpack") and r.safeSlot
         and NHStore.freeSlot(s,r.destination,r.safeSlot,"relic") then
         row=copy(row)
         row.slot=r.safeSlot

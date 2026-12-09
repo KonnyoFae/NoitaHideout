@@ -1,0 +1,6 @@
+<Entity name="nh_fission_zone" tags="nh_fission_zone,teleportable_NOT">
+    <LightComponent _enabled="1" radius="200" r="70" g="255" b="165" fade_out_time="0.2" />
+    <VariableStorageComponent _tags="nh_fz_core" name="" value_int="900" value_float="180" value_string="2.00:30:28.00:0.9000:0" />
+    <VariableStorageComponent _tags="nh_fz_owner" name="1" value_int="0" value_float="1" value_string="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/fission_zone_tick.lua" execute_every_n_frame="10" />
+</Entity>

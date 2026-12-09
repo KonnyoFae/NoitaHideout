@@ -99,7 +99,14 @@ function F.profileComponent(entity)
 end
 
 function F.stored(s,ref)
-    if not ref or (ref.container~="safe" and ref.container~="warehouse") then return end
+    if not ref then return end
+    if ref.container=="gear" then
+        local field=NHShields and NHShields.fields[ref.slot]
+        local row=field and s[field]
+        if row and row.id==ref.id and F.modes.guns[row.item.kind] then return row.item end
+        return
+    end
+    if ref.container~="safe" and ref.container~="backpack" and ref.container~="warehouse" then return end
     local i=NHStore.slotIndex(s,ref.container,ref.slot,"wand")
     local row=i and s[ref.container][i]
     if row and row.id==ref.id and F.modes.guns[row.item.kind] then return row.item end
@@ -108,7 +115,7 @@ end
 function F.socket(s,ref,request)
     local gun=F.stored(s,ref)
     local container=request.container
-    if not gun or request.gunId~=ref.id or (container~="warehouse" and container~="safe") then return false,"Inventory slot changed." end
+    if not gun or request.gunId~=ref.id or (container~="warehouse" and container~="safe" and container~="backpack") then return false,"Inventory slot changed." end
     local a,b=F.mods.parse(gun.configured)
     local cells={a,b}
     local cell=request.targetCell or request.sourceCell

@@ -20,7 +20,7 @@ end
 
 local function draft(s)
     local next_state, j = copy(s), journal(s)
-    next_state.warehouse, next_state.safe = copy(s.warehouse), copy(s.safe)
+    next_state.warehouse, next_state.safe, next_state.backpack = copy(s.warehouse), copy(s.safe), copy(s.backpack)
     next_state.docks = copy(s.docks)
     next_state.transit = {run = s.runSerial, retired = copy(j.retired), issued = copy(j.issued),
         delivered = j.delivered and copy(j.delivered)}
@@ -37,7 +37,7 @@ local function commit(s, changed)
     s.summons, s.dragonLoot = changed.summons, changed.dragonLoot
     s.discoveredSpells=changed.discoveredSpells
     s.gelBonus,s.resources=changed.gelBonus,changed.resources
-    s.warehouse, s.safe, s.transit = changed.warehouse, changed.safe, changed.transit
+    s.warehouse, s.safe, s.backpack, s.transit = changed.warehouse, changed.safe, changed.backpack, changed.transit
     for _,field in ipairs(NHShields.fields) do s[field]=changed[field] end
     return true
 end
@@ -95,7 +95,7 @@ end
 
 local function container_name(value)
     if value == nil or value == "warehouse" then return "warehouse" end
-    if value == "safe" or value=="docks" then return value end
+    if value == "safe" or value == "backpack" or value=="docks" then return value end
 end
 
 local function marker(entity)
@@ -135,7 +135,7 @@ local function storage_ids(s)
         local row=s[field]
         if row then ids[row.id]=true; if row.origin then sources[row.origin]=true end end
     end
-    for _, rows in ipairs({s.warehouse, s.safe, s.docks}) do
+    for _, rows in ipairs({s.warehouse, s.safe, s.backpack or {}, s.docks}) do
         for _, row in ipairs(rows) do
             if row.id then ids[row.id] = true end -- Old warehouse rows predate numbered releases.
             if row.origin then sources[row.origin] = true end
@@ -145,6 +145,16 @@ local function storage_ids(s)
                     if socket.origin then sources[socket.origin]=true end
                 end
             end
+        end
+    end
+    for _, crate in pairs(s.lostCrates or {}) do
+        for _, row in pairs(crate.gear or {}) do
+            if row.id then ids[row.id] = true end
+            if row.origin then sources[row.origin] = true end
+        end
+        for _, row in ipairs(crate.items or {}) do
+            if row.id then ids[row.id] = true end
+            if row.origin then sources[row.origin] = true end
         end
     end
     return ids, sources
@@ -215,10 +225,18 @@ local function codec(kind)
     if kind == "potion" then return NHPotion end
 end
 
+function NHTransfers.restoreRecord(record, x, y)
+    if type(record) ~= "table" or not record.kind then return nil, "Invalid item record." end
+    local adapter = codec(record.kind)
+    if not adapter then return nil, "This item has no storage adapter." end
+    return adapter.restore(record, x, y)
+end
+
 -- An engine-listed item may be attached directly to the player or under
 -- a renamed inventory node. Check the live hierarchy as the engine list and
 -- active slot can still contain the previous item during a drop.
 local function top_level_equipment(player, entity)
+    if EntityHasTag(entity, "nh_tactical_held") then return false end
     if not EntityGetFirstComponentIncludingDisabled(entity, "ItemComponent") then return false end
     local parent = EntityGetParent(entity)
     while parent and parent ~= 0 and parent ~= player do
@@ -232,7 +250,7 @@ end
 function NHTransfers.carried(player)
     local items, seen = {}, {}
     local function add(id, quick)
-        if not id or id == 0 or seen[id] or not EntityGetIsAlive(id) then return end
+        if not id or id == 0 or seen[id] or not EntityGetIsAlive(id) or EntityHasTag(id, "nh_tactical_held") then return end
         if quick then
             if EntityGetParent(id) ~= quick then return end
         elseif not top_level_equipment(player, id) then return end
@@ -329,7 +347,8 @@ local function stormStorage(s,dest,item)
 end
 
 function NHTransfers.storageSlot(s,dest,item,preferred)
-    if not preferred and NHStormProducts.types[item.kind] and (dest=="warehouse" or dest=="safe") then
+    if dest=="backpack" and NHBackpacks and NHBackpacks.types[item.kind] then return end
+    if not preferred and NHStormProducts.types[item.kind] and (dest=="warehouse" or dest=="safe" or dest=="backpack") then
         return stormStorage(s,dest,item)
     end
     if item.kind=="summon_card" then return NHCompanions.cardSlot(s,dest,preferred,item,item.count) end
@@ -510,9 +529,11 @@ local function deposit_item(s,player,dest,item,preferred,equipped_record,fallbac
     if dest=="gear" then
         local row={id=id,item=record,origin=source,epoch=s.revision+1}
         changed[NHShields.field(kind)]=row
-        if NHShields.supply(kind) and record.count>1 then
+        local splitCap=(NHShields.supply(kind) and NHShields.supply(kind).uses)
+            or (NHTacticalWeapons and NHTacticalWeapons.stackableCapacity(kind))
+        if splitCap and (record.count or 1)>1 then
             local rest=copy(record)
-            rest.count,rest.remaining=record.count-1,NHShields.supply(kind).uses
+            rest.count,rest.remaining=record.count-1,splitCap
             record.count=1
             local component=EntityGetFirstComponentIncludingDisabled(item,"ItemComponent")
             local sx,sy=ComponentGetValue2(component,"inventory_slot")
@@ -521,9 +542,12 @@ local function deposit_item(s,player,dest,item,preferred,equipped_record,fallbac
             if changed.transit.delivered then changed.transit.delivered[source]=nil end
             local release={container="warehouse",row={id=changed.nextItemId,item=rest},splitDeposit=replay and replay.tx}
             local ok,reason=issue(s,changed,player,release,function(remainder)
-                return true,function()
-                    replaceStack(player,item,remainder,parent,sx,sy)
+                if parent and parent~=0 then
+                    return true,function()
+                        replaceStack(player,item,remainder,parent,sx,sy)
+                    end
                 end
+                return true,function() dispose(item,player) end
             end,true)
             if not ok then return nil,reason end
             return true,nil,dest,slot
@@ -570,11 +594,101 @@ function NHTransfers.deposit(s, player, container, selected, preferred, fallback
 end
 
 -- The caller selects a pickable ground entity in interaction range.
-function NHTransfers.pickupToSafe(s,player,id)
+function NHTransfers.pickupTo(s,player,id,dest,preferred,fallback)
     if not EntityGetIsAlive(id) or EntityGetRootEntity(id)~=id or EntityGetFirstComponentIncludingDisabled(id,"ItemCostComponent") then
         return nil,"Slot unavailable."
     end
-    return deposit_item(s,player,"safe",id)
+    return deposit_item(s,player,dest or "safe",id,preferred,nil,fallback)
+end
+
+-- Atomically mounts a ground tactical weapon into `bayField` (e.g. "weaponSupport").
+-- If `bayField` is already occupied, moves the previous weapon to backpack -> safe -> ground at feet.
+function NHTransfers.swapGroundGear(s,player,id,bayField)
+    if not EntityGetIsAlive(id) or EntityGetRootEntity(id)~=id or EntityGetFirstComponentIncludingDisabled(id,"ItemCostComponent") then
+        return nil,"Slot unavailable."
+    end
+    local accepted,source,sourceError,ground=incoming(s,player,id)
+    if not accepted then return nil,sourceError end
+    local kind=NHTransfers.item_kind(id)
+    local adapter=codec(kind)
+    if not adapter or NHShields.field(kind)~=bayField then return nil,"Slot unavailable." end
+    local record,err=adapter.capture(id,s)
+    if not record or record.kind~=kind then return nil,err or "Invalid item record." end
+    local changed=draft(s)
+    if NHTactical and NHTactical.snapshot then NHTactical.snapshot(changed,player) end
+    local oldRow=changed[bayField]
+    local movedOldDest,droppedEntity
+    local px,py=EntityGetTransform(player)
+    if oldRow then
+        local filed=false
+        for _,dest in ipairs({"backpack","safe"}) do
+            local slot,stack=NHTransfers.storageSlot(changed,dest,oldRow.item)
+            if slot then
+                if stack then
+                    local target=copy(changed[dest][stack])
+                    target.item=copy(target.item)
+                    NHStore.mergeStack(target.item,oldRow.item)
+                    changed[dest][stack]=target
+                else
+                    local moved=copy(oldRow)
+                    moved.slot=slot
+                    table.insert(changed[dest],moved)
+                end
+                movedOldDest=dest
+                filed=true
+                break
+            end
+        end
+        if not filed then
+            local oldAdapter=codec(oldRow.item.kind)
+            if not oldAdapter then return nil,"No free destination slot." end
+            droppedEntity=oldAdapter.restore(oldRow.item,px,py-4)
+            if not droppedEntity or droppedEntity==0 then return nil,"Item could not be created." end
+            movedOldDest="ground"
+        end
+    end
+    local newId=changed.nextItemId
+    if newId>=NHStore.maxResourceAmount then
+        if droppedEntity then EntityKill(droppedEntity) end
+        return nil,"Item ID limit reached."
+    end
+    if not source or not EntityHasTag(id,tag) then
+        source=source or ground or new_token("d",s,newId,newId,id)
+        if not stamp(id,source) then
+            if droppedEntity then EntityKill(droppedEntity) end
+            return nil,"Could not mark this item; it remains in your inventory."
+        end
+    end
+    local splitCap=NHTacticalWeapons and NHTacticalWeapons.stackableCapacity(kind)
+    local extraEntity
+    if splitCap and (record.count or 1)>1 then
+        local rest=copy(record)
+        rest.count,rest.remaining=record.count-1,splitCap
+        record.count=1
+        extraEntity=adapter.restore(rest,px,py-4)
+        if not extraEntity or extraEntity==0 then
+            if droppedEntity then EntityKill(droppedEntity) end
+            return nil,"Item could not be created."
+        end
+    end
+    if ground then changed.transit.retired[ground]=true end
+    changed.nextItemId=newId+1
+    changed[bayField]={id=newId,item=record,origin=source,epoch=s.revision+1}
+    changed.transit.retired[source]=true
+    changed.transit.issued[source]=nil
+    if changed.transit.delivered then changed.transit.delivered[source]=nil end
+    local ok,reason=commit(s,changed)
+    if not ok then
+        if droppedEntity then EntityKill(droppedEntity) end
+        if extraEntity then EntityKill(extraEntity) end
+        return nil,reason
+    end
+    dispose(id,player)
+    return true,nil,"gear",movedOldDest
+end
+
+function NHTransfers.pickupToSafe(s,player,id)
+    return NHTransfers.pickupTo(s,player,id,"safe")
 end
 
 function NHTransfers.available(s,player,id)
@@ -582,7 +696,7 @@ function NHTransfers.available(s,player,id)
 end
 
 function NHTransfers.depositEquippedPerk(s,player,request,replay)
-    if request.container~="safe" and request.container~="warehouse" then return nil,"Unknown container." end
+    if request.container~="safe" and request.container~="warehouse" and request.container~="backpack" then return nil,"Unknown container." end
     local perk=customItems.perk
     if not perk then return nil,"Stored item type is unsupported." end
     local record,reason=perk.adapter.captureEquipped(s,player,request.perkSlot,request.entity,replay~=nil)
@@ -641,6 +755,7 @@ function NHTransfers.withdrawGear(s,player,id,kind,deliver)
     local field=NHShields.field(kind)
     local row=s[field]
     if not row or row.id~=id or row.item.kind~=kind then return nil,"Inventory slot changed." end
+    if field=="gearBackpack" and NHBackpacks.usedCount(s)>0 then return nil,"Empty the backpack before removing it." end
     local changed=draft(s)
     changed[field]=nil
     return issue(s,changed,player,{row=row,container="gear"},deliver)
@@ -694,7 +809,7 @@ local function recover(draft,release)
     if row.item.kind=="summon_card" then
         local slot,index=NHCompanions.cardSlot(draft,dest,row.slot,row.item)
         if not slot then slot,index=NHCompanions.cardSlot(draft,dest,nil,row.item) end
-        if not slot and dest=="safe" then
+        if not slot and (dest=="safe" or dest=="backpack") then
             dest="warehouse"
             slot,index=NHCompanions.cardSlot(draft,dest,nil,row.item)
         end
@@ -710,7 +825,7 @@ local function recover(draft,release)
     end
     if NHStormProducts.types[row.item.kind] then
         local _,_,putStorm=stormStorage(draft,dest,row.item)
-        if not putStorm and dest=="safe" then
+        if not putStorm and (dest=="safe" or dest=="backpack") then
             dest="warehouse"
             _,_,putStorm=stormStorage(draft,dest,row.item)
         end
@@ -720,6 +835,9 @@ local function recover(draft,release)
     end
     if dest=="safe" then
         row.slot=NHStore.freeSafeSlot(draft,row.slot or 1) or NHStore.freeSafeSlot(draft)
+        if not row.slot then dest="warehouse" end
+    elseif dest=="backpack" then
+        row.slot=NHStore.freeBackpackSlot(draft,row.slot or 1,row.item.kind) or NHStore.freeBackpackSlot(draft,nil,row.item.kind)
         if not row.slot then dest="warehouse" end
     end
     if dest=="docks" and not NHStore.freeSlot(draft,dest,row.slot,row.item.kind) then dest,row.slot="warehouse",nil end
@@ -930,7 +1048,7 @@ function NHTransfers.moveWalletCard(s,player,ref,source,target)
             local slot,index=NHCompanions.cardSlot(changed,target.container,target.slot,card)
             if not slot or not NHCompanions.put(changed,target.container,slot,index,card) then return nil,"Inventory slot changed." end
         end
-    elseif target.cell and (source.container=="warehouse" or source.container=="safe") then
+    elseif target.cell and (source.container=="warehouse" or source.container=="safe" or source.container=="backpack") then
         local i=NHStore.slotIndex(changed,source.container,source.slot,"summon_card")
         local row=changed[source.container][i]
         if not row or row.id~=source.id or row.item.kind~="summon_card" then return nil,"Inventory slot changed." end

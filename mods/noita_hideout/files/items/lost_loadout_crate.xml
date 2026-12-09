@@ -1,0 +1,6 @@
+<Entity name="$nh_lost_loadout_crate" tags="nh_lost_crate,teleportable_NOT">
+    <SpriteComponent image_file="mods/noita_hideout/files/items/lost_loadout_crate.png" offset_x="8" offset_y="8" z_index="0.5" />
+    <LightComponent _enabled="1" radius="44" r="255" g="196" b="92" />
+    <UIInfoComponent name="$nh_lost_loadout_crate" />
+    <VariableStorageComponent _tags="nh_crate_id" name="nh_crate_id" value_int="0" value_string="" />
+</Entity>

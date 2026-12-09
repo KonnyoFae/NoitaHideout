@@ -317,7 +317,8 @@ end
 
 local function mimicCast(player,gun,mag,clock,frame,points,cost,form)
     return function(shield,state)
-        if NHNative.held(player)~=gun or ComponentGetValue2(mag,"value_int")~=points or not shield.allowMimic(player) then return end
+        local activeHeld=(NHTactical and NHTactical.isActive() and NHTactical.activeWeapon(player)) or NHNative.held(player)
+        if activeHeld~=gun or ComponentGetValue2(mag,"value_int")~=points or not shield.allowMimic(player) then return end
         local prior=ComponentGetValue2(clock,"value_int")
         ComponentSetValue2(mag,"value_int",points-cost)
         ComponentSetValue2(clock,"value_int",frame+60)
@@ -359,11 +360,11 @@ local function quickStrike(player,gun,clock,x,y,dx,dy,frame,mode)
     ComponentSetValue2(clock,"value_int",frame+7)
 end
 
-function staff.update(player,gun,mag,index,points,frame,blocked,reloading,canMimic)
+function staff.update(player,gun,mag,index,points,frame,blocked,reloading,canMimic,fireDown)
     local controls=EntityGetFirstComponentIncludingDisabled(player,"ControlsComponent")
     local clock=EntityGetFirstComponentIncludingDisabled(gun,"VariableStorageComponent","nh_staff_clock")
     if not clock or not controls then staff.reset(); return points end
-    local down=ComponentGetValue2(controls,"mButtonDownFire")
+    local down=fireDown~=nil and fireDown or ComponentGetValue2(controls,"mButtonDownFire")
     local pressed=down and not wasDown
     wasDown=down
     local changed=lastMode and lastMode~=index
@@ -437,7 +438,7 @@ function staff.update(player,gun,mag,index,points,frame,blocked,reloading,canMim
 end
 function staff.updateHeld(ctx)
     local _,charge,cast,target,reload=staff.update(ctx.player,ctx.gun,ctx.mag,ctx.index,ctx.points,ctx.frame,
-        ctx.blocked,ctx.reloading,ctx.canMimic)
+        ctx.blocked,ctx.reloading,ctx.canMimic,ctx.fireDown)
     ctx.charge,ctx.afterUpdate,ctx.mimicTarget,ctx.needsReload=charge,cast,target,reload
 end
 return staff

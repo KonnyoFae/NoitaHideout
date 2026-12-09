@@ -24,7 +24,7 @@ end
 local function location(state,player,ref)
     if not state or state.runSerial<=state.closedThrough or type(ref)~="table" or not M.supports(ref.kind) then return end
     local item,cells,index,pouch,wallet
-    if ref.container=="warehouse" or ref.container=="safe" then
+    if ref.container=="warehouse" or ref.container=="safe" or ref.container=="backpack" then
         if not ref.slot or not ref.storedId then return end
         index=NHStore.slotIndex(state,ref.container,ref.slot,ref.kind)
         local row=index and state[ref.container][index]

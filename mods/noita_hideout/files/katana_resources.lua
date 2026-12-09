@@ -2,23 +2,40 @@ local root="mods/noita_hideout/files/"
 local shields=dofile(root.."shield_runtime.lua")
 local M={}
 
+local function activeHeld(player)
+    if NHTactical and NHTactical.isActive() then return NHTactical.activeWeapon(player) end
+    return NHNative.held(player)
+end
+
 -- Like other carried relics, durability belongs to the physical item and is
 -- captured by its storage codec. A pending transfer must never pay a skill.
 function M.spendDurability(state,player,weapon)
-    if not player or not weapon or not EntityGetIsAlive(weapon) or NHNative.held(player)~=weapon
+    if not player or not weapon or not EntityGetIsAlive(weapon) or activeHeld(player)~=weapon
         or EntityGetRootEntity(weapon)~=player then return false end
     local K=NHKatanas or dofile_once(root.."katanas.lua")
-    local def=K.types[K.kind(weapon)]
+    local kind=K.kind(weapon)
+    local def=K.types[kind]
     if not def or not def.durability then return false end
-    if NHEWItems and NHEWItems.lockInfo(weapon) then return false end
-    if EntityGetFirstComponentIncludingDisabled(weapon,"ItemCostComponent") then return false end
-    local ok=NHTransfers.available(state,player,weapon)
-    if not ok then return false end
+    local isTactical=EntityHasTag(weapon,"nh_tactical_held")
+    if not isTactical then
+        if NHEWItems and NHEWItems.lockInfo(weapon) then return false end
+        if EntityGetFirstComponentIncludingDisabled(weapon,"ItemCostComponent") then return false end
+        local ok=NHTransfers.available(state,player,weapon)
+        if not ok then return false end
+    else
+        local bay=NHTactical and NHTactical.activeBay()
+        local row=bay and state and state[bay]
+        if not row or not row.item or row.item.kind~=kind then return false end
+    end
     local item=EntityGetFirstComponentIncludingDisabled(weapon,"ItemComponent")
     local remaining=item and ComponentGetValue2(item,"uses_remaining")
     local cost=def.plunderDurabilityCost or 1
     if type(remaining)~="number" or remaining~=math.floor(remaining) or remaining<cost or remaining>def.durability then return false end
     ComponentSetValue2(item,"uses_remaining",remaining-cost)
+    if isTactical and NHTactical and state then
+        local bay=NHTactical.activeBay()
+        if bay and state[bay] and state[bay].item then state[bay].item.remaining=remaining-cost end
+    end
     dofile(root.."weapon_mastery.lua").durabilitySpent(cost)
     return true
 end
@@ -27,7 +44,7 @@ end
 function M.spend(player,weapon,commit,shieldCells,ammo)
     local paid,shieldPoints
     local ok=commit(function(draft)
-        if NHNative.held(player)~=weapon then return false,"Item unavailable." end
+        if activeHeld(player)~=weapon then return false,"Item unavailable." end
         shields.snapshot(draft,player)
         local shield,rig=draft.gearShield,draft.gearRig
         local cost=0

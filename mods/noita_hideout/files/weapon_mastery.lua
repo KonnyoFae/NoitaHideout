@@ -3,7 +3,7 @@
 local M={}
 M.family={scatter_revolver="pistol",marksman_rifle="rifle",hunting_bow="bow",battle_staff="staff",
     hf_blade="blade",hf_murasama="blade",dragon_king="blade",
-    heavy_mg="support",auto_grenade="support",missile_launcher="support",railgun="support",heavy_plasma="support",bfg="support"}
+    heavy_mg="support",auto_grenade="support",missile_launcher="support",railgun="support",heavy_plasma="support",bfg="support",mini_nuke_launcher="support"}
 M.names={pistol={"手枪","Pistol"},rifle={"长枪","Rifle"},bow={"弓","Bow"},staff={"杖","Staff"},blade={"刀","Blade"}}
 M.names.relic={"遗物","Relic"}
 M.names.support={"支援","Support"}

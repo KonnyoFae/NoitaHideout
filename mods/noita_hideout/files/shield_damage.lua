@@ -21,14 +21,16 @@ function damage_received(damage)
     if damage<=0 then return end
     local player=GetUpdatedEntityID()
     if not ew.localBody(player) then return end
-    local spill,before,after=runtime.hit(player,damage)
+    local bypass=EntityHasTag(player,"nh_fission_bypass_shield")
+    local spill,before,after=damage,0,0
+    if not bypass then spill,before,after=runtime.hit(player,damage) end
     local model=EntityGetFirstComponentIncludingDisabled(player,"DamageModelComponent")
     if not model then return end
     if spill<damage then
         ComponentSetValue2(model,"hp",ComponentGetValue2(model,"hp")+(damage-spill))
     end
     local reactor
-    if EntityHasTag(player,"nh_reactor_active") then
+    if not bypass and EntityHasTag(player,"nh_reactor_active") then
         reactor=dofile_once("mods/noita_hideout/files/mana_reactor.lua")
         reactor.hit(player,before,after)
     end

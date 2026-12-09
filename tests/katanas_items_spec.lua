@@ -219,18 +219,25 @@ EntityKill(legacyBlade)
 assert(NHTransfers.deposit(s,1,"warehouse",issued))
 assert(#s.warehouse==2 and not EntityGetIsAlive(issued))
 
--- Ground pickup must recognize a free weapon slot. A free tool slot cannot
--- hold a katana; the normal full-inventory fallback stores it in the safe.
+-- Ground pickup of a tactical katana never enters vanilla quickbar:
+-- mounts directly into weaponMulti if empty, else routes to Backpack -> Safe.
 local ground=EntityLoad(NHKatanas.types.hf_murasama.file,20,30)
 local muraMag=NHKatanas.magazine(ground,NHKatanas.types.hf_murasama)
 assert(muraMag.value_int==90 and muraMag.value_float==1)
 muraMag.value_int,muraMag.value_float=12,4
 function EntityGetInRadius() return {ground} end
-assert(pickup.interact(s,1,false,function() return {{lane="wand"}} end)==nil)
-assert(EntityGetIsAlive(ground) and #s.safe==0)
-local claimed,_,stored=pickup.interact(s,1,false,function() return {{lane="wand",entity=999},{lane="tool"}} end)
-assert(claimed and stored and not EntityGetIsAlive(ground) and s.safe[1].item.kind=="hf_murasama")
+local claimed1,_,stored1,dest1=pickup.interact(s,1,false,function() return {{lane="wand"}} end)
+assert(claimed1 and stored1 and dest1=="gear" and not EntityGetIsAlive(ground))
+assert(s.weaponMulti and s.weaponMulti.item.kind=="hf_murasama" and s.weaponMulti.item.rounds==12 and s.weaponMulti.item.mode==4)
+-- When weaponMulti is already occupied, a second ground katana routes to Safe (never vanilla quickbar).
+local ground2=EntityLoad(NHKatanas.types.hf_murasama.file,20,30)
+local muraMag2=NHKatanas.magazine(ground2,NHKatanas.types.hf_murasama)
+muraMag2.value_int,muraMag2.value_float=12,4
+function EntityGetInRadius() return {ground2} end
+local claimed2,_,stored2,dest2=pickup.interact(s,1,false,function() return {{lane="wand"},{lane="tool"}} end)
+assert(claimed2 and stored2 and dest2=="safe" and not EntityGetIsAlive(ground2) and s.safe[1].item.kind=="hf_murasama")
 assert(s.safe[1].item.rounds==12 and s.safe[1].item.mode==4)
+s.weaponMulti=nil; assert(NHStore.commit(s))
 
 for _,kind in ipairs(NHKatanas.order) do
     local xml=assert(io.open(NHKatanas.types[kind].file,"rb"))

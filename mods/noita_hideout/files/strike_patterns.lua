@@ -23,6 +23,12 @@ M.rail_snipe={projectile=dir.."strike_rail.xml",radius=26,danger=40,speed=1800,t
     markers=1,acquireRadius=120,chaseRadius=180,priority="heaviest"}
 M.orbital_laser={orbital=true,projectile=dir.."strike_orbital_laser.xml",radius=28,danger=36,speed=1000,
     markers=1,acquireRadius=140,chaseRadius=220,priority="heaviest"}
+M.fission_nuke={range=560,radius=210,danger=240,speed=420,fx="fission",alert={"裂解核弹","Fission nuke"},
+    projectile=dir.."strike_fission_nuke.xml"}
+M.fusion_nuke={range=560,radius=220,danger=250,speed=420,fx="fire",alert={"聚合核弹","Fusion nuke"},
+    projectile=dir.."strike_fusion_nuke.xml"}
+M.dust_nuke={range=560,radius=110,danger=240,speed=400,fx="fission",alert={"尘云核弹","Dust nuke"},
+    projectile=dir.."strike_dust_nuke.xml"}
 
 -- Fixed intelligence targets use the cursor or the first blocking surface.
 local deck="data/entities/projectiles/deck/"
@@ -30,8 +36,6 @@ M.berserk_field={placed=true,range=240,radius=28,projectile=deck.."berserk_field
 M.polymorph_field={placed=true,range=240,radius=28,projectile=deck.."polymorph_field.xml"}
 M.black_hole_big={placed=true,range=360,radius=150,alert={"巨大黑洞","Large black hole"},projectile=deck.."black_hole_big.xml"}
 M.white_hole_big={placed=true,range=360,radius=150,alert={"巨大白洞","Large white hole"},projectile=deck.."white_hole_big.xml"}
-M.nuke={range=560,radius=250,speed=420,alert={"核弹","Nuke"},projectile=deck.."nuke.xml"}
-M.nuke_giga={range=560,radius=400,speed=420,alert={"超级核弹","Giga nuke"},projectile=deck.."nuke_giga.xml"}
 
 -- Search from the open side of the current surface. A ray that starts in a
 -- raised step can report its own origin as a hit; retry from slightly farther out.

@@ -58,7 +58,7 @@ local function locate(s,player,ref)
     if ref.entity then
         local row,token=NHCardWallets.carried(s,player,ref.entity)
         if row and row.id==ref.id then return row,"issued",token end
-    elseif (ref.container=="warehouse" or ref.container=="safe") and ref.slot then
+    elseif (ref.container=="warehouse" or ref.container=="safe" or ref.container=="backpack") and ref.slot then
         local index=NHStore.slotIndex(s,ref.container,ref.slot,"card_wallet")
         local row=s[ref.container][index]
         if row and row.id==ref.id and row.item.kind=="card_wallet" then return row,ref.container,index end
@@ -118,7 +118,7 @@ function NHCardWallets.put(s,player,ref,slot,card)
 end
 
 local function originalWallet(s,id)
-    for _,container in ipairs({"safe","warehouse"}) do
+    for _,container in ipairs({"safe","backpack","warehouse"}) do
         for i,row in ipairs(s[container]) do
             if row.id==id and row.item.kind=="card_wallet" then return row,container,i end
         end

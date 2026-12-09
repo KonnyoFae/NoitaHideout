@@ -31,10 +31,10 @@ end
 supportStation("support","轰炸支援站","Bombardment station","essence_high_energy",{
     {"重炮追踪、多重炮击、布雷器","Tracked shell, multi-target shelling and minelayer"},
     {"重炮区域轰炸、导弹扫射、裂解导弹扫射","Shell barrage, missile and fission missile runs"},
-    {"导弹区域轰炸、磁轨炮狙击、轨道激光","Missile barrage, railgun snipe and orbital laser"}})
+    {"导弹区域轰炸、磁轨炮狙击、轨道激光与三款核弹","Missile barrage, railgun snipe, orbital laser and three nuclear bombs"}})
 supportStation("resupply","补给支援站","Supply station","essence_healing",{
     {"基础补给箱、重机枪","Basic boxes and heavy machine gun"},{"进阶补给箱、连发榴弹、裂解火箭发射器","Improved boxes, grenade launcher and fission rocket launcher"},
-    {"高级补给箱、导弹发射器、轨道炮与 BFG","Advanced boxes, missiles, railgun and BFG"}})
+    {"高级补给箱、导弹发射器、轨道炮、BFG 与串联微型核弹发射筒","Advanced boxes, missiles, railgun, BFG and tandem mini-nuke launcher"}})
 supportStation("reinforcement","增援支援站","Reinforcement station","essence_creation",{
     {"机枪无人机、机械士兵、机枪塔","Gun drone, soldier and MG turret"},
     {"维修无人机、机械间谍、导弹机械蟹、链炮塔","Repair drone, spy, missile crab and chaingun turret"},
@@ -42,7 +42,7 @@ supportStation("reinforcement","增援支援站","Reinforcement station","essenc
 supportStation("intel","情报支援站","Intelligence station","essence_force",{
     {"探查、狂暴之环","Recon and berserk field"},
     {"敌人雷达、活力之环、变形之环","Enemy radar, vitality and polymorph fields"},
-    {"高价值地点定位、巨大黑洞／白洞、核弹／超级核弹","Site locator, large holes and nuclear strikes"}})
+    {"高价值地点定位、巨大黑洞／白洞","Site locator and large black/white holes"}})
 define("perk_pack","workshop","特质打包台","Perk packing",1,{{"slime",200},{"arcane_scrap",1}},
     {effect={"封装附近未拾取的免疫特质","Pack nearby immunity perks"}})
 define("safe","upgrade","随身安全箱","Secure case",10,{{"sand",250},{"slime",150}})

@@ -40,9 +40,12 @@ G.heavy_plasma.volley=3
 G.heavy_plasma.spread=math.rad(14)
 G.bfg=supportGun("BFG","BFG",4,145,nil,nil,root.."projectiles/support_bfg.xml","bfg",
     "光球吞噬地形，吸附敌人并持续电击，向周围释放五属性绿电。冲击波扩张后收回球心，引发核爆。预装4发","The terrain-eating orb latches on and electrocutes its target. Green arcs and both shockwave passes deal five damage types. The returning wave triggers a nuclear blast. Four shots.")
+G.mini_nuke_launcher=supportGun("串联微型核弹发射筒","Tandem mini-nuke launcher",3,340,nil,nil,root.."projectiles/support_mini_nuke.xml","missile",
+    "筒内串联预装3发微型核弹，可半自动连续发射。每发引发微型核爆、热辐射、穿墙裂解脉冲与10秒小型裂解污染云","Tandem-loaded with 3 semi-auto mini-nukes. Each triggers a micro blast, thermal flash, through-wall fission pulse, and a 10 s contamination cloud.")
+G.mini_nuke_launcher.semiCooldown=24
 -- The native quick slot has its own 16px icon. Draw the original texels
 -- directly in the world and in custom inventory slots.
-for _,kind in ipairs({"heavy_mg","auto_grenade","missile_launcher","heavy_plasma"}) do
+for _,kind in ipairs({"heavy_mg","auto_grenade","missile_launcher","heavy_plasma","mini_nuke_launcher"}) do
     G[kind].displaySprite=root.."items/"..kind.."_art.png"
 end
 for _,kind in ipairs({"flare_gun","sedative_launcher"}) do
@@ -75,7 +78,11 @@ end
 local rewind
 function M.consumeRound(player,entity,item,rounds)
     if rounds==1 then
-        GameKillInventoryItem(player,entity)
+        if EntityHasTag(entity,"nh_tactical_held") then
+            ComponentSetValue2(item,"uses_remaining",0)
+        else
+            GameKillInventoryItem(player,entity)
+        end
         return
     end
     if EntityHasTag(entity,"nh_rewind_equipment") then
@@ -87,6 +94,7 @@ end
 -- A hold belongs to the item that received the initial press. UI capture or
 -- switching items cancels the charge and cannot start an automatic burst.
 local triggerItem,nextShot
+local semiReadyItem,semiReadyAt
 local firingOwner,firingItem,fireEnds
 local function setAnimation(item,sprite,name)
     if ComponentGetValue2(sprite,"rect_animation")==name then return end
@@ -120,14 +128,24 @@ local function chargeSparks(item,remaining)
     end
 end
 function M.trigger(item,edge,frame)
+    local activeOfOwner=firingOwner and ((NHTactical and NHTactical.isActive() and NHTactical.activeWeapon(firingOwner)) or NHNative.held(firingOwner))
     if firingItem and (frame>=fireEnds or not EntityGetIsAlive(firingOwner)
-        or (item or NHNative.held(firingOwner))~=firingItem) then finishBurst() end
+        or (item or activeOfOwner)~=firingItem) then finishBurst() end
     if edge then triggerItem,nextShot=item,frame
     elseif not item or item~=triggerItem then triggerItem=nil end
     if not item or item~=triggerItem then return end
     if EntityHasTag(item,"nh_support_weapon") then
         for kind,gun in pairs(G) do
             if EntityHasTag(item,"noita_hideout_"..kind) then
+                if edge and gun.semiCooldown then
+                    if item==semiReadyItem and frame<semiReadyAt then
+                        triggerItem=nil
+                        return
+                    end
+                    semiReadyItem,semiReadyAt=item,frame+gun.semiCooldown
+                    triggerItem=nil
+                    return item
+                end
                 if edge and gun.charge then nextShot=frame+gun.charge end
                 if frame<nextShot then
                     if gun.charge then chargeSparks(item,nextShot-frame) end

@@ -76,7 +76,7 @@ end
 -- A specified storage slot must accept the card; automatic deposits prefer
 -- an existing full-condition stack even when every storage slot is occupied.
 function NHCompanions.cardSlot(s,container,preferred,item,quantity)
-    if container~="warehouse" and container~="safe" then return end
+    if container~="warehouse" and container~="safe" and container~="backpack" then return end
     local function fits(target)
         return NHCompanions.canStack(target,item) and (quantity or 1)<=NHStore.maxResourceAmount-(target.count or 1)
     end
@@ -133,7 +133,8 @@ function NHCompanions.take(s,container,index)
 end
 
 function NHCompanions.moveCard(s,from,sourceSlot,to,targetSlot,expectedId)
-    if (from~="warehouse" and from~="safe") or (to~="warehouse" and to~="safe")
+    if (from~="warehouse" and from~="safe" and from~="backpack")
+        or (to~="warehouse" and to~="safe" and to~="backpack")
         or not targetSlot or (from==to and sourceSlot==targetSlot) then return false,"Inventory slot changed." end
     local index=NHStore.slotIndex(s,from,sourceSlot,"summon_card")
     local row=index and s[from][index]

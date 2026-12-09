@@ -8,9 +8,12 @@ NHStore.supplyTrade=dofile("mods/noita_hideout/files/supply_trade.lua")
 NHStore.alchemyResources=dofile("mods/noita_hideout/files/alchemy_resources.lua")
 NHFirearms=dofile("mods/noita_hideout/files/firearms.lua")
 NHKatanas=dofile("mods/noita_hideout/files/katanas.lua")
+NHBackpacks=dofile("mods/noita_hideout/files/backpacks.lua")
+NHGuns=dofile("mods/noita_hideout/files/guns.lua")
+NHTacticalWeapons=dofile("mods/noita_hideout/files/tactical_weapons.lua")
+NHDeathDrop=dofile("mods/noita_hideout/files/death_drop.lua")
 NHShields=dofile("mods/noita_hideout/files/shields.lua")
 NHTurrets=dofile("mods/noita_hideout/files/turrets.lua")
-NHGuns=dofile("mods/noita_hideout/files/guns.lua")
 NHLootBags=dofile("mods/noita_hideout/files/loot_bags.lua")
 NHFoods=dofile("mods/noita_hideout/files/cooking.lua")
 NHEquipment=dofile("mods/noita_hideout/files/equipment.lua")
@@ -54,9 +57,9 @@ end
 
 local function fresh(profile)
     local s={
-        pheromoneMagazines=20,supportAmmoExpanded=true,railgunAmmoExpanded=true,ammoPoints=true,multimodeMagazines=true,durableChargers=true, fiveDoseUses=true, medicalStacks=true, foodPortions=true, version = 1, profile = profile, revision = 0,
+        threeTierBackpacks=true,pheromoneMagazines=20,supportAmmoExpanded=true,railgunAmmoExpanded=true,ammoPoints=true,multimodeMagazines=true,durableChargers=true, fiveDoseUses=true, medicalStacks=true, foodPortions=true, version = 1, profile = profile, revision = 0,
         runSerial = 0, closedThrough = 0, checkpoints = {},
-        nextItemId = 1, materials = {}, docks = {}, warehouse = {}, safe = {}, safeCapacity = 2, sharedSlots = true, collectionSlots=true,
+        nextItemId = 1, materials = {}, docks = {}, warehouse = {}, safe = {}, backpack = {}, lostCrates = {}, safeCapacity = 2, sharedSlots = true, collectionSlots=true,
         pouches = {},
         order = false, finished = 0, levels = {}, storageBase = {}, resources = {}, farm={time=0,plots={},passive=true}, bankGold = 0, bankWalletNet = 0,
     }
@@ -115,6 +118,26 @@ function NHStore.freeSafeSlot(s, preferred)
     end
 end
 
+function NHStore.backpackCapacity(s)
+    return NHBackpacks.capacity(s)
+end
+
+function NHStore.backpackIndex(s, slot)
+    for index, row in ipairs(s.backpack or {}) do
+        if (row.slot or 1) == slot then return index end
+    end
+end
+
+function NHStore.freeBackpackSlot(s, preferred, kind)
+    if kind and NHBackpacks.types[kind] then return nil end
+    local capacity = NHStore.backpackCapacity(s)
+    if capacity <= 0 then return nil end
+    if preferred and (not whole(preferred) or preferred<1 or preferred>capacity) then return nil end
+    for i=preferred or 1,preferred or capacity do
+        if not NHStore.backpackIndex(s,i) and not NHPouches.at(s,"backpack",i) then return i end
+    end
+end
+
 -- Each item kind resolves to one warehouse grid for both live items and saved rows.
 NHStore.itemCategories={wand="wand",spell="spell",potion="containers",pouch="equipment",summon_card="collection"}
 NHStore.itemCategories.relic_chain="equipment"
@@ -126,6 +149,7 @@ NHStore.itemCategories.card_wallet="equipment"
 for kind in pairs(NHEquipment.links) do NHStore.itemCategories[kind]="equipment" end
 for _,kind in ipairs(NHShields.order) do NHStore.itemCategories[kind]="equipment" end
 for _,kind in ipairs(NHShields.chargerOrder) do NHStore.itemCategories[kind]="equipment" end
+for _,kind in ipairs(NHBackpacks.order) do NHStore.itemCategories[kind]="equipment" end
 for _,kind in ipairs(NHFirearms.order) do
     NHStore.itemCategories[kind]=NHFirearms.items[kind].magazine and "wand" or "equipment"
 end
@@ -178,6 +202,7 @@ end
 
 function NHStore.slotIndex(s,container,slot,kind)
     if container=="safe" then return NHStore.safeIndex(s,slot) end
+    if container=="backpack" then return NHStore.backpackIndex(s,slot) end
     if container=="docks" then
         for i,row in ipairs(s.docks or {}) do if row.slot==slot then return i end end
         return
@@ -190,6 +215,7 @@ end
 
 function NHStore.freeSlot(s,container,preferred,kind)
     if container=="safe" then return NHStore.freeSafeSlot(s,preferred) end
+    if container=="backpack" then return NHStore.freeBackpackSlot(s,preferred,kind) end
     if container=="docks" then
         if kind=="potion" and (preferred==1 or preferred==2) and not NHStore.slotIndex(s,"docks",preferred) then return preferred end
         return
@@ -370,6 +396,8 @@ local function validate(s)
             assert(NHNativeValuables.valid(item),"Invalid native valuable.")
         elseif NHEquipment.links[item.kind] then
             assert(NHShields.valid(item),"Invalid data link.")
+        elseif NHBackpacks.types[item.kind] then
+            assert(NHBackpacks.valid(item),"Invalid backpack equipment.")
         end
     end
     for _,field in ipairs(NHShields.fields) do
@@ -418,6 +446,7 @@ local function validate(s)
             and whole(count) and count>=1 and (remaining==NHStore.doseDurability or count==1)
     end
     NHPouches.validate(s,whole,validDose)
+    NHDeathDrop.validate(s,whole,validateConsumable,validDose)
     for _,row in ipairs(s.safe) do
         if row.item.kind=="dose" then assert(validDose(row.item.remaining or NHStore.doseDurability,row.item.count or 1,row.item.subtype),"Invalid stored injector") end
     end
@@ -426,6 +455,8 @@ local function validate(s)
         if pouch.location=="warehouse" then warehouseSlots.equipment[pouch.slot]=true
         elseif s.sharedSlots and pouch.location=="safe" then
             assert(not seen[pouch.slot],"Secure slot already occupied")
+        elseif pouch.location=="backpack" then
+            assert(not NHStore.backpackIndex(s,pouch.slot),"Backpack slot already occupied")
         end
     end
     for i,row in ipairs(s.warehouse) do
@@ -653,6 +684,11 @@ local function unpack_slot(raw)
         s.rewardedThrough=nil
     end
     s.materials,s.docks=s.materials or {},s.docks or {}
+    s.backpack,s.lostCrates=s.backpack or {},s.lostCrates or {}
+    if not s.threeTierBackpacks then
+        NHBackpacks.migrateThreeTiers(s)
+        s.threeTierBackpacks=true
+    end
     NHPouches.adopt(s)
     -- Old warehouse records had only a list order. Give them stable grid positions.
     local used=warehouse_grids()
@@ -997,6 +1033,7 @@ local function registerStoredSpells(state)
     end
     visit(state.warehouse)
     visit(state.safe)
+    visit(state.backpack or {})
     state.discoveredSpells=updated or known
 end
 
@@ -1040,7 +1077,7 @@ local function compactEWReleases(s,saved)
         local kind=release.row.item.kind
         local container=release.container
         if type(ticket)=="string" and ticket:sub(1,#prefix)==prefix and ticket:sub(#prefix+1):match("^%d+/%d+/%d+/%d+$")
-            and (container=="warehouse" or container=="safe" or container=="gear" or container=="docks")
+            and (container=="warehouse" or container=="safe" or container=="backpack" or container=="gear" or container=="docks")
             and kind~="card_wallet" and kind~="relic_chain" and not release.splitDeposit and not release.chargerOverflow
             and ((prior.delivered and prior.delivered[ticket]==kind) or
                 (prior.issued[ticket] and prior.issued[ticket].row.item.kind==kind
@@ -1176,6 +1213,7 @@ function NHStore.endRun(state, run_id)
     end
     state.closedThrough = id
     NHPouches.endRun(state)
+    NHDeathDrop.clearOnEndRun(state)
     return true, "Run closed."
 end
 
@@ -1342,6 +1380,7 @@ for _,kind in ipairs(NHKatanas.order) do
 end
 for _,kind in ipairs(NHShields.order) do NHStore.recipes[#NHStore.recipes+1]=NHShields.recipe(NHShields.types[kind]) end
 for _,kind in ipairs(NHShields.chargerOrder) do NHStore.recipes[#NHStore.recipes+1]=NHShields.recipe(NHShields.chargers[kind]) end
+for _,kind in ipairs(NHBackpacks.order) do NHStore.recipes[#NHStore.recipes+1]=NHBackpacks.recipe(NHBackpacks.types[kind]) end
 local linkRecipes={
     {resources={arcane_scrap=1},goldCost=100},
     {resources={arcane_scrap=5,container_scrap=3},goldCost=500},
@@ -1539,7 +1578,7 @@ end
 function NHStore.stackSlot(state,container,item,preferred)
     local gun=NHGuns.types[item.kind]
     local medical=NHMedkits.capacity(item.kind)
-    if not NHStore.stackUnits(item) or (container~="warehouse" and container~="safe") then return end
+    if not NHStore.stackUnits(item) or (container~="warehouse" and container~="safe" and container~="backpack") then return end
     local limit=NHStormProducts.types[item.kind] and NHStormProducts.stackLimit or 2147483647
     -- A paid four-round production order may already share its reserved slot
     -- with another former full gun. Both become partial after the capacity change.

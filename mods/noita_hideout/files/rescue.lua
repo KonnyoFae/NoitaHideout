@@ -3,6 +3,7 @@
 local R={}
 local root="mods/noita_hideout/files/"
 local ew=NHEW or dofile(root.."ew.lua")
+local deathDrop=NHDeathDrop or dofile(root.."death_drop.lua")
 local releasedPlayer
 local watch
 local function rewind()
@@ -210,16 +211,39 @@ function R.settle(state,player,homeX,homeY,commit,dispatch)
         ComponentSetValue2(value,"value_string",("%.0f"):format(lost))
         ComponentSetValue2(value,"value_bool",inf)
     end
-    if source=="policy" and state.insuranceActive then
-        local serial=ComponentGetValue2(record,"value_int")
-        if not commit(function(draft)
-            if draft.insuranceSerial~=serial then return false,"Insurance policy changed." end
-            draft.insuranceActive=false
-            return true
-        end) then
+    local needsPolicy=source=="policy" and state.insuranceActive
+    local needsLoadout=deathDrop.hasDroppableLoadout(state)
+    local loadoutCrate,crateTag
+    if needsLoadout then
+        loadoutCrate,crateTag=deathDrop.preloadCrateEntity(x,y)
+        if not loadoutCrate then
             if crate then EntityKill(crate) end
             return
         end
+    end
+    local crateId
+    if needsPolicy or needsLoadout then
+        local serial=ComponentGetValue2(record,"value_int")
+        if not commit(function(draft)
+            if needsPolicy then
+                if draft.insuranceSerial~=serial then return false,"Insurance policy changed." end
+                draft.insuranceActive=false
+            end
+            if NHTactical and NHTactical.snapshot then NHTactical.snapshot(draft,player) end
+            if deathDrop.hasDroppableLoadout(draft) then
+                crateId=deathDrop.packRescueCrate(draft,x,y)
+                if not crateId then return false,"Could not pack lost loadout crate." end
+            end
+            return true
+        end) then
+            if crate then EntityKill(crate) end
+            if loadoutCrate then EntityKill(loadoutCrate) end
+            return
+        end
+    end
+    if loadoutCrate then
+        if crateId then deathDrop.stampCrateEntity(state,loadoutCrate,crateId,crateTag)
+        else EntityKill(loadoutCrate) end
     end
     if dispatch then dispatch(player,homeX,homeY) else EntitySetTransform(player,homeX,homeY) end
     local px,py=EntityGetTransform(player)
@@ -229,6 +253,6 @@ function R.settle(state,player,homeX,homeY,commit,dispatch)
     if motion then ComponentSetValue2(motion,"mVelocity",0,0) end
     ComponentSetValue2(record,"value_string","")
     ComponentSetValue2(record,"value_int",0)
-    return source,keep,lost
+    return source,keep,lost,crateId
 end
 return R

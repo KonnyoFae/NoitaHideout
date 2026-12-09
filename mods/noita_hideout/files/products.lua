@@ -21,8 +21,10 @@ for _,kind in ipairs(NHFirearms.order) do
     if NHFirearms.packs[kind] then products[#products+1]=kind end
 end
 local shields=NHShields or dofile("mods/noita_hideout/files/shields.lua")
+local backpacks=NHBackpacks or dofile("mods/noita_hideout/files/backpacks.lua")
 for _,kind in ipairs(shields.order) do products[#products+1]=kind end
 for _,kind in ipairs(shields.chargerOrder) do products[#products+1]=kind end
+for _,kind in ipairs(backpacks.order) do products[#products+1]=kind end
 for kind in pairs(NHGuns.types) do products[#products+1]=kind end
 local deploymentCounts={}
 for _,kind in ipairs(NHTurrets.order) do
@@ -47,12 +49,13 @@ for _,kind in ipairs(products) do
     local id=kind
     local shield=shields.types[id]
     local link=NHEquipment.links[id]
-    local icon=(shield or shields.supply(id) or link or NHLootBags.types[id] or {}).icon or items..id..".png"
+    local backpack=backpacks.types[id]
+    local icon=(shield or shields.supply(id) or link or backpack or NHLootBags.types[id] or {}).icon or items..id..".png"
     NHProducts.icons[id]=icon
     local medical=NHMedkits.capacity(id)
     local product=deploymentCounts[id] or bagCounts[id] or throwable_counts[id]
     NHTransfers.registerItem(id,function(entity) return EntityHasTag(entity,"noita_hideout_"..id) end,{
-        warehouseCategory=(link or shield or shields.supply(id)) and "equipment" or nil,
+        warehouseCategory=(link or shield or shields.supply(id) or backpack) and "equipment" or nil,
         capture=function(entity)
             local record={kind=id,name="$nh_hideout_"..id,icon=icon}
             if shield then
@@ -225,10 +228,14 @@ local mounts={
     magic_tube=tubeMount, fire_tube=tubeMount, frost_tube=tubeMount, shock_tube=tubeMount,
     -- Animated weapons carry their grip pivot in their sprite XML.
     heavy_mg={0,0,11,1.5}, auto_grenade={2,7,10,-2}, missile_launcher={4,7,7,-3},
-    heavy_plasma={3,7,9,-4}, railgun={4,9,11,-3}, bfg={4,10,11,-3},
+    heavy_plasma={3,7,9,-4}, railgun={4,9,11,-3}, bfg={4,10,11,-3}, mini_nuke_launcher={4,7,10,-3},
 }
 local mounted,currentMount,scaledSprite
+function NHProducts.resetMount()
+    mounted,currentMount,scaledSprite=nil,nil,nil
+end
 local function refreshMount(weapon)
+    local tactical=EntityHasTag(weapon,"nh_tactical_held")
     for kind,mount in pairs(mounts) do
         if EntityHasTag(weapon,"noita_hideout_"..kind) then
             local sprite=EntityGetFirstComponentIncludingDisabled(weapon,"SpriteComponent","enabled_in_hand")
@@ -240,26 +247,32 @@ local function refreshMount(weapon)
                 ComponentSetValue2(sprite,"image_file",original or items..kind..suffix)
                 ComponentSetValue2(sprite,"offset_x",mount[1]/scale)
                 ComponentSetValue2(sprite,"offset_y",mount[2]/scale)
+                ComponentSetValue2(sprite,"update_transform",true)
+                ComponentSetValue2(sprite,"update_transform_rotation",true)
                 if gun.heldSprite then
                     ComponentSetValue2(sprite,"rect_animation","default")
                     ComponentSetValue2(sprite,"next_rect_animation","default")
                 end
                 if original then
-                    supportGround.repair(weapon,kind)
+                    if not tactical then supportGround.repair(weapon,kind) end
                     ComponentSetValue2(sprite,"has_special_scale",true)
                     ComponentSetValue2(sprite,"special_scale_x",scale)
                     ComponentSetValue2(sprite,"special_scale_y",scale)
-                    if not EntityGetFirstComponentIncludingDisabled(weapon,"LuaComponent","nh_equipment_mirror") then
+                    if not tactical and not EntityGetFirstComponentIncludingDisabled(weapon,"LuaComponent","nh_equipment_mirror") then
                         EntityAddComponent2(weapon,"LuaComponent",{_tags="enabled_in_hand,nh_equipment_mirror",
                             script_source_file="mods/noita_hideout/files/equipment_sprite_mirror.lua",execute_every_n_frame=1})
                     end
+                elseif tactical then
+                    ComponentSetValue2(sprite,"has_special_scale",true)
+                    ComponentSetValue2(sprite,"special_scale_x",scale)
+                    ComponentSetValue2(sprite,"special_scale_y",scale)
                 end
                 EntityRefreshSprite(weapon,sprite)
             end
             local hotspot=EntityGetFirstComponentIncludingDisabled(weapon,"HotspotComponent","shoot_pos")
                 or EntityAddComponent2(weapon,"HotspotComponent",{_tags="shoot_pos"})
             ComponentSetValue2(hotspot,"offset",mount[3],mount[4])
-            return mount,original and sprite
+            return mount,(original or tactical) and sprite
         end
     end
 end
@@ -275,12 +288,27 @@ function NHProducts.poseSupportGun(player,weapon)
     local dx,dy,distance=NHProducts.aim(player,x,y)
     if not dx then return end
     local flip=dx<0 and -1 or 1
-    EntityApplyTransform(weapon,x,y,math.atan2(dy,dx),1,flip)
-    -- Special scale overrides the entity's flip. Apply the current aim
-    -- immediately, including when firing on the same frame as a turn.
-    if scaledSprite then
-        local scaleY=ComponentGetValue2(scaledSprite,"special_scale_y")
-        if scaleY*flip<0 then ComponentSetValue2(scaledSprite,"special_scale_y",-scaleY) end
+    local angle=math.atan2(dy,dx)
+    if EntityHasTag(weapon,"nh_tactical_held") then
+        -- Keep positive entity scale (1,1) and let SpriteComponent own local Y reflection
+        -- (same pattern as katana_visual.lua) so matrix decomposition never flips left aim.
+        if scaledSprite then
+            local absY=math.abs(ComponentGetValue2(scaledSprite,"special_scale_y") or 1)
+            if absY<0.001 then absY=1 end
+            ComponentSetValue2(scaledSprite,"special_scale_y",absY*flip)
+        end
+        local hotspot=EntityGetFirstComponentIncludingDisabled(weapon,"HotspotComponent","shoot_pos")
+        if hotspot then ComponentSetValue2(hotspot,"offset",currentMount[3],currentMount[4]*flip) end
+        EntitySetTransform(weapon,x,y,angle,1,1)
+        EntityApplyTransform(weapon,x,y,angle,1,1)
+    else
+        EntityApplyTransform(weapon,x,y,angle,1,flip)
+        -- Special scale overrides the entity's flip. Apply the current aim
+        -- immediately, including when firing on the same frame as a turn.
+        if scaledSprite then
+            local scaleY=ComponentGetValue2(scaledSprite,"special_scale_y")
+            if scaleY*flip<0 then ComponentSetValue2(scaledSprite,"special_scale_y",-scaleY) end
+        end
     end
     -- Use the very pose applied to the sprite this frame for the launch point.
     local forward,side=currentMount[3],currentMount[4]*flip
@@ -390,8 +418,8 @@ local function throw(player,definition,pay,aim,weapon,kind)
     return true
 end
 
-function NHProducts.fireHeld(player)
-    local entity=NHNative.held(player)
+function NHProducts.fireHeld(player,explicitEntity)
+    local entity=explicitEntity or NHNative.held(player)
     if not entity or GameIsInventoryOpen() then return end
     for kind in pairs(NHTurrets.types) do
         if EntityHasTag(entity,"noita_hideout_"..kind) then

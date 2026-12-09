@@ -107,6 +107,7 @@ function NHNative.registerTranslations()
         {"nh_turret_no_ground","Needs clear ground nearby. Deployment pack was not consumed.","附近需要空旷地面，未消耗部署包。"},
         {"nh_lost_gold_case","Lost gold cache","遗落金匣"},
         {"nh_lost_gold","Recovered gold","遗落黄金"},
+        {"nh_lost_loadout_crate","Lost loadout crate","遗落战备箱"},
         {"nh_companion_field","Companion damage field","同伴伤害领域"},
         {"nh_hideout_meal_grain","Grain regeneration","粮食再生"},
         {"nh_hideout_meal_sugar","Sugar regeneration","糖分快速再生"},
@@ -177,6 +178,8 @@ function NHNative.registerTranslations()
     end
     labels[#labels+1]={"nh_hideout_strike_minelayer","Minefield mine","布雷地雷"}
     labels[#labels+1]={"nh_hideout_shrapnel","Shrapnel","破片"}
+    labels[#labels+1]={"nh_hideout_fission_contamination","Fission contamination","裂解污染"}
+    labels[#labels+1]={"nh_hideout_nuke_thermal","Thermal radiation","核热辐射"}
     local shields=NHShields or dofile("mods/noita_hideout/files/shields.lua")
     for _,kind in ipairs(shields.order) do
         local d=shields.types[kind]
@@ -186,6 +189,12 @@ function NHNative.registerTranslations()
     end
     for _,kind in ipairs(shields.chargerOrder) do
         local d=shields.chargers[kind]
+        labels[#labels+1]={"nh_hideout_"..kind,d.en,d.zh}
+        labels[#labels+1]={"nh_hideout_"..kind.."_desc",d.noteEn,d.noteZh}
+    end
+    local backpacks=NHBackpacks or dofile("mods/noita_hideout/files/backpacks.lua")
+    for _,kind in ipairs(backpacks.order) do
+        local d=backpacks.types[kind]
         labels[#labels+1]={"nh_hideout_"..kind,d.en,d.zh}
         labels[#labels+1]={"nh_hideout_"..kind.."_desc",d.noteEn,d.noteZh}
     end

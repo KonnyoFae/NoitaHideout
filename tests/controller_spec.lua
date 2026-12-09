@@ -49,6 +49,9 @@ function EntitySetTransform(id,x,y,rotation,sx,sy)
     local e=entities[id]
     e.x,e.y,e.rotation,e.scaleX,e.scaleY=x,y or 0,rotation or 0,sx or 1,sy or 1
 end
+function EntityApplyTransform(id,x,y,rotation,sx,sy) EntitySetTransform(id,x,y,rotation,sx,sy) end
+function GameShootProjectile() end
+function GameScreenshake() end
 function DoesWorldExistAt() return true end
 function LoadPixelScene(mask)
     assert(mask=="mods/noita_hideout/files/terminals/shelter_materials.png"
@@ -3528,56 +3531,70 @@ do
         tick(225,nil,nil,"left")
     end
     for _,row in ipairs(profile.warehouse) do shift(row) end
+    -- Tactical weapons never enter vanilla inventory_quick: revolver auto-mounts in weaponMulti,
+    -- while marksman_rifle routes to safe (since weaponMulti is already occupied).
     assert(state().gearRig.item.reserve==0 and state().gearAmmo.item.count==1 and state().warehouse[1].item.count==3)
-    local revolver,rifle
+    assert(state().weaponMulti and state().weaponMulti.item.kind=="scatter_revolver" and state().weaponMulti.item.rounds==36)
+    local safeRifle=assert(state().safe[NHStore.slotIndex(state(),"safe",1,"marksman_rifle")])
+    assert(safeRifle.item.kind=="marksman_rifle" and safeRifle.item.rounds==60)
     for _,slot in ipairs(tick().native_slots) do
-        if slot.kind=="scatter_revolver" then assert(slot.lane=="wand" and slot.rounds==36); revolver=slot end
-        if slot.kind=="marksman_rifle" then assert(slot.lane=="wand" and slot.rounds==60); rifle=slot end
+        assert(slot.kind~="scatter_revolver" and slot.kind~="marksman_rifle","Tactical weapons must never enter native quickbar")
     end
-    held=assert(revolver).entity
-    assert(rifle and tick().ammo.rounds==36)
+    -- Enter Tactical Mode (Q = scancode 20) to draw the equipped scatter_revolver virtually!
+    inventory_open=false
+    tick()
+    tick(20)
+    local tacticalHeld=assert(NHTactical.activeWeapon(player))
+    assert(model.tactical and model.tactical.active and model.tactical.bay=="weaponMulti")
+    assert(tick().ammo.rounds==36)
     do
         local icon=NHFirearms.items.scatter_revolver.icon
-        local sprite=EntityAddComponent2(held,"SpriteComponent",{_tags="enabled_in_hand",image_file="mods/noita_hideout/files/items/scatter_revolver_world.png"})
-        local item=entities[held].comps.ItemComponent
+        local sprite=EntityAddComponent2(tacticalHeld,"SpriteComponent",{_tags="enabled_in_hand",image_file="mods/noita_hideout/files/items/scatter_revolver_world.png"})
+        local item=entities[tacticalHeld].comps.ItemComponent
         item.ui_sprite=icon
-        NHFirearms.repairGunSprite(held,"scatter_revolver")
+        NHFirearms.repairGunSprite(tacticalHeld,"scatter_revolver")
         assert(sprite.has_special_scale and sprite.offset_x==4 and sprite.offset_y==8 and sprite.image_file==icon)
-        assert(entities[held].comps.AbilityComponent.sprite_file==sprite.image_file and item.ui_sprite==icon)
+        assert(entities[tacticalHeld].comps.AbilityComponent.sprite_file==sprite.image_file and item.ui_sprite==icon)
         local previous=GetUpdatedEntityID
-        GetUpdatedEntityID=function() return held end
-        for _,pose in ipairs({{1,-1},{-1,1},{1,1}}) do
-            entities[held].scaleX,entities[held].scaleY=pose[1],pose[2]
-            dofile("mods/noita_hideout/files/equipment_sprite_mirror.lua")
-            assert(sprite.special_scale_x==pose[1]*0.5 and sprite.special_scale_y==pose[2]*0.5)
-        end
-        local rifleSprite=EntityAddComponent2(rifle.entity,"SpriteComponent",{_tags="enabled_in_hand",image_file=NHFirearms.items.marksman_rifle.icon})
-        NHFirearms.repairGunSprite(rifle.entity,"marksman_rifle")
+        -- Virtual nh_tactical_held entities own special_scale_y via tactical_shooter/products posing
+        -- (keeping positive (1,1) entity scale), so equipment_sprite_mirror yields on them.
+        GetUpdatedEntityID=function() return tacticalHeld end
+        entities[tacticalHeld].scaleX,entities[tacticalHeld].scaleY=1,1
+        sprite.special_scale_x,sprite.special_scale_y=0.5,-0.5
+        dofile("mods/noita_hideout/files/equipment_sprite_mirror.lua")
+        assert(sprite.special_scale_x==0.5 and sprite.special_scale_y==-0.5)
+        local rifleEntity=assert(NHTransfers.restoreRecord(safeRifle.item,227,-85))
+        local rifleSprite=EntityAddComponent2(rifleEntity,"SpriteComponent",{_tags="enabled_in_hand",image_file=NHFirearms.items.marksman_rifle.icon})
+        NHFirearms.repairGunSprite(rifleEntity,"marksman_rifle")
         assert(rifleSprite.image_file=="mods/noita_hideout/files/items/rifle.png" and rifleSprite.offset_x==11 and rifleSprite.offset_y==10)
-        GetUpdatedEntityID=function() return rifle.entity end
-        entities[rifle.entity].scaleY=-1
+        GetUpdatedEntityID=function() return rifleEntity end
+        for _,pose in ipairs({{1,-1},{-1,1},{1,1}}) do
+            entities[rifleEntity].scaleX,entities[rifleEntity].scaleY=pose[1],pose[2]
+            dofile("mods/noita_hideout/files/equipment_sprite_mirror.lua")
+            assert(rifleSprite.special_scale_x==pose[1]*0.5 and rifleSprite.special_scale_y==pose[2]*0.5)
+        end
+        entities[rifleEntity].scaleY=-1
         rifleSprite.special_scale_y=0.75
         dofile("mods/noita_hideout/files/equipment_sprite_mirror.lua")
         assert(rifleSprite.special_scale_y==-0.75 and rifleSprite.special_scale_x==0.5)
         GetUpdatedEntityID=previous
-    end
-    local cards=EntityGetAllChildren(held)
-    assert(#cards==1 and entities[cards[1]].comps.ItemComponent.is_frozen)
-    assert(entities[cards[1]].comps.ItemActionComponent.action_id=="NH_SCATTER_REVOLVER")
-    do
+        local cards=EntityGetAllChildren(tacticalHeld)
+        assert(#cards==1 and entities[cards[1]].comps.ItemComponent.is_frozen)
+        assert(entities[cards[1]].comps.ItemActionComponent.action_id=="NH_SCATTER_REVOLVER")
         local lock=entities[cards[1]].comps.ItemComponent
         assert(lock.permanently_attached)
         lock.permanently_attached=false -- Old save with the original card still in place.
-        local loose=EntityGetAllChildren(rifle.entity)[1]
+        local loose=EntityGetAllChildren(rifleEntity)[1]
         EntityRemoveFromParent(loose)
         advance(60-frame%60)
-        assert(lock.permanently_attached and EntityGetAllChildren(held)[1]==cards[1])
-        local repaired=EntityGetAllChildren(rifle.entity)
+        assert(lock.permanently_attached and EntityGetAllChildren(tacticalHeld)[1]==cards[1])
+        local repaired=EntityGetAllChildren(rifleEntity)
         assert(#repaired==1 and repaired[1]~=loose and EntityGetParent(loose)==0)
         local core=entities[repaired[1]].comps
         assert(core.ItemActionComponent.action_id=="NH_MARKSMAN_RIFLE" and core.ItemComponent.permanently_attached and core.ItemComponent.is_frozen)
         advance(60)
-        assert(#EntityGetAllChildren(rifle.entity)==1 and EntityGetAllChildren(rifle.entity)[1]==repaired[1])
+        assert(#EntityGetAllChildren(rifleEntity)==1 and EntityGetAllChildren(rifleEntity)[1]==repaired[1])
+        EntityKill(rifleEntity)
     end
     local paid=0
     function item_pickup(entity,owner)
@@ -3596,6 +3613,7 @@ do
     pickupGold(45)
     assert(tick().ammo.reserve==50 and paid==100)
     boot()
+    inventory_open=true
     tick()
     assert(state().gearRig.item.reserve==50)
     local function usePack()
@@ -3613,47 +3631,56 @@ do
     usePack()
     assert(not tick().surgery and state().gearAmmo.item.remaining==6)
 
-    actions={}
-    dofile("mods/noita_hideout/files/firearm_actions.lua")
-    local bullets=0
-    function add_projectile(path)
-        assert(path:find("mods/noita_hideout/files/projectiles/multi_",1,true))
-        bullets=bullets+1
-    end
-    local function shot(n)
-        c={spread_degrees=0,game_effect_entities="",extra_entities="",speed_multiplier=1}
-        actions[n].action()
-    end
+    -- Pure-Lua firing, reload, mode cycling, and bay swap in Tactical Mode!
     inventory_open=false
     tick()
-    reflecting=true; shot(1); reflecting=false
+    tick(20) -- Enter Tactical Mode with scatter_revolver
+    tacticalHeld=assert(NHTactical.activeWeapon(player))
     assert(tick().ammo.rounds==36)
-    shot(1)
+    -- Fire 1 shot in Auto Pistol mode (cost 1)
+    tick(nil,nil,nil,"left"); tick()
     advance(120)
     assert(model.ammo.rounds==35 and model.ammo.reserve==240)
+    -- Manual reload (R = scancode 21)
     tick(21); advance(54)
     assert(model.ammo.rounds==36 and model.ammo.reserve==239)
+    -- Switch fire mode twice (B = 5) -> mode 3 (Scatter, cost 6, wait 25)
     tick(5); tick(); tick(5); tick()
     assert(model.ammo.index==3)
-    for count=1,6 do shot(1) end
-    assert(tick().ammo.rounds==0 and bullets==50)
-    advance(53)
-    assert(model.ammo.rounds==0)
-    tick()
+    for count=1,6 do
+        tick(nil,nil,nil,"left")
+        advance(26)
+    end
+    assert(tick().ammo.rounds==0)
+    -- Auto reload completes in 54 frames (26 frames already elapsed after 6th shot -> wait remainder!)
+    advance(55)
     assert(model.ammo.rounds==36 and model.ammo.reserve==203)
-    shot(1)
-    held=rifle.entity; tick()
-    for count=1,3 do shot(2) end
-    assert(tick().ammo.rounds==57)
+    -- Fire 1 scatter shot (36 -> 30) then swap weaponMulti with marksman_rifle in Safe!
+    tick(nil,nil,nil,"left"); tick()
+    assert(model.ammo.rounds==30)
     inventory_open=true
     tick()
-    local put={parent=quick,lane="wand",entity=revolver.entity,xslot=revolver.xslot,yslot=0,container="warehouse",safeSlot=1,kind="scatter_revolver"}
-    tick(nil,"place",put)
-    local at=assert(NHStore.slotIndex(state(),"warehouse",1,put.kind))
-    local stored=state().warehouse[at]
-    assert(stored.item.rounds==30 and stored.item.mode==3 and not EntityGetIsAlive(revolver.entity))
-    boot(); tick(); shift(stored)
-    for _,slot in ipairs(tick().native_slots) do if slot.kind==put.kind then held=slot.entity end end
+    local rifleRow=assert(state().safe[NHStore.slotIndex(state(),"safe",1,"marksman_rifle")])
+    tick(nil,"move_gear",{source="safe",destination="gear",container="safe",kind="marksman_rifle",entity=rifleRow.id,from=rifleRow.slot,safeSlot=8})
+    local storedRev=assert(state().safe[NHStore.slotIndex(state(),"safe",1,"scatter_revolver")])
+    assert(storedRev.item.rounds==30 and storedRev.item.mode==3)
+    assert(state().weaponMulti.item.kind=="marksman_rifle" and state().weaponMulti.item.rounds==60)
+    -- Fire 3 shots with marksman_rifle (mode 1 burst, cost 1 each)
+    inventory_open=false
+    tick()
+    tick()
+    for count=1,3 do
+        tick(nil,nil,nil,"left")
+        advance(17)
+    end
+    assert(model.ammo.rounds==57)
+    -- Move scatter_revolver to warehouse, reboot, equip back to weaponMulti -> rounds=30, mode=3 preserved!
+    inventory_open=true; tick()
+    tick(nil,"move_firearm",{source="safe",destination="warehouse",container="safe",kind="scatter_revolver",entity=storedRev.id,from=storedRev.slot,safeSlot=2})
+    boot(); tick()
+    local wRev=assert(state().warehouse[NHStore.slotIndex(state(),"warehouse",2,"scatter_revolver")])
+    tick(nil,"move_gear",{source="warehouse",destination="gear",container="warehouse",kind="scatter_revolver",entity=wRev.id,from=wRev.slot,safeSlot=8})
+    inventory_open=false; tick(); tick(20)
     assert(tick().ammo.rounds==30 and model.ammo.index==3)
     for _,tier in ipairs({
         {"improved_ammo_rig","advanced_ammo_pack",480,360,9,30},
@@ -3700,8 +3727,8 @@ do
         tick()
         assert(item.ui_sprite==NHFirearms.packs.ammo_pack.icon and item.uses_remaining==7)
     end
-    -- Store real workshop cards in the gun, withdraw it, and switch a full
-    -- magazine through the player's key binding. Partial conversions never pay.
+    -- Store real workshop cards in the gun, equip it to weaponMulti, and switch modes
+    -- through the player's key binding in Tactical Mode!
     settings,flags={},{}
     new_world()
     inventory_open=true
@@ -3732,20 +3759,23 @@ do
     assert(returned.item.card.id=="NH_AMMO_PIERCE")
     fit(returned,2)
     shift(gun)
-    for _,slot in ipairs(tick().native_slots) do if slot.kind=="marksman_rifle" then held=slot.entity end end
-    local profile=NHFirearms.profileComponent(held)
-    assert(profile.name=="frost/pierce" and profile.value_string=="")
+    assert(state().weaponMulti and state().weaponMulti.item.kind=="marksman_rifle" and state().weaponMulti.item.configured=="frost/pierce")
     inventory_open=false
     tick()
+    tick(20) -- Enter Tactical Mode
+    local rifleHeld=assert(NHTactical.activeWeapon(player))
+    local profile=NHFirearms.profileComponent(rifleHeld)
+    assert(profile.name=="frost/pierce" and profile.value_string=="")
     assert(tick().ammo.rounds==60 and state().gearRig.item.reserve==0)
     tick(5); tick()
     assert(model.ammo.index==2 and profile.name=="frost/pierce")
-    local mag=EntityGetFirstComponentIncludingDisabled(held,"VariableStorageComponent","nh_magazine")
+    local mag=EntityGetFirstComponentIncludingDisabled(rifleHeld,"VariableStorageComponent","nh_magazine")
     ComponentSetValue2(mag,"value_int",54)
     pickupGold(10); tick()
     assert(tick(21).ammo.loading==72)
     advance(72)
     assert(model.ammo.rounds==60 and model.ammo.reserve==4 and profile.name=="frost/pierce")
+    assert(state().weaponMulti.item.rounds==60)
 end
 print("Firearms: recipes, shift equip, locked actions, nugget denominations, timed packs, both reload modes and storage passed.")
 
@@ -3912,7 +3942,10 @@ do
     local function shift(slot) target=slot; tick(); tick(225,nil,nil,"left"); tick() end
     local row=state().warehouse[1]
     shift({key="warehouse",safeSlot=row.slot,kind=row.item.kind,entity=row.id})
-    local staff=assert(EntityGetWithTag("noita_hideout_battle_staff")[1])
+    assert(state().weaponMulti and state().weaponMulti.item.kind=="battle_staff")
+    -- Enter Tactical Mode to materialize virtual battle_staff and verify built-in action + repairStaff!
+    inventory_open=false; tick(); tick(20)
+    local staff=assert(NHTactical.activeWeapon(player))
     local staffCore=entities[EntityGetAllChildren(staff)[1]].comps
     assert(staffCore.ItemActionComponent.action_id=="NH_BATTLE_STAFF" and staffCore.ItemComponent.permanently_attached)
     local mag=entities[staff].comps.VariableStorageComponentnh_magazine
@@ -3926,7 +3959,11 @@ do
     local mirror=assert(entities[staff].comps["LuaComponentenabled_in_hand,enabled_in_world,nh_equipment_mirror"])
     assert(mirror.script_source_file=="mods/noita_hideout/files/equipment_sprite_mirror.lua")
     assert(mag.value_int==65 and mag.value_float==4)
-    ability.use_gun_script,item.is_frozen=false,true
+    -- Also verify legacy staff repair helper on a standalone restored staff entity
+    local legacyStaff=assert(NHTransfers.restoreRecord({kind="battle_staff",name="$nh_hideout_battle_staff",icon=NHFirearms.items.battle_staff.icon,rounds=65,mode=4},227,-85))
+    GamePickUpInventoryItem(player,legacyStaff)
+    local lAbility,lItem=entities[legacyStaff].comps.AbilityComponent,entities[legacyStaff].comps.ItemComponent
+    lAbility.use_gun_script,lItem.is_frozen=false,true
     local wands={}
     for col=0,3 do
         local wand=EntityLoad("test.xml",0,0)
@@ -3934,33 +3971,29 @@ do
         EntityAddComponent2(wand,"ItemComponent",{slotX=col,slotY=0})
         wands[col]=wand
     end
-    NHFirearms.repairStaff(staff,player)
-    assert(not ability.use_gun_script and not item.is_frozen and NHFirearms.nativeLane("battle_staff",staff)=="tool")
-    EntityKill(wands[2]);NHFirearms.repairStaff(staff,player)
-    assert(ability.use_gun_script and item.slotX==2 and #EntityGetAllChildren(staff)==1)
-    EntityRemoveFromParent(staff); ability.use_gun_script=false
-    NHFirearms.repairStaff(staff,player); assert(ability.use_gun_script and item.slotX==2)
-    GamePickUpInventoryItem(player,staff)
-    for _,slot in ipairs(tick().native_slots) do
-        if slot.entity==staff then assert(slot.lane=="wand" and slot.xslot==2); shift(slot); break end
-    end
-    row=assert(state().warehouse[1]);assert(row.item.kind=="battle_staff" and row.item.mode==4 and row.item.rounds==65 and not EntityGetIsAlive(staff))
-    shift({key="warehouse",safeSlot=row.slot,kind=row.item.kind,entity=row.id})
-    staff=assert(EntityGetWithTag("noita_hideout_battle_staff")[1]);EntityRemoveFromParent(staff)
-    item=entities[staff].comps.ItemComponent
-    item.is_pickable,item.next_frame_pickable,item.item_pickup_radius=true,0,18
-    EntitySetTransform(staff,EntityGetTransform(player))
-    local filler=EntityLoad("test.xml",0,0)
-    EntityAddTag(filler,"wand"); GamePickUpInventoryItem(player,filler)
-    EntityAddComponent2(filler,"ItemComponent",{slotX=2,slotY=0})
+    NHFirearms.repairStaff(legacyStaff,player)
+    assert(not lAbility.use_gun_script and not lItem.is_frozen and NHFirearms.nativeLane("battle_staff",legacyStaff)=="tool")
+    EntityKill(wands[2]);NHFirearms.repairStaff(legacyStaff,player)
+    assert(lAbility.use_gun_script and lItem.slotX==2 and #EntityGetAllChildren(legacyStaff)==1)
+    EntityRemoveFromParent(legacyStaff); lAbility.use_gun_script=false
+    NHFirearms.repairStaff(legacyStaff,player); assert(lAbility.use_gun_script and lItem.slotX==2)
+    -- Unequip battle_staff from weaponMulti back to warehouse -> rounds=65, mode=4 preserved!
+    tick()
+    inventory_open=true; tick()
+    local equippedId=state().weaponMulti.id
+    tick(nil,"move_gear",{source="gear",destination="warehouse",container="warehouse",kind="battle_staff",entity=equippedId,safeSlot=1})
+    row=assert(state().warehouse[1]);assert(row.item.kind=="battle_staff" and row.item.mode==4 and row.item.rounds==65 and not state().weaponMulti)
+    -- Ground battle_staff pickup mounts into empty weaponMulti (and into Safe when weaponMulti is already occupied)!
+    lItem.is_pickable,lItem.next_frame_pickable,lItem.item_pickup_radius=true,0,18
+    EntitySetTransform(legacyStaff,EntityGetTransform(player))
     local inRadius=EntityGetInRadius
-    EntityGetInRadius=function() return EntityGetIsAlive(staff) and {staff} or {} end
+    EntityGetInRadius=function() return EntityGetIsAlive(legacyStaff) and {legacyStaff} or {} end
     inventory_open=false;tick()
     controls.mButtonDownInteract,controls.mButtonFrameInteract=true,frame+1
     tick();controls.mButtonDownInteract=false
     EntityGetInRadius=inRadius
-    local saved=assert(state().safe[1]).item
-    assert(not EntityGetIsAlive(staff) and saved.kind=="battle_staff" and saved.rounds==65 and saved.mode==4)
+    local mounted=assert(state().weaponMulti).item
+    assert(not EntityGetIsAlive(legacyStaff) and mounted.kind=="battle_staff" and mounted.rounds==65 and mounted.mode==4)
 end
 print("Battle staff: warehouse quick transfer, full and freed wand lanes, old drops and ammo/mode round trip passed.")
 
@@ -3980,16 +4013,17 @@ do
     local function equip()
         local row=assert(state().warehouse[1])
         shift({key="warehouse",safeSlot=row.slot,kind=row.item.kind,entity=row.id})
-        return assert(EntityGetWithTag("noita_hideout_hunting_bow")[1])
+        inventory_open=false; tick(); tick(20)
+        return assert(NHTactical.activeWeapon(player))
     end
     local bow=equip()
     local core=entities[EntityGetAllChildren(bow)[1]].comps
     assert(core.ItemComponent.permanently_attached and core.ItemActionComponent.action_id=="NH_HUNTING_BOW")
     local mag=entities[bow].comps.VariableStorageComponentnh_magazine
     mag.value_int,mag.value_float=1,4
-    for _,slot in ipairs(tick().native_slots) do
-        if slot.entity==bow then assert(slot.lane=="wand"); shift(slot); break end
-    end
+    tick()
+    inventory_open=true; tick()
+    tick(nil,"move_gear",{source="gear",destination="warehouse",container="warehouse",kind="hunting_bow",entity=state().weaponMulti.id,safeSlot=1})
     local stored=assert(state().warehouse[1]).item
     assert(stored.kind=="hunting_bow" and stored.rounds==1 and stored.mode==4)
     mag=entities[equip()].comps.VariableStorageComponentnh_magazine

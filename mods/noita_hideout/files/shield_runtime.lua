@@ -135,6 +135,36 @@ function R.sync(s,player)
     return {kind=d.kind,charge=charge,repair=repair,cells=d.cells,maxHp=dm and ComponentGetValue2(dm,"max_hp")}
 end
 
+function R.activeShield(player)
+    local m=player and EntityGetIsAlive(player) and meter(player)
+    if not m then return nil,0,nil end
+    local kind=ComponentGetValue2(m,"name")
+    local d=kind and S.types[kind]
+    if not d then return nil,0,nil end
+    return kind,ComponentGetValue2(m,"value_int") or 0,d
+end
+
+function R.drainCharge(player,units,delayFrames)
+    local m=player and EntityGetIsAlive(player) and meter(player)
+    if not m or not units or units<=0 then return 0,0 end
+    local before=ComponentGetValue2(m,"value_int") or 0
+    if before<=0 then return 0,0 end
+    local drained=math.min(before,math.max(1,math.floor(units+0.5)))
+    local after=before-drained
+    ComponentSetValue2(m,"value_int",after)
+    ComponentSetValue2(m,"value_float",0)
+    local timer=clock(player)
+    local ready=GameGetFrameNum()+(delayFrames or 60)
+    if timer then
+        local prev=ComponentGetValue2(timer,"value_int") or 0
+        if prev>ready then ready=prev end
+        ComponentSetValue2(timer,"value_int",ready)
+    end
+    remember(ComponentGetValue2(m,"value_string"),after,0,ready)
+    if after==0 then clearEffect(player,"nh_shield_elements") end
+    return drained,after
+end
+
 function R.hit(player,damage)
     local m=meter(player)
     if not m or damage<=0 then return damage,0,0 end

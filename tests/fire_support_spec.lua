@@ -549,12 +549,13 @@ do
             draw({},v,144,76,function(zh,en) return lang=="zh" and zh or en end)
             assert(#labels==10 and labels[9].path:find("confirm_"..lang,1,true))
             assert(labels[10].path:find("strike_logistics_"..lang,1,true))
-            local left,project,right=rects[321],rects[141],rects[301]
+            local base=100+(#v.projects+1)*20
+            local left,project,right=rects[base+21],rects[141],rects[base+1]
             assert(left.x>=1 and left.x+left.w<project.x and project.x+project.w<right.x and right.x+right.w<=143)
             assert(left.y==project.y and right.y==project.y and right.y+right.h<=75)
-            assert(rects[306].path:match("arrow_right%.png$") and not rects[307])
+            assert(rects[base+6].path:match("arrow_right%.png$") and not rects[base+7])
             for i,glyph in ipairs({"5","slash","1","0","7"}) do
-                assert(rects[336+i].animation==glyph)
+                assert(rects[base+36+i].animation==glyph)
             end
         end
     end
@@ -609,10 +610,11 @@ for _,tier in ipairs({{"remote_terminal",0,1.0},{"data_link_2",30,0.7},{"data_li
     state.gearLink=link
     assert(not step() and not view())
 end
--- Safety floors clamp high-hazard intel even with Tier III data link.
+-- Safety floors clamp high-hazard intel & bombardment nukes even with Tier III data link.
 assert(support.responseFrames("data_link_3","black_hole_big")==180)
-assert(support.responseFrames("data_link_3","nuke")==270)
-assert(support.responseFrames("data_link_3","nuke_giga")==390)
+assert(support.responseFrames("data_link_3","fission_nuke")==240)
+assert(support.responseFrames("data_link_3","fusion_nuke")==270)
+assert(support.responseFrames("data_link_3","dust_nuke")==210)
 assert(support.responseFrames("remote_terminal","ew_player_drop")==240 and support.responseFrames("data_link_3","ew_player_drop")==96)
 open(); step("Left"); assert(view().menu.category==1)
 step("Down"); step("Left"); assert(view().menu.level==1)
@@ -974,8 +976,7 @@ do
     state.levels.intel=3
     for _,trial in ipairs({
         {2,"berserk_field",true,28,5},{4,"regeneration_field",false,28,12},{5,"polymorph_field",true,28,10},
-        {7,"black_hole_big",true,150,20},{8,"white_hole_big",true,150,20},
-        {9,"nuke",true,250,26},{10,"nuke_giga",true,400,30}
+        {7,"black_hole_big",true,150,20},{8,"white_hole_big",true,150,20}
     }) do
         local index,project,targeted,radius,cost=unpack(trial)
         local expectedFrames=support.responseFrames(state.gearLink.item.kind,project)
@@ -1007,12 +1008,35 @@ do
         end
         runUpdate()
         assert(lastLoad.file=="data/entities/projectiles/deck/"..project..".xml" and not state.resources.intel_logistics)
-        if project=="nuke" or project=="nuke_giga" then
-            assert(lastShot.tx==markX and lastShot.ty==markY and projectile.explosion_radius==radius)
-        else
-            assert(lastLoad.x==markX and lastLoad.y==markY)
-        end
+        assert(lastLoad.x==markX and lastLoad.y==markY)
         if radius>=150 then assert(#view().activeZones==1) end
+        support.reset()
+    end
+    state.levels.support=3
+    for _,trial in ipairs({
+        {10,"fission_nuke",210,36},{11,"fusion_nuke",220,42},{12,"dust_nuke",110,34}
+    }) do
+        local index,project,radius,cost=unpack(trial)
+        local expectedFrames=support.responseFrames(state.gearLink.item.kind,project)
+        state.resources.strike_logistics=cost
+        open(); step("Down")
+        for i=2,index do step(); step("Down") end
+        step("Right"); step(); step("Right"); ctrl=false
+        local call=view().call
+        assert(call.project==project and call.targeted==true)
+        step(); designate()
+        local markX,markY=call.marker.x,call.marker.y
+        assert(call.path.radius==radius and (markX~=0 or markY~=0))
+        assert(call.due-frame==expectedFrames-2)
+        local shown=hud()
+        local notice=false
+        for key in pairs(shown) do if type(key)=="string" and key:find("DANGER",1,true) then notice=true end end
+        assert(notice,project.." must display DANGER alert")
+        frame=call.due
+        runUpdate()
+        assert(lastLoad.file=="mods/noita_hideout/files/projectiles/strike_"..project..".xml" and not state.resources.strike_logistics)
+        assert(lastShot.tx==markX and lastShot.ty==markY and projectile.explosion_radius==radius)
+        assert(#view().activeZones==1)
         support.reset()
     end
     EntityLoad=originalLoad
@@ -1050,10 +1074,10 @@ print("Data link: facility, crafting, equip, payment, unequip and profile reload
 
 -- Check every menu project against its unlock tier, exact price and currency.
 local tariffs={
-    {"resupply","supply_logistics",{{1,5},{1,3},{2,6},{2,12},{3,18},{3,28},{3,30}}},
-    {"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28},{3,30}}},
+    {"resupply","supply_logistics",{{1,5},{1,3},{2,6},{2,12},{3,18},{3,28},{3,30},{3,28}}},
+    {"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28},{3,30},{3,36},{3,42},{3,34}}},
     {"reinforcement","reinforcement_logistics",{{1,4},{1,5},{1,5},{2,10},{2,9},{2,14},{2,10},{3,20},{3,24},{3,22},{3,21},{3,30},{3,18}}},
-    {"intel","intel_logistics",{{1,1},{1,5},{2,6},{2,12},{2,10},{3,15},{3,20},{3,20},{3,26},{3,30}}},
+    {"intel","intel_logistics",{{1,1},{1,5},{2,6},{2,12},{2,10},{3,15},{3,20},{3,20}}},
 }
 for category,tariff in ipairs(tariffs) do
     local station,resource,entries=unpack(tariff)

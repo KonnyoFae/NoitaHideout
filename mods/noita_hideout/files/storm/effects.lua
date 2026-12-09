@@ -10,9 +10,9 @@ end
 local rows={}
 local owner,language,sampled,previous
 
-local function add(icon,label,frames,order,frame)
+local function add(icon,label,frames,order,frame,details)
     if frames and frames>0 then
-        rows[#rows+1]={icon=icon,label=label,frames=frames,deadline=frame+frames,order=order}
+        rows[#rows+1]={icon=icon,label=label,frames=frames,deadline=frame+frames,order=order,details=details}
     end
 end
 
@@ -44,36 +44,80 @@ local function attached(player,lang,frame)
                 local c=EntityGetFirstComponentIncludingDisabled(child,"GameEffectComponent")
                 left=c and ComponentGetValue2(c,"frames")
             end
-            add(dose.icon,dose[lang],left,"4"..dose.id,frame)
+            local note=lang=="zh" and dose.zhEffect or dose.enEffect
+            add(dose.icon,dose[lang],left,"4"..dose.id,frame,note and {note} or nil)
         elseif tags:find(",noita_hideout_meal_",1,true) then
             local icon=EntityGetFirstComponentIncludingDisabled(child,"UIIconComponent")
             if icon then
                 local name=ComponentGetValue2(icon,"name")
+                local desc=ComponentGetValue2(icon,"description")
+                local descText=desc and desc~="" and GameTextGetTranslatedOrNot(desc) or nil
                 add(ComponentGetValue2(icon,"icon_sprite_file"),GameTextGetTranslatedOrNot(name),
-                    pulseFrames(child,60,frame),"5"..name,frame)
+                    pulseFrames(child,60,frame),"5"..name,frame,descText and {descText} or nil)
             end
         elseif tags:find(",nh_enemy_radar,",1,true) or tags:find(",nh_item_radar,",1,true) then
             local enemy=tags:find(",nh_enemy_radar,",1,true)
             local life=EntityGetFirstComponentIncludingDisabled(child,"LifetimeComponent")
             if life then
                 local kind=enemy and "radar_enemy" or "radar_item"
+                local note=enemy and (lang=="zh" and "持续指示附近敌方位置" or "Shows nearby enemy directions")
+                    or (lang=="zh" and "持续指示附近物品位置" or "Shows nearby item directions")
                 add("data/ui_gfx/perk_icons/"..kind..".png",GameTextGetTranslatedOrNot("$perk_"..kind),
-                    ComponentGetValue2(life,"kill_frame")-frame,"6"..kind,frame)
+                    ComponentGetValue2(life,"kill_frame")-frame,"6"..kind,frame,{note})
             end
         end
     end
 end
 
+local function companionDetails(species,lang)
+    local def=NHCompanions and NHCompanions.species and NHCompanions.species[species]
+    if not def then return nil end
+    local zh=lang=="zh"
+    local lines={}
+    if zh and def.combatZh then lines[#lines+1]=def.combatZh
+    elseif not zh and def.combatEn then lines[#lines+1]=def.combatEn end
+    local pts=(NHAffinity and NHAffinity.livePoints and GlobalsGetValue) and NHAffinity.livePoints(species) or 0
+    local tier=(NHAffinity and NHAffinity.tier) and NHAffinity.tier(pts) or 0
+    local bonus=NHCompanions.bonuses and NHCompanions.bonuses[tier]
+    if bonus then
+        if def.role=="support" then
+            lines[#lines+1]=zh and ("光环：每秒回血 "..bonus.heal.."% · 移速 +"..bonus.speed.."% · 魔力 +"..bonus.mana.."/s")
+                or ("Aura: +"..bonus.heal.."% HP/s · +"..bonus.speed.."% spd · +"..bonus.mana.." mana/s")
+        elseif def.role=="melee" then
+            lines[#lines+1]=zh and ("光环：力场伤 "..bonus.fieldDamage.." · 近战减伤 "..bonus.meleeResist.."%")
+                or ("Aura: field "..bonus.fieldDamage.." · -"..bonus.meleeResist.."% melee")
+        elseif def.role=="flight" then
+            local lift=(def.lift or 0)+bonus.lift
+            local fuel=(def.fuel or 0)+bonus.fuel
+            lines[#lines+1]=zh and ("光环：推力 +"..lift.."% · 燃料 +"..fuel.."%")
+                or ("Aura: +"..lift.."% lift · +"..fuel.."% fuel")
+        end
+        lines[#lines+1]=zh and ("好感度 "..pts.." · 救援保金 "..pts) or ("Affinity "..pts.." · Keep "..pts.."g")
+        if NHCompanions.giftMinutes then
+            lines[#lines+1]=zh and ("每 "..NHCompanions.giftMinutes(def).." 分钟赠 "..bonus.giftLevel.." 级礼盒")
+                or ("Gift box T"..bonus.giftLevel.." / "..NHCompanions.giftMinutes(def).."m")
+        end
+    end
+    return #lines>0 and lines or nil
+end
+
 local function sample(player,lang,frame,locations)
     local species,_,follow=NHCompanions.active(player)
-    if species then add(NHCompanions.cardIcon(species),NHCompanions.species[species][lang],follow,"1",frame) end
+    if species then
+        add(NHCompanions.cardIcon(species),NHCompanions.species[species][lang],follow,"1",frame,companionDetails(species,lang))
+    end
     for i,id in ipairs(NHTarot.timedOrder) do
         local left=tarot.framesLeft(player,"nh_"..id,frame)
-        if left>0 then add(NHCompanions.cardIcon(id),NHTarot.types[id][lang],left,"2"..i,frame) end
+        if left>0 then
+            local tdef=NHTarot.types[id]
+            local note=lang=="zh" and tdef.noteZh or tdef.noteEn
+            add(NHCompanions.cardIcon(id),tdef[lang],left,"2"..i,frame,note and {note} or nil)
+        end
     end
     local function relic(id,left,order)
         local def=NHRedRelics.types[id]
-        add(def.item.icon,def[lang],left,order,frame)
+        local note=lang=="zh" and def.noteZh or def.noteEn
+        add(def.item.icon,def[lang],left,order,frame,note and {note} or nil)
     end
     relic("salvage_bell",NHSalvageBell.remaining(player),"31")
     relic("rewind_watch",NHRewind.remaining(player),"32")
@@ -82,7 +126,8 @@ local function sample(player,lang,frame,locations)
     if duster then relic("dustless_duster",deadline(duster,"nh_duster_until",frame),"34") end
     relic("mana_reactor",deadline(player,"nh_reactor_active",frame),"35")
     attached(player,lang,frame)
-    add(files.."items/remote_terminal.png",lang=="zh" and "设施雷达" or "Site radar",locations.remaining(frame),"6site",frame)
+    add(files.."items/remote_terminal.png",lang=="zh" and "设施雷达" or "Site radar",locations.remaining(frame),"6site",frame,
+        {lang=="zh" and "指示 2048 像素内油钻、气塔与运输艇方向" or "Shows rigs, gas towers and airships within 2048 px"})
     table.sort(rows,function(a,b) return a.order<b.order end)
 end
 

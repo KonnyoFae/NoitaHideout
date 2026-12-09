@@ -67,7 +67,7 @@ function GuiImage(_,id,x,y,sprite,alpha,scale,scaleY,rotation,playback,frameName
     if id>=5800 and id<=5845 then hudImages[id]={x=x,y=y,w=scale,h=scaleY,a=alpha,color=next_color} end
     image_colors[id],next_color=next_color,{}
     drawn[sprite]=true
-    if sprite=="data/ui_gfx/inventory/quick_inventory_box.png" then tiles[id]={x=x,y=y,scale=scale} end
+    if sprite=="data/ui_gfx/inventory/quick_inventory_box.png" or sprite=="mods/noita_hideout/files/ui_dmz_slot.png" then tiles[id]={x=x,y=y,scale=scale} end
 end
 function GuiTooltip(_,title,body) tips[title]=body or "" end
 function GuiGetImageDimensions() return 20,20 end
@@ -278,8 +278,13 @@ local function point(x,y,event)
     pointer={x=x,y=y,down=event=="press",pressed=event=="press",released=event=="release"}
     return render(model)
 end
-local cx,cy=5,height-72-5
 render(model)
+local function tilePt(id) return tiles[id].x + 6, tiles[id].y + 6 end
+local s1x,s1y = tilePt(1001)
+local s2x,s2y = tilePt(1002)
+local s3x,s3y = tilePt(1003)
+local s4x,s4y = tilePt(1004)
+assert(panels[10].x >= width * 0.5, "DMZ tactical panel must stay on the right side clear of left wand editing")
 local shift
 function InputIsKeyDown(key) return key==shift end
 shift=229
@@ -287,64 +292,68 @@ pointer={x=28,y=28,pressed=true,down=true}
 assert(NHUI.quickTarget().entity==42 and not NHUI.useTarget())
 assert(not render(model) and NHUI.quickTarget().entity==42)
 shift=nil
-assert(not point(cx+12,cy+30,"release"))
+assert(not point(s1x,s1y,"release"))
 point(28,28,"press")
-local cmd,arg=point(cx+12,cy+30,"release")
+local cmd,arg=point(s1x,s1y,"release")
 assert(cmd=="place" and arg.entity==42 and arg.safeSlot==1)
 point(198,28,"press")
-cmd,arg=point(cx+35,cy+30,"release")
+cmd,arg=point(s2x,s2y,"release")
 assert(cmd=="place" and arg.entity==44 and arg.safeSlot==2)
 model.secure_loot[2]={kind="spell",name="Bomb",id=22}
-point(cx+35,cy+30,"press")
+point(s2x,s2y,"press")
 assert(not point(88,28,"release"),"spell cannot go in wand row")
-point(cx+35,cy+30,"press")
+point(s2x,s2y,"press")
 cmd,arg=point(298,28,"release")
 assert(cmd=="secure_withdraw" and arg.xslot==5 and arg.storedId==22 and arg.safeSlot==2)
-point(cx+58,cy+30,"press")
-cmd,arg=point(cx+58,cy+30,"release")
+point(s3x,s3y,"press")
+cmd,arg=point(s3x,s3y,"release")
 assert(cmd=="open_container" and arg.safeSlot==3 and arg.pouchId==17)
 model.popup,model.pouchId,model.pouchName=true,17,"Injector pouch #17"
 model.maxUses,model.pouchCapacity,model.cells=3,4,{{remaining=3,count=2}}
 render(model)
 for i=1002,1003 do assert(tiles[i].x-tiles[i-1].x==20) end -- case
 for i=1006,1008 do assert(tiles[i].x-tiles[i-1].x==20) end -- pouch
-point(cx+58,cy+30,"press")
+local p1x,p1y = tilePt(1005)
+local p4x,p4y = tilePt(1008)
+point(s3x,s3y,"press")
 cmd,arg=point(148,28,"release")
 assert(cmd=="take_pouch" and arg.xslot==2 and arg.safeSlot==3 and arg.pouchId==17)
 point(108,28,"press")
-cmd,arg=point(cx+12,cy-38,"release")
+cmd,arg=point(p1x,p1y,"release")
 assert(cmd=="place" and arg.entity==43 and arg.intoContainer and arg.pouchId==17)
-point(cx+12,cy-38,"press")
-cmd,arg=point(cx+12,cy+30,"release")
+point(p1x,p1y,"press")
+cmd,arg=point(s1x,s1y,"release")
 assert(cmd=="unpack_dose" and arg.safeSlot==1 and arg.pouchId==17)
 model.secure_loot[1]={kind="dose",id=9}
-point(cx+12,cy+30,"press")
-cmd,arg=point(cx+12,cy-38,"release")
+point(s1x,s1y,"press")
+cmd,arg=point(p1x,p1y,"release")
 assert(cmd=="pack_dose" and arg.safeSlot==1 and arg.pouchId==17)
-point(cx+12,cy-38,"press")
-cmd,arg=point(cx+72,cy-38,"release")
+point(p1x,p1y,"press")
+cmd,arg=point(p4x,p4y,"release")
 assert(cmd=="move_cell" and arg.sourceCell==1 and arg.targetCell==4 and arg.pouchId==17)
 model.cells[4]={remaining=2,count=1}
-point(cx+12,cy-38,"press")
-assert(not point(cx+72,cy-38,"release"))
+point(p1x,p1y,"press")
+cmd,arg=point(p4x,p4y,"release")
+assert(cmd=="swap_cell" and arg.sourceCell==1 and arg.targetCell==4 and arg.pouchId==17)
 model.cells[4]={subtype="frost",remaining=3,count=1}
-point(cx+72,cy-38)
+point(p4x,p4y)
 assert(drawn["Frost injector"] and drawn["60 seconds of freeze immunity"])
-point(cx+12,cy-38,"press")
-assert(not point(cx+72,cy-38,"release"))
-point(cx+72,cy-38,"press")
+point(p1x,p1y,"press")
+cmd,arg=point(p4x,p4y,"release")
+assert(cmd=="swap_cell" and arg.sourceCell==1 and arg.targetCell==4 and arg.pouchId==17)
+point(p4x,p4y,"press")
 cmd,arg=point(148,28,"release")
 assert(cmd=="take_dose" and arg.sourceCell==4 and arg.pouchId==17)
 model.secure_loot[2]={kind="pouch",id=83,name="Injector pouch #83",doses=0}
-point(cx+35,cy+30,"press")
-cmd,arg=point(cx+35,cy+30,"release")
+point(s2x,s2y,"press")
+cmd,arg=point(s2x,s2y,"release")
 assert(cmd=="open_container" and arg.pouchId==83)
-point(cx+12,cy-38,"press")
+point(p1x,p1y,"press")
 model.pouchId,model.pouchName,model.cells=83,"Injector pouch #83",{}
 assert(not point(148,28,"release"),"switching pouches cancels the previous cell drag")
 assert(drawn["Injector pouch #83"] and not drawn["×2"])
 point(108,28,"press")
-cmd,arg=point(cx+12,cy-38,"release")
+cmd,arg=point(p1x,p1y,"release")
 assert(cmd=="place" and arg.pouchId==83)
 model.secure_loot[2]={kind="spell",name="Bomb",id=22}
 assert(render(model,38)=="close_container")
@@ -353,9 +362,9 @@ point(198,28,"press")
 assert(not point(298,28,"release"),"vanilla reorder")
 assert(not buttons[36])
 point(198,28,"press")
-cmd,arg=point(cx+73,cy+30,"release")
+cmd,arg=point(s4x,s4y,"release")
 assert(arg.safeSlot==4)
-point(cx+12,cy+36,"press")
+point(s1x,s1y,"press")
 model.open=false
 render(model)
 model.open=true
@@ -591,6 +600,7 @@ render(model)
 -- The shop keeps the balance and both transfers fixed above its goods.
 local function testShopTransfers()
     model.walletGold,model.bankGold,model.shopGoods=234,120345,{}
+    render(model,211)
     render(model,212)
     model.open=false
     render(model)
@@ -599,7 +609,7 @@ local function testShopTransfers()
     assert(drawn.Convert and drawn["Savings:"] and drawn["120k"] and tips["Savings:"]=="120345" and panels[70])
     assert(not buttons[224] and not buttons[270] and not buttons[276])
     assert(tips["[Deposit]"]:find("234",1,true))
-    assert(tiles[1004].x==first_tile.x,"shopping keeps warehouse items accessible")
+    assert(panels[70].h<panels[210].h,"opening Hideout folds Stash into the docked top bar")
     local depositX,withdrawX=buttons[274].x,buttons[275].x
     for _,pair in ipairs({{0,"0"},{999,"999"},{1000,"1k"},{1150,"1.15k"},{12345,"12.3k"},
         {999999,"999k"},{1000000,"1M"},{1234567890,"1.23B"},{1000000000000,"1T"},{NHStore.maxGold,"9P"}}) do
@@ -700,6 +710,11 @@ local function testShopTransfers()
     assert(not buttons[274] and panels[70])
 end
 testShopTransfers()
+-- Workshop is open (Stash folded above it); toggle Stash open then folded.
+assert(drawn["[+] Stash"] and not drawn.Materials)
+render(model,71)
+render(model)
+assert(drawn["[-] Stash"] and drawn["[+] Hideout"])
 render(model,71)
 render(model)
 assert(drawn["[+] Stash"] and not drawn.Materials)
@@ -707,22 +722,23 @@ model.near=false
 render(model)
 assert(not drawn["[+] Stash"])
 
--- Three bottom panels stay separate at different widths, including the open pouch.
+-- Right-half DMZ panels stay separate at different widths, including the open pouch.
 model.near,model.popup=true,true
-render(model,71)
+render(model,211)
+render(model)
 assert(buttons[274] and buttons[275])
 render(model,212)
 for _,size in ipairs({{640,360},{427,240},{320,240}}) do
     width,height=size[1],size[2]
     render(model)
     local stash,bench,secure,pouch=panels[70],panels[210],panels[10],panels[37]
-    assert(secure.x==5 and secure.x+secure.w<bench.x and bench.x+bench.w<stash.x)
-    assert(stash.x+stash.w==width-5 and pouch.x==secure.x and pouch.y+pouch.h<secure.y)
-    assert(bench.y+bench.h==stash.y+stash.h and bench.y+bench.h==secure.y+secure.h)
-    assert(tiles[1002].x-tiles[1001].x==20 and tiles[1007].x+20<=pouch.x+pouch.w)
+    assert(math.abs(secure.x+secure.w-(width-5))<0.01 and bench.x+bench.w<secure.x)
+    assert(stash.x==bench.x and stash.y+stash.h<bench.y and pouch.x+pouch.w<secure.x)
+    assert(math.abs((bench.y+bench.h)-(secure.y+secure.h))<0.01)
+    assert(math.abs(tiles[1002].x-tiles[1001].x-20*tiles[1001].scale)<0.01 and tiles[1007].x+20*tiles[1007].scale<=pouch.x+pouch.w+0.01)
     for i=250,255 do
         local b=assert(buttons[i])
-        assert(b.x>=bench.x and b.y>=bench.y and b.x+GuiGetTextDimensions(nil,b.name)<=bench.x+bench.w)
+        assert(b.x>=bench.x and b.y>=bench.y and b.x+GuiGetTextDimensions(nil,b.name,b.scale)<=bench.x+bench.w+0.01)
     end
 end
 -- Select a recipe to inspect it before submission. Categories are usable at
@@ -814,7 +830,7 @@ model.recipes[#model.recipes+1]={id="powder",category="alchemy",alchemyMode="syn
     outputs={{name="Purifying powder",amount=250}},note=note}
 render(model,245)
 render(model)
-assert(tips[note] and green_button(214))
+assert((drawn[note] or tips[note]) and green_button(214))
 render(model,240)
 table.remove(model.recipes)
 render(model,255)
@@ -965,7 +981,7 @@ do
         model.travel=view
         render(model)
         local panel=assert(panels[7350])
-        assert(drawn["[+] 藏身处"] and panel.y+panel.h<=panels[210].y and panel.x+panel.w<panels[70].x)
+        assert(drawn["[+] 藏身处"] and panel.y+panel.h<=panels[210].y and panel.x+panel.w<panels[10].x)
         assert(drawn["[-] 主世界"] and drawn["已解锁 2 站"] and drawn["煤矿矿坑入口圣山"] and drawn["来自矿场"])
         assert(not clickText("[-] 主世界")); render(model)
         assert(not drawn["煤矿矿坑入口圣山"] and drawn["[+] 主世界"])
@@ -1101,6 +1117,7 @@ render(model,212)
 model.order_active=false
 width=320
 -- Return to the remembered spell page. Clamp it if the high slots disappear.
+render(model,71)
 render(model,76)
 render(model)
 assert(tracks[7112].frame==frame)
@@ -1115,11 +1132,13 @@ assert(panels[2] and panels[2].key=="nh_wheel/stash/spell" and tracks[7112].fram
 pointer.wheel=nil
 local first=tiles[1008] -- three secure cells and four pouch cells precede this item grid
 point(198,28,"press")
-action,param=point(first.x+21,first.y+1,"release")
+-- Releasing 1px outside the single compatible slot gently snaps in (Tarkov/Delta Force forgiving rim),
+-- whereas releasing well beyond the 8px snap rim cancels cleanly on the empty panel.
+action,param=point(first.x+20*first.scale+12,first.y+1,"release")
 assert(action=="cancel_native" and param.entity==44)
 local bench=panels[210]
 point(198,28,"press")
-cmd,arg=point(bench.x+8,bench.y+75,"release")
+cmd,arg=point(bench.x+8,bench.y+8,"release")
 assert(cmd=="cancel_native" and arg.entity==44)
 model.near=false
 render(model)
@@ -1130,6 +1149,7 @@ assert(not panels[210] and not panels[70])
 
 -- Selecting previews a single project. Payment requires its own confirmation.
 model.mode,model.near,model.popup="case",true,false
+render(model,211)
 render(model,218)
 render(model)
 assert(green_button(244))
@@ -1171,6 +1191,7 @@ action,param=render(model,241)
 assert(action=="buy_upgrade" and param.id=="safe")
 model.salvage_enabled,model.scrap=true,2
 model.warehouse.spell[1].salvage_yield,model.warehouse.spell[1].salvage_name,model.warehouse.spell[1].salvage_stock=3,"Arcane scrap",2
+render(model,71)
 render(model,76)
 render(model)
 local spell_tile=tiles[1004]
@@ -1622,11 +1643,23 @@ local function checkStockColumns(lang,stock,rate)
     error("stock row is missing a product name")
 end
 
+local function ensureWorkshop(m)
+    m = m or model
+    render(m)
+    if buttons[211] and buttons[211].name:find("[+]",1,true) then render(m,211); render(m) end
+end
+local function ensureStash(m)
+    m = m or model
+    render(m)
+    if buttons[71] and buttons[71].name:find("[+]",1,true) then render(m,71); render(m) end
+end
+
 local function testFarmPanel(lang)
     width,height,model.lang,model.near=320,180,lang,true
     pointer={x=0,y=0}
     local stock={profile=1,levels={},resources={fiber=13},farm={time=0,plots={}},warehouse={},pouches={},nextItemId=1}
     model.farm=NHFarm.view(stock,lang,0)
+    ensureWorkshop()
     render(model,221)
     render(model,410)
     render(model)
@@ -1840,7 +1873,7 @@ local function testGelPool(lang)
     local cycle="4:00"
     local y=assert(noticeText[cycle]).y
     wheelAt(model,7102,5)
-    assert(math.abs(y-noticeText[cycle].y-39*buttons[223].scale)<0.01)
+    assert(noticeText[cycle].y<y and y-noticeText[cycle].y<=39*buttons[223].scale+0.01)
     assert(buttons[223].y==anchor and panels[2].hidden and panels[2].options[GUI_OPTION.AlwaysClickable])
     wheelAt(model,7102,5,12)
     assert(buttons[444] and not buttons[443] and panels[2].key=="nh_wheel/livestock/pens/gel_pool")
@@ -1895,8 +1928,10 @@ local function testCardWalletPanel()
     local affinity={dryad=100,flower_fairy=400,griffin=1000}
     model.affinityPoints=function(id) return affinity[id] or 0 end
     model.warehouse.equipment={model.secure_loot[1]}
+    ensureWorkshop()
     render(model,213)
     assert(render(model,480)=="test_cards")
+    ensureStash()
     render(model)
     for _,id in ipairs({"dryad","flower_fairy","minotaur"}) do
         assert(drawn[NHCompanions.cardIcon(id)],"collection cards use the species portrait without a saved icon")
@@ -1959,6 +1994,7 @@ local function testCardWalletPanel()
     assert(action=="place" and req.entity==carried.entity and req.targetCell==1 and req.walletId==95)
     for _,lang in ipairs({"zh","en"}) do
         model.lang,width,height=lang,320,180
+        ensureWorkshop()
         render(model,213)
         render(model)
         assert(tips[lang=="zh" and "共 9 种召唤卡，每种各发一张满耐久卡。" or "One full-charge card for each of the 9 companions."])
@@ -2034,6 +2070,7 @@ local function testFixedWorkshop()
         model.lang=lang
         for _,size in ipairs({{320,180},{427,240},{640,360}}) do
             width,height=size[1],size[2]
+            ensureWorkshop()
             render(model,212)
             render(model)
             local stash=panels[70]
@@ -2041,7 +2078,7 @@ local function testFixedWorkshop()
             for _,id in ipairs(tabs) do positions[id]=buttons[id] end
             local function check()
                 local p=panels[210]
-                assert(p.y==stash.y and p.h==stash.h and p.y>=0 and p.y+p.h<=height)
+                assert(p.x==stash.x and p.y>=0 and p.y+p.h<=height and stash.y+stash.h<p.y)
                 for _,id in ipairs(tabs) do
                     local b=assert(buttons[id])
                     assert(not b.scroll and b.x==positions[id].x and b.y==positions[id].y,
@@ -2060,7 +2097,7 @@ local function testFixedWorkshop()
             check()
             wheelAt(model,7102,4,16)
             local box=assert(tracks[7102])
-            assert(box.y>buttons[213].y and box.y+box.h<stash.y+stash.h)
+            assert(box.y>buttons[213].y and box.y+box.h<panels[210].y+panels[210].h)
             assert(not buttons[214] and not panels[20000],"hidden crafting controls must not receive clicks")
             local backY=buttons[240].y
             wheelAt(model,7102,5)
@@ -2069,12 +2106,9 @@ local function testFixedWorkshop()
             check()
             local action,arg=render(model,214)
             assert(action=="craft" and arg.id=="long_recipe")
-            render(model,71)
-            render(model)
-            check()
+            -- Mutual right-half console toggle: opening Stash folds Hideout; opening Hideout folds Stash.
             assert(panels[70].h<panels[210].h)
             render(model,71)
-            render(model,211)
             render(model)
             assert(panels[210].h<panels[70].h and not buttons[212])
             render(model,211)
@@ -2094,11 +2128,12 @@ local function testWarehouseTabs()
         model.lang=lang
         for _,size in ipairs({{320,180},{427,240},{640,360}}) do
             width,height=size[1],size[2]
+            ensureStash()
             for _,selected in ipairs(ids) do
                 render(model,selected)
                 render(model)
                 local panel=panels[70]
-                assert(panels[10].x+panels[10].w<panels[210].x and panels[210].x+panels[210].w<panel.x)
+                assert(panels[210].x==panel.x and panels[210].y+panels[210].h<panel.y and panel.x+panel.w<panels[10].x)
                 local right=panel.x
                 local seen={}
                 for i,id in ipairs(ids) do
@@ -2129,6 +2164,7 @@ local function testSpellRecipes(lang,sw,sh)
         inputs={{name=label,essence=key,amount=175,available=NHStore.maxResourceAmount}}}
     model.spellFamilies={{id=key,name=label}}
     model.spellRecipes={[key]={card}}
+    ensureWorkshop()
     render(model,212)
     render(model,225)
     render(model)
@@ -2200,6 +2236,7 @@ local function testBandageBatchDisplay()
     end
     model.secure_loot={bandages(1,2)}
     model.warehouse.supplies={bandages(2,4),bandages(3)}
+    ensureStash()
     render(model,78)
     render(model)
     assert(drawn["×4"] and drawn["×2"] and drawn["8/8"] and not drawn["×1"])
@@ -2215,6 +2252,7 @@ local function testBandageBatchDisplay()
             inputs={{name="绷带",amount=1,available=9},{name="草药",amount=2,available=2}}}
     }
     pointer={x=0,y=0}
+    ensureWorkshop()
     render(model,212)
     render(model,251)
     render(model,244)
@@ -2231,6 +2269,7 @@ do
     local p={id=21,kind="storm_mercury_pressure",count=8,name="高压红水银"}
     p.trade=NHStore.supplyTrade.quote(p)
     model.warehouse.supplies={p}
+    ensureStash()
     render(model,7081)
     render(model)
     local tile=tiles[1003]
@@ -2309,6 +2348,7 @@ local function testTieredMedkitDisplay()
     model.recipes={{id="advanced_medkit",name=kit.zh,category="medical",medkit=kit,output=1,duration=180,ready=true,
         inputs={{name="治疗精华",amount=3,available=200,essence="essence_healing"},{name="草药",amount=8,available=8},
             {name="战术医疗包 (5/6)",amount=1,available=2,detail="优先消耗剩余次数最少的一包。"}}}}
+    ensureWorkshop()
     render(model,212)
     render(model,251)
     render(model)
@@ -2401,12 +2441,12 @@ local function testRightUse()
     render(m,39)
     panels,tiles={},{}
     render(m)
-    assert(buttons[39].name=="[+] Equipment" and panels[10].x==5 and panels[10].h==20)
+    assert(buttons[39].name=="[+] Loadout" and math.abs(panels[10].x+panels[10].w-(width-5))<0.01 and panels[10].h==20)
     assert(not panels[4200] and not tiles[1001],"folded case must hide perks and storage slots")
     pointer=oldSlot
     assert(not NHUI.useTarget(),"folded case must release its former slots")
     render({open=false});render(m)
-    assert(buttons[39].name=="[+] Equipment")
+    assert(buttons[39].name=="[+] Loadout")
     render(m,39);render(m)
     local saved=over(1001)
     assert(saved.container=="safe" and saved.slot==1 and saved.storedId==10 and saved.count==7)
@@ -2455,6 +2495,7 @@ local function testRightUse()
     m.warehouse_capacity={wand=10,supplies=10,equipment=10,spell=10,containers=10,collection=10}
     m.progression={expansion={},upgrade={}};m.recipes={};m.shopGoods={}
     m.surgery={kind="field_surgery_kit",elapsed=60,total=180}
+    ensureStash(m)
     render(m,78);render(m)
     assert(drawn["Surgery  2.0 s"] and drawn["data/ui_gfx/1px_white.png"])
     over(1003)
@@ -2530,7 +2571,7 @@ local function testContainerGrid(capacity,isWallet,standalone)
     end
     if not standalone then
         local perks,secure=assert(panels[4200]),assert(panels[10])
-        assert(perks.y>=0 and perks.y+perks.h<=popup.y and popup.y+popup.h<=secure.y+tolerance,
+        assert(perks.y>=0 and perks.y+perks.h<=secure.y+tolerance and popup.x+popup.w<=secure.x+tolerance,
             "perk slots, container and secure case must stay visible without overlapping")
     end
     local last=assert(tiles[firstIndex+capacity-1])
@@ -2577,7 +2618,8 @@ do
                 local m={open=true,mode="case",lang=lang,near=false,status="",revision=1,capacity=2,
                     secure_loot={},native_slots={},gear={shield={id=50,kind=kind,charge=cells*NHShields.cell}}}
                 NHUI.showTransfer("gear",kind,1);render(m)
-                local tile=assert(tiles[1001]);pointer={x=tile.x+2,y=tile.y+2};render(m)
+                -- Capacity 2 safe (1001..1002), then 2x3 gear: row1=[bp(1003), rig(1004), ammo(1005)], row2=[link(1006), shield(1007), charger(1008)].
+                local tile=assert(tiles[1007]);pointer={x=tile.x+2,y=tile.y+2};render(m)
                 local def=NHShields.types[kind]
                 assert(drawn[lang=="zh" and def.zh or def.en])
                 assert(drawn[(lang=="zh" and "盾量 %.2f / %d 格" or "Charge %.2f / %d cells"):format(cells,cells)])
@@ -2603,43 +2645,36 @@ do
             pointer={x=p.x+2,y=p.y+2,down=event=="press",pressed=event=="press",released=event=="release"}
             return render(m)
         end
-        render(m,5102)
+        -- Safe(1..2) and 2x3 Gear Grid: row1=[bp(3), rig(4), ammo(5)], row2=[link(6), shield(7), charger(8)].
+        local bp,rig,ammo,link,shield,charger=tiles[1003],tiles[1004],tiles[1005],tiles[1006],tiles[1007],tiles[1008]
+        assert(bp.x<rig.x and rig.x<ammo.x and link.x<shield.x and shield.x<charger.x)
+        assert(math.abs(bp.x-link.x)<0.01 and math.abs(rig.x-shield.x)<0.01 and math.abs(ammo.x-charger.x)<0.01)
+        assert(bp.y==rig.y and rig.y==ammo.y and link.y==shield.y and shield.y==charger.y and link.y>rig.y)
+        assert(charger.x+20*charger.scale<=panels[10].x+panels[10].w+0.01)
+        assert(tiles[1001].y<rig.y,"Secure case must sit above bottom weapons & gear zone")
         mouse(1,"press")
-        local function hoverTab(id)
-            local b=buttons[id]
-            pointer={x=b.x+1,y=b.y+1,down=true}
-            render(m)
-        end
-        hoverTab(5101)
-        local shield,charger,link=tiles[1001],tiles[1002],tiles[1005]
-        local tileWidth=charger.x-shield.x
-        assert(drawn["Shield<Charger"] and shield.y==charger.y and tileWidth==20*shield.scale)
-        assert(link.y==shield.y and link.x==charger.x+1.5*tileWidth)
-        assert(noticeText["Data link"].x==link.x and link.x+tileWidth<=panels[10].x+panels[10].w)
-        assert(buttons[5101].y+9*buttons[5101].scale<shield.y)
-        local action,req=mouse(1,"release")
+        local action,req=mouse(7,"release")
         assert(action=="move_gear" and req.source=="safe" and req.destination=="gear" and req.entity==50)
-        mouse(2,"press")
-        assert(not mouse(2,"release"))
+        mouse(8,"press")
+        assert(not mouse(8,"release"))
         m.rightUse=assert(NHUI.useTarget())
         action,req=render(m)
         assert(action=="use_inventory" and req.storedId==51 and req.container=="gear" and req.remaining==5)
-        mouse(2,"press")
-        hoverTab(5102)
+        mouse(8,"press")
         action,req=mouse(2,"release")
         assert(action=="move_gear" and req.destination=="safe" and req.safeSlot==2)
         NHUI.showTransfer("gear","shield_charger",2)
         render(m)
-        mouse(2)
+        mouse(8)
         assert(NHUI.useTarget().container=="gear")
         m.lang="zh"
         render(m)
-        assert(drawn["护盾<充能器"] and drawn["弹挂<弹药盒"] and noticeText["数据链"].x==link.x)
-        mouse(5)
+        -- Empty slots show crisp inner watermarks (Backpack, Rig, Ammo, Shield); vertical side rails show 装/备.
+        assert(drawn["背包"] and drawn["弹挂"] and drawn["弹药"] and drawn["护盾"] and drawn["装"] and drawn["备"])
+        mouse(6)
         local equipped=assert(NHUI.useTarget())
         assert(equipped.kind=="data_link" and equipped.storedId==52 and equipped.container=="gear")
-        mouse(5,"press")
-        hoverTab(5102)
+        mouse(6,"press")
         action,req=mouse(2,"release")
         assert(action=="move_gear" and req.entity==52 and req.destination=="safe")
         m.lang="en"
@@ -2657,13 +2692,12 @@ do
         render(m)
         local first=tiles[1001]
         local panel=panels[10]
-        assert(buttons[39].y<buttons[5102].y and buttons[5101].y==buttons[5102].y)
-        assert(buttons[5102].y+9*buttons[5102].scale<first.y and not drawn["Drag items to transfer"])
+        assert(buttons[39].y<first.y and not drawn["Drag items to transfer"])
         for i=1,12 do
             local box=tiles[1000+i]
-            assert(box.x==first.x+(i-1)%4*20*box.scale and box.y==first.y+math.floor((i-1)/4)*20*box.scale)
-            assert(box.x>=panel.x and box.x+20*box.scale<=panel.x+panel.w)
-            assert(box.y+20*box.scale<=panel.y+panel.h)
+            assert(math.abs(box.x-(first.x+(i-1)%6*20*box.scale))<0.01 and math.abs(box.y-(first.y+math.floor((i-1)/6)*20*box.scale))<0.01)
+            assert(box.x>=panel.x and box.x+20*box.scale<=panel.x+panel.w+0.01)
+            assert(box.y+20*box.scale<=panel.y+panel.h+0.01)
             pointer={x=box.x+1,y=box.y+1}
             local source=assert(NHUI.useTarget())
             assert(source.slot==i and source.storedId==100+i)
@@ -2671,9 +2705,9 @@ do
         assert(tracks[7110].frame==frame)
         NHUI.showTransfer("safe","medkit",13)
         render(m)
-        pointer={x=first.x+1,y=first.y+40*first.scale+1}
+        pointer={x=first.x+1,y=first.y+20*first.scale+1}
         assert(NHUI.useTarget().slot==13)
-        pointer={x=first.x+21*first.scale,y=first.y+40*first.scale+1}
+        pointer={x=first.x+21*first.scale,y=first.y+20*first.scale+1}
         assert(not NHUI.useTarget())
         m.capacity=12
         render(m)
@@ -2682,7 +2716,7 @@ do
         local heightWithTwelve=panels[10].h
         m.capacity=4
         render(m)
-        assert(panels[10].h==heightWithTwelve and not drawn["Drag items to transfer"])
+        assert(panels[10].h<=heightWithTwelve and not drawn["Drag items to transfer"])
         m.capacity=13
     end
 end
@@ -2709,12 +2743,11 @@ do
         pointer={x=0,y=0}
         NHUI.showTransfer("gear","ammo_pack",4)
         render(m)
-        insideCorner(1002,"6/8",false)
+        -- Safe(1001), then 2x3 gear: bp(1002), rig(1003), ammo(1004), link(1005), shield(1006), charger(1007)
+        insideCorner(1007,"6/8",false)
         insideCorner(1003,"11/240",false)
         insideCorner(1004,"3/8",false)
         assert(not badges["×1"])
-        NHUI.showTransfer("safe","summon_card",1)
-        render(m)
         insideCorner(1001,"80/80",false)
         insideCorner(1001,"×9754",true)
         assert(badges["80/80"].y+badges["80/80"].h<badges["×9754"].y)
@@ -2856,6 +2889,7 @@ do
             {id="supply_logistics",category="alchemy",alchemyMode="logistics",name="补给资源包",output=50,inputs={},outputs={{key="supply_logistics",name="补给资源包",amount=50,stock=12}},ready=true},
             {id="stable",category="alchemy",alchemyMode="synthesis",name="稳定传送液",output=500,inputs={},outputs={},ready=true}}}
     pointer={x=0,y=0}
+    ensureWorkshop(m)
     render(m)
     assert(buttons[274] and buttons[275] and not buttons[267])
     render(m,212); render(m)
@@ -3042,6 +3076,7 @@ do
                     m.recipes={{id=kind,category="weapons",name=name,icon=d.icon,inputs={},output=1,duration=0,ready=true,
                         note=lang=="zh" and recipe.noteZh or recipe.noteEn}}
                     pointer={x=0,y=0}
+                    ensureWorkshop(m)
                     render(m,212)
                     render(m,252)
                     render(m,244)

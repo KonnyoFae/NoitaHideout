@@ -80,8 +80,14 @@ local function aimedMode(player)
     return dy>0 and 3 or 1
 end
 
+local function activeWeapon(player, input)
+    if input and input.weapon then return input.weapon end
+    if NHTactical and NHTactical.isActive() then return NHTactical.activeWeapon(player) end
+    return NHNative.held(player)
+end
+
 function R.update(s,player,commit,input)
-    local gun=NHNative.held(player)
+    local gun=activeWeapon(player,input)
     local blade=gun and EntityHasTag(gun,"nh_katana") and NHKatanas.types[NHKatanas.kind(gun)]
     if blade and not blade.magazine then blade=nil end
     if not gun or (not blade and not EntityHasTag(gun,"nh_firearm")) then
@@ -145,17 +151,30 @@ function R.update(s,player,commit,input)
     if due and frame>=due then
         due=nil
         local added=0
+        local reloadedBay,reloadedEpoch
         local ok=commit(function(draft)
             local rig=draft.gearRig
-            if not rig or rig.id~=id or NHNative.held(player)~=gun then return false,"Inventory slot changed." end
+            local currentGun=activeWeapon(player,input)
+            if not rig or rig.id~=id or currentGun~=gun then return false,"Inventory slot changed." end
             added=math.min(def.magazine-points,rig.item.reserve)
             if added<=0 then return false,"No reserve." end
             rig.item.reserve=rig.item.reserve-added
+            if EntityHasTag(gun,"nh_tactical_held") and NHTactical then
+                local bay=NHTactical.activeBay()
+                if bay and draft[bay] and draft[bay].item and draft[bay].item.kind==kind then
+                    draft[bay].item.rounds=points+added
+                    draft[bay].epoch=draft.revision+1
+                    reloadedBay,reloadedEpoch=bay,draft[bay].epoch
+                end
+            end
             return true
         end)
         if ok then
             points,reserve=points+added,reserve-added
             ComponentSetValue2(mag,"value_int",points)
+            if reloadedBay and NHTactical and NHTactical.syncEpoch then
+                NHTactical.syncEpoch(reloadedBay,reloadedEpoch)
+            end
             local x,y=EntityGetTransform(player)
             GamePlaySound("mods/noita_hideout/files/reload_audio/nh_reload.bank","nh_reload/complete",x,y)
             if EntityHasTag(player,"nh_rewind_armed") then
@@ -168,12 +187,16 @@ function R.update(s,player,commit,input)
     if ComponentGetValue2(mag,"value_bool")~=blocked then ComponentSetValue2(mag,"value_bool",blocked) end
     local view={kind=kind,max=def.magazine,reserve=reserve,modes=modes,index=index,menu=menu,hover=hover,keyName=input.keyName,powered=powered,katana=blade and true}
     local afterUpdate
-    if activeController or (blade and input.updateKatana) then
-        local ctx={player=player,gun=gun,mag=mag,index=index,mode=modes[index],points=points,frame=frame,
+    local pureFirearm=not blade and not activeController and NHFirearms.modes.guns[kind] and EntityHasTag(gun,"nh_tactical_held") and NHTactical and NHTactical.shooter
+    if activeController or (blade and input.updateKatana) or pureFirearm then
+        local ctx={player=player,gun=gun,mag=mag,kind=kind,index=index,mode=modes[index],points=points,frame=frame,
+            powered=powered,fireDown=input.fireDown,firePressed=input.firePressed,
             blocked=blocked or input.pressed or input.reload,
             reloading=input.enabled and not heldSince and not input.pressed and due~=nil,canMimic=input.canMimic,
             selecting=selecting,interrupt=rigChanged or input.reload}
-        if blade then input.updateKatana(ctx) else activeController.updateHeld(ctx) end
+        if blade then input.updateKatana(ctx)
+        elseif pureFirearm then pureFirearm.updateHeld(ctx)
+        else activeController.updateHeld(ctx) end
         local remaining=ComponentGetValue2(mag,"value_int")
         if input.onSpend and remaining<points then input.onSpend(kind,points-remaining) end
         points=remaining

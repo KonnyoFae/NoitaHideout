@@ -29,12 +29,12 @@ local function category(service,entries)
 end
 category(resupply,{
     {"resupply",1,5,3.5,0.8},{"heavy_mg",1,3,3.5,0.8},{"auto_grenade",2,6,4.5,1.0},{"heavy_plasma",2,12,4.5,1.0},
-    {"missile_launcher",3,18,6.0,1.2},{"railgun",3,28,6.0,1.2},{"bfg",3,30,6.0,1.2},
+    {"missile_launcher",3,18,6.0,1.2},{"railgun",3,28,6.0,1.2},{"bfg",3,30,6.0,1.2},{"mini_nuke_launcher",3,28,6.0,1.2},
 })
 category(S,{
     {"tracking_strike",1,3,2.5,0.8},{"strafe",1,5,3.5,1.0},{"minelayer",1,4,3.5,1.0},{"barrage",2,12,4.5,1.2},
     {"missile_strafe",2,10,4.5,1.2},{"plasma_strafe",2,15,4.5,1.2},{"missile_barrage",3,24,5.5,1.5},{"rail_snipe",3,28,5.5,1.5},
-    {"orbital_laser",3,30,5.5,1.5},
+    {"orbital_laser",3,30,5.5,1.5},{"fission_nuke",3,36,7.5,4.0},{"fusion_nuke",3,42,8.0,4.5},{"dust_nuke",3,34,6.5,3.5},
 })
 category(reinforcements,{
     {"gun_drone",1,4,3.5,0.8},{"robot_soldier",1,5,3.5,0.8},{"mg_turret",1,5,3.5,0.8},
@@ -45,7 +45,6 @@ category(reinforcements,{
 category(recon,{
     {"recon",1,1,2.5,0.6},{"berserk_field",1,5,3.5,0.8},{"enemy_radar",2,6,2.5,0.6},{"regeneration_field",2,12,2.5,0.6},
     {"polymorph_field",2,10,3.5,0.8},{"site_radar",3,15,3.5,0.8},{"black_hole_big",3,20,6.0,3.0},{"white_hole_big",3,20,6.0,3.0},
-    {"nuke",3,26,8.0,4.5},{"nuke_giga",3,30,12.0,6.5},
 })
 function S.responseFrames(linkKind,project)
     local entry=pricing[project]

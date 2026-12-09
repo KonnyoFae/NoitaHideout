@@ -7,19 +7,23 @@ local guns=gunCatalog.types
 local turretCatalog=NHTurrets or dofile("mods/noita_hideout/files/turrets.lua")
 local turrets=turretCatalog.types
 local stormProducts=NHStormProducts or dofile("mods/noita_hideout/files/storm_products.lua")
+local backpacks=NHBackpacks or dofile("mods/noita_hideout/files/backpacks.lua")
+NHTacticalWeapons=NHTacticalWeapons or dofile("mods/noita_hideout/files/tactical_weapons.lua")
+local tacticalHud=dofile("mods/noita_hideout/files/tactical_hud.lua")
 local gui
 local scrollMenu=dofile("mods/noita_hideout/files/menu_scroll.lua")
 local drawTravel=dofile("mods/noita_hideout/files/travel/hud.lua")
 local worldBars=dofile("mods/noita_hideout/files/world_status_bar.lua")
 local travelRoutes=dofile("mods/noita_hideout/files/travel/routes.lua")
 local storageStatus=dofile("mods/noita_hideout/files/storage_status.lua")
+local dmz=dofile("mods/noita_hideout/files/ui_dmz.lua")
+local dragEngine=dofile("mods/noita_hideout/files/ui_drag.lua")
 local tab = "shop"
 local homeWasOpen=false
 local warehouse_tab, folded = "wand", false
 local dismantle_mode=false
 local sorted_stock={}
 local secure_folded=false
-local equipment_tab="gear"
 local bankRowHeight=13
 local bank_hold
 local warehouse_tabs_y=22
@@ -33,7 +37,7 @@ local warehouse_tabs = {
     {id=82,key="essences",zh="精华",en="Essences",shortEn="Ess."},
     {id=83,key="collection",zh="藏品",en="Collection",shortEn="Cards"},
 }
-local workshop_folded=false
+local workshop_folded=true
 local travelSession
 local recipe_category="alchemy"
 local spell_family
@@ -193,20 +197,20 @@ end
 
 local drag, last_case_frame
 local last_inventory_layout
-local case_columns,case_rows=4,3
+local case_columns,case_rows=6,2
 local visible_case_slots=case_columns*case_rows
 local equipment_tabs_y,equipment_grid_y=19,36
 local revealSafe
 local loading
 local transfer_slot
 function NHUI.showTransfer(container,kind,slot)
-    if container=="gear" then
-        secure_folded,equipment_tab=false,"gear"
+    if container=="gear" or container=="backpack" then
+        secure_folded=false
     elseif container=="safe" then
-        secure_folded,equipment_tab=false,"safe"
+        secure_folded=false
         revealSafe=math.floor((slot-1)/case_columns)
     else
-        folded,loading,dismantle_mode=false,nil,false
+        folded,workshop_folded,loading,dismantle_mode=false,true,nil,false
         warehouse_tab=container=="docks" and "materials" or NHStore.category(kind)
         transfer_slot=container=="warehouse" and slot or nil
     end
@@ -223,7 +227,7 @@ local function compact(n)
 end
 local function storage_key(key)
     if key=="valuable" then return "safe" end
-    if key=="warehouse" or key=="docks" then return key end
+    if key=="backpack" or key=="warehouse" or key=="docks" then return key end
 end
 
 local function slot_at(layout,x,y)
@@ -241,7 +245,7 @@ local function use_source(slot)
     if slot.key=="native" and slot.entity then
         source.container,source.entity,source.parent="native",slot.entity,slot.parent
         source.lane,source.xslot,source.yslot=slot.lane,slot.xslot,slot.yslot
-    elseif (slot.key=="warehouse" or slot.key=="valuable") and slot.entity then
+    elseif (slot.key=="warehouse" or slot.key=="valuable" or slot.key=="backpack") and slot.entity then
         source.container,source.slot,source.storedId=storage_key(slot.key),slot.safeSlot,slot.entity
         if slot.key=="warehouse" and NHRedRelics.types[slot.kind] and NHUI.shiftDown() then source.preview=true end
     elseif slot.key=="gear" and (NHShields.supply(slot.kind) or NHEquipment.links[slot.kind]) and slot.entity then
@@ -264,7 +268,8 @@ local function hovered_inventory_slot()
     if sw~=layout.width or sh~=layout.height then return end
     local wx,wy=DEBUG_GetMouseWorld()
     local cx,cy,cw,ch=GameGetCameraBounds()
-    return slot_at(layout,(wx-cx)*sw/cw,(wy-cy)*sh/ch)
+    local mx,my=dragEngine.cursor(sw,sh,wx,wy,cx,cy,cw,ch)
+    return slot_at(layout,mx,my)
 end
 
 function NHUI.useTarget()
@@ -273,7 +278,7 @@ end
 
 local function quick_source(slot)
     return slot and not slot.dismantle and slot.entity and slot.kind and slot.kind~="other"
-        and (slot.key=="native" or slot.key=="valuable" or slot.key=="warehouse" or slot.key=="docks")
+        and (slot.key=="native" or slot.key=="valuable" or slot.key=="backpack" or slot.key=="warehouse" or slot.key=="docks")
 end
 
 local function quick_check_pending(category,model)
@@ -319,8 +324,7 @@ function hoverTips.nativeRow(text,box,sw,sh,scale)
     local x=math.max(2,math.min(box.x,sw-w-8))
     local y=box.y+box.h+1
     if y+h+4>sh then y=math.max(2,box.y-h-4) end
-    GuiZSetForNextWidget(gui,-92)
-    GuiImageNinePiece(gui,201,x,y,w+6,h+2,1)
+    dmz.tipBox(gui,201,x,y,w+6,h+2,-92)
     GuiZSetForNextWidget(gui,-93)
     tint(white)
     GuiText(gui,x+2,y+1,text,scale)
@@ -348,8 +352,7 @@ function hoverTips.atCursor(lines,mx,my,sw,sh,scale,katana)
     if y+height>sh-2 then y=my-height-5*scale end
     x=math.max(2,math.min(x,sw-width-2))
     y=math.max(2,math.min(y,sh-height-2))
-    GuiZSetForNextWidget(gui,-92)
-    GuiImageNinePiece(gui,200,x,y,width,height,1)
+    dmz.tipBox(gui,200,x,y,width,height,-92)
     for i=1,count do
         GuiZSetForNextWidget(gui,-93)
         tint(i==1 and gold or white)
@@ -372,6 +375,11 @@ local function item_details(slot,model,tr)
         return {tr(shield.zh,shield.en),string.format(tr("盾量 %.2f / %d 格","Charge %.2f / %d cells"),charge/NHShields.cell,shield.cells),
             tr("每格为最大生命的 50%（初始 50 点）","Each cell holds 50% max HP (initially 50 points)"),
             tr("盾上减伤 ","Shield resistance ")..shield.resist.."%",shield.poly and tr("装备时免疫变形","Polymorph immunity while equipped") or nil}
+    elseif backpacks.types[slot.kind] then
+        local bp=backpacks.types[slot.kind]
+        return {tr(bp.zh,bp.en),
+            string.format(tr("容量 %d 格（6×%d）","Capacity %d slots (6×%d)"),bp.capacity,bp.rows),
+            tr(bp.noteZh,bp.noteEn)}
     elseif NHFirearms.rigs[slot.kind] then
         return {slot.name,string.format(tr("备弹 %d / %d","Reserve %d / %d"),(slot.view or slot).reserve or 0,NHFirearms.rigs[slot.kind].capacity)}
     elseif NHKatanas.types[slot.kind] and NHKatanas.types[slot.kind].magazine then
@@ -530,17 +538,26 @@ local function item_details(slot,model,tr)
     return {slot.name or slot.kind}
 end
 
--- Dimensions here are GUI units. Container cells keep the native tile pitch
--- while the three panels share the available horizontal space at spawn.
-local function home_layout(sw,scale,tile_width)
-    local room=(sw-10)/scale-10
-    local bench=math.min(186,math.floor(room*0.30))
-    local stash=math.min(230,math.floor(room*0.43))
-    local secure=math.min(187,math.max(16+4*tile_width,room-bench-stash))
-    stash=math.min(stash,room-bench-secure)
-    local stash_x=sw-5-stash*scale
-    local middle=(5+secure*scale+stash_x-bench*scale)/2
-    return {stashX=stash_x,stash=stash,middle=middle,bench=bench,secure=secure}
+-- Right-half DMZ home layout: keeps the entire left half (vanilla wand editing) clear.
+-- Tactical loadout docks at the far right; Hideout console (Stash / Hideout Workshop) docks immediately left of it.
+local function home_layout(sw,scale,tile_width,tacticalWidth,bottomY)
+    local rightMargin=5
+    local gap=4
+    local tacW=tacticalWidth or 154
+    local safeLeftBound=math.floor(sw*0.45)
+    local rightRoom=math.max(168,(sw-rightMargin-safeLeftBound)/scale-tacW-gap)
+    local consoleW=math.min(208,math.max(168,math.floor(rightRoom)))
+    local tacX=sw-rightMargin-tacW*scale
+    local consoleX=math.max(5,tacX-gap*scale-consoleW*scale)
+    return {
+        stashX=consoleX,
+        stash=consoleW,
+        middle=consoleX,
+        bench=consoleW,
+        secure=tacW,
+        tacX=tacX,
+        bottomY=bottomY,
+    }
 end
 
 local function stash_tabs(width,scale,tr)
@@ -935,12 +952,18 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local catalysts=recipe_detail and selected.catalysts
     local catalyst_count=catalysts and #catalysts or 0
     local show_outputs=outputs and (#outputs>1 or (#outputs==1 and (outputs[1].name~=selected.name or catalyst_count>0)))
+    local function close_salvage()
+        if salvage_target and salvage_target.returnToStash then
+            folded,workshop_folded=false,true
+        end
+        salvage_target=nil
+    end
     local salvage
     if salvage_target and salvage_target.mode=="purge_material" then
         for _,mat in ipairs(model.materials or {}) do
             if mat.key==salvage_target.key and mat.amount==salvage_target.amount and mat.unloaded then salvage=mat; break end
         end
-        if not salvage then salvage_target=nil end
+        if not salvage then close_salvage() end
     elseif salvage_target and (model.salvage_enabled or salvage_target.mode=="collectible" or salvage_target.mode=="spell_compat") then
         local category=model.warehouse[NHStore.category(salvage_target.kind)]
         salvage=category and category[salvage_target.slot]
@@ -950,7 +973,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             or (salvage_target.mode~="spell_compat" and not (salvage_target.mode=="collectible" and NHRedRelics.types[salvage.kind]
                 or salvage_target.mode=="wand_contents" and salvage.kind=="wand" or salvage.salvage_yield))
             or ((salvage_target.mode=="store_contents")~=(salvage.store_contents~=nil))
-            or (salvage_target.mode=="essence" and not salvage.essence) then salvage_target,salvage=nil,nil end
+            or (salvage_target.mode=="essence" and not salvage.essence) then close_salvage(); salvage=nil end
     end
     local per_card=salvage and salvage_target.mode=="essence" and salvage.essence.per_card
     local shop_bank=shopping and not salvage
@@ -1036,7 +1059,8 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         if crafting and model.order_active then body_height=body_height+15 end
     end
     local height=workshop_folded and 20 or layout.panelHeight
-    local top=sh-5-height*scale
+    local bottom=layout.bottomY or (sh-5)
+    local top=workshop_folded and (layout.workshopBarTop or (bottom-height*scale)) or (bottom-height*scale)
     panels[#panels+1]={x=left,y=top,w=width*scale,h=height*scale,slot={key="panel"}}
     local detailTop,detailBottom
     local function visibleDetail(y,h)
@@ -1066,8 +1090,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         if tip or short then GuiTooltip(gui,tip or value,detail or "") end
         return clicked and not drag
     end
-    GuiZSetForNextWidget(gui,-79)
-    GuiImageNinePiece(gui,210,left,top,width*scale,height*scale,1)
+    dmz.panel(gui,210,left,top,width*scale,height*scale,0.78,dmz.colors.accentCyan,-79)
     local hover=mx>=left and mx<left+width*scale and my>=top and my<top+height*scale
     local toggleHint=travelSession and not workshop_folded and tr("折叠后显示旅行终端","Fold to show travel routes")
     local health=storageStatus.describe(model.storageHealth,model.lang)
@@ -1077,7 +1100,10 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     if health and toggleHint then detail=toggleHint.."\n"..detail end
     if button(211,6,3,title,nil,tip,detail) then
         workshop_folded=not workshop_folded
-        if not workshop_folded then open_shop() end
+        if not workshop_folded then
+            folded=true
+            open_shop()
+        end
         return hover
     end
     if workshop_folded then return hover end
@@ -1223,10 +1249,11 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         local y=body+13
         for _,line in ipairs(materialID) do label(y,line); y=y+12 end
         value_row(y,tr("将清理的库存","Stock to clear"),string.format("%.0f",salvage.amount),warning)
-        if button(261,6,y+17,tr("保留库存","Keep stock")) then salvage_target=nil end
+        if button(261,6,y+17,tr("保留库存","Keep stock")) then close_salvage() end
         if button(260,6,y+31,tr("确认清理此种物料","Clear this material"),warning) then
-            dispatch("purge_material",salvage_target)
-            salvage_target=nil
+            local req=salvage_target
+            close_salvage()
+            dispatch("purge_material",req)
         end
     elseif salvage and salvage_target.mode=="wand_contents" then
         label(body,tr("拆解魔杖","Dismantle wand"),gold)
@@ -1239,13 +1266,14 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         end
         if salvage.wand_salvage_ready then
             if button(260,6,y+2,tr("确认拆解","Dismantle item")) then
-                dispatch("salvage",salvage_target)
-                salvage_target=nil
+                local req=salvage_target
+                close_salvage()
+                dispatch("salvage",req)
                 return hover
             end
         else label(y+2,salvage.wand_salvage_reason or (salvage.wand_yields and tr("资源库存空间不足","Resource storage full"))
             or tr("当前无法拆解","Dismantling unavailable"),muted) end
-        if button(261,6,y+16,tr("取消","Cancel")) then salvage_target=nil end
+        if button(261,6,y+16,tr("取消","Cancel")) then close_salvage() end
     elseif salvage and salvage_target.mode=="spell_compat" then
         label(body,tr("法术兼容处理","Spell compatibility"),gold)
         scroll_body("spell_compat/"..salvage_target.slot,body+13,12)
@@ -1262,14 +1290,15 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
                 end
             end
         end
-        if button(261,6,y+1,tr("保留原物","Keep original"),nil,tr("保留记录，稍后可恢复原模组。","Keep the record while you restore the original mod.")) then salvage_target=nil end
+        if button(261,6,y+1,tr("保留原物","Keep original"),nil,tr("保留记录，稍后可恢复原模组。","Keep the record while you restore the original mod.")) then close_salvage() end
         if issues.blocked then
             label(y+15,tr("此杖无法原位换卡，可保留或拆解","Keep or dismantle this wand"),muted)
         elseif button(260,6,y+15,tr("确认转换","Confirm conversion"),nil,
             salvage.kind=="wand" and tr("更新杖内列出的法术，并保存到原仓位。","Update the listed spells in this wand and save it in this slot.")
                 or tr("转换整叠法术，并保存到原仓位。","Convert this entire stack and save it in this slot.")) then
-            dispatch("convert_spell",salvage_target)
-            salvage_target=nil
+            local req=salvage_target
+            close_salvage()
+            dispatch("convert_spell",req)
         end
     elseif salvage and salvage_target.mode=="collectible" then
         local def=NHRedRelics.types[salvage.kind]
@@ -1288,11 +1317,12 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             y=y+12
         end
         if button(260,6,y+2,tr("确认分解","Dismantle item"),green) then
-            dispatch("salvage",salvage_target)
-            salvage_target=nil
+            local req=salvage_target
+            close_salvage()
+            dispatch("salvage",req)
             return hover
         end
-        if button(261,6,y+15,tr("取消","Cancel")) then salvage_target=nil end
+        if button(261,6,y+15,tr("取消","Cancel")) then close_salvage() end
     elseif salvage then
         label(body,tr("拆解","Dismantle"),gold)
         scroll_body("salvage/"..salvage.kind.."/"..salvage_target.mode,body+13,12)
@@ -1351,12 +1381,13 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             local confirm=salvage.store_contents and tr("存放并拆解","Store and dismantle")
                 or extract and tr("确认提取","Extract essence") or tr("确认拆解","Dismantle item")
             if button(260,6,y+26,confirm,green) then
-                dispatch("salvage",salvage_target)
-                salvage_target=nil
+                local req=salvage_target
+                close_salvage()
+                dispatch("salvage",req)
                 return hover
             end
         else label(y+26,tr("库存已满","Storage full"),muted) end
-        if button(261,6,y+38,tr("取消","Cancel")) then salvage_target=nil end
+        if button(261,6,y+38,tr("取消","Cancel")) then close_salvage() end
     elseif ranching then
         if livestock_page=="produce" then stock_table(model.farm.produce,body)
         else draw_livestock(model.farm,body,tr,button,label,value_row) end
@@ -1606,11 +1637,11 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             tr("替换现有针剂包，内含两支激活剂。","Replace the current pouch with two doses.")) then dispatch("restock") end
         if button(480,6,body+49,tr("领取全部召唤卡","Claim all summon cards"),gold,
             string.format(tr("共 %d 种召唤卡，每种各发一张满耐久卡。","One full-charge card for each of the %d companions."),#NHCompanions.order)) then
-            folded,warehouse_tab,transfer_slot=false,"collection",1
+            warehouse_tab,transfer_slot="collection",1
             dispatch("test_cards")
         end
         if button(481,6,body+65,tr("领取空卡片夹","Claim empty card wallet"),gold) then
-            folded,warehouse_tab,transfer_slot=false,"equipment",1
+            warehouse_tab,transfer_slot="equipment",1
             dispatch("test_wallet")
         end
     end
@@ -1667,13 +1698,15 @@ local function draw_travel_panel(v,layout,scale,sh,tr,dispatch,mx,my,panels,fres
     end
     local entries=travelSession.entries
     local pitch,header=22,27
-    local visible=math.min(#entries,math.max(1,math.floor((layout.panelHeight-24-header-4)/pitch)))
+    local bottom=layout.bottomY or (sh-5)
+    local topLimit=layout.travelBottom or (bottom-24*scale)
+    local maxH=math.max(header+pitch+4,math.min(layout.panelHeight-24,math.floor((topLimit-5)/scale)))
+    local visible=math.min(#entries,math.max(1,math.floor((maxH-header-4)/pitch)))
     local left,width=layout.middle,layout.bench*scale
     local height=(header+visible*pitch+4)*scale
-    local top=sh-5-24*scale-height
+    local top=math.max(5,topLimit-height)
     panels[#panels+1]={x=left,y=top,w=width,h=height,slot={key="panel"}}
-    GuiZSetForNextWidget(gui,-79)
-    GuiImageNinePiece(gui,7350,left,top,width,height,1)
+    dmz.panel(gui,7350,left,top,width,height,0.78,dmz.colors.accentGold,-79)
     local function line(x,y,value,color,size,room,detail)
         size=math.max(size*0.85,math.min(size,room/math.max(1,GuiGetTextDimensions(gui,value,1))))
         local text,short=fit(value,room,size)
@@ -1721,129 +1754,310 @@ local function draw_travel_panel(v,layout,scale,sh,tr,dispatch,mx,my,panels,fres
     end
 end
 
-local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layout,pw,ph,popupHeight,collapsed)
+local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layout,pw,ph,popupHeight,collapsed,bottomY)
     local frame = GameGetFrameNum()
     local fresh = last_case_frame ~= frame - 1
     if fresh then drag,loading,dismantle_mode=nil,nil,false end
     last_case_frame = frame
     local wx, wy = DEBUG_GetMouseWorld()
     local cx, cy, cw, ch = GameGetCameraBounds()
-    local mx, my = (wx-cx)*sw/cw, (wy-cy)*sh/ch
+    local mx, my, rawMx, rawMy = dragEngine.cursor(sw, sh, wx, wy, cx, cy, cw, ch)
     local slots = {}
     local panels={}
-    -- Container rows advance by the native tile width, including its border.
+    local reservedHoverTip
+    -- Container rows advance by the native tile width (20x20 seamless cells = zero grid cracks).
     local qw,qh = GuiGetImageDimensions(gui,tile)
-    local function slot(column,y,key,kind,name,icon,entity,left,top)
-        local x = 8 + column * qw
+    local function slot(column,y,key,kind,name,icon,entity,left,top,customX)
+        local x = customX ~= nil and customX or (8 + column * qw)
         slots[#slots+1] = {x=(left or ox)+x*scale, y=(top or oy)+y*scale, key=key, kind=kind,
             name=name, icon=icon, entity=entity, pouchId=kind=="pouch" and entity or nil,
             walletId=kind=="card_wallet" and entity or nil}
+        return slots[#slots]
     end
 
     local standalone = model.mode=="container"
-    if model.gear and not standalone and not collapsed then
-        local x=ox+8*scale
-        for i,key in ipairs({"gear","safe"}) do
-            local title=i==1 and tr("装备","Gear") or tr("安全箱","Secure case")
-            local y=oy+equipment_tabs_y*scale
-            local tabScale=math.min(scale,(pw/2-8)*scale/GuiGetTextDimensions(gui,title))
-            local width=GuiGetTextDimensions(gui,title,tabScale)
-            tint(equipment_tab==key and gold or muted)
-            local clicked=GuiButton(gui,5100+i,x,y,title,tabScale)
-            local over=drag and mx>=x and mx<x+width and my>=y and my<y+12*scale
-            if clicked or over then equipment_tab=key end
-            x=x+width+8*scale
-        end
+    local popupW = math.max(120, 16 + 4 * qw)
+    local popupX, popupYAbs = ox, oy
+    local popupBounds
+    if model.popup and not standalone and not collapsed then
+        popupX = math.max(5, ox - (popupW + 4) * scale)
+        local maxTop = math.max(5, bottomY - popupHeight * scale)
+        popupYAbs = math.max(5, math.min(maxTop, oy))
+        popupBounds = {x = popupX, y = popupYAbs, w = popupW * scale, h = popupHeight * scale}
     end
-    if not standalone and not collapsed and (not model.gear or equipment_tab=="safe") then
-        local gridY=model.gear and equipment_grid_y or 25
-        local totalRows=math.ceil(model.capacity/case_columns)
-        local gridHeight=math.min(case_rows,totalRows)*qh
-        local row=scrollMenu.rows(gui,"safe",7110,totalRows,case_rows,
-            ox+6*scale,oy+gridY*scale,math.min(pw-6,case_columns*qw+9)*scale,gridHeight*scale,scale,mx,my,revealSafe,drag)
-        revealSafe=nil
-        local start=row*case_columns
-        for i=1,math.min(visible_case_slots,model.capacity-start) do
-            local n=start+i
-            local v = model.secure_loot[n] or {}
-            slot((i-1)%case_columns,gridY+math.floor((i-1)/case_columns)*qh,"valuable",v.kind,v.name or tr("空格","Empty slot"),v.icon,v.id)
-            slots[#slots].safeSlot,slots[#slots].dockSlot,slots[#slots].view=n,v.dockSlot,v
-            slots[#slots].remaining,slots[#slots].count,slots[#slots].subtype,slots[#slots].species=v.remaining,v.count,v.subtype,v.species
-        end
-    end
-    local popupY = model.popup and not standalone and not collapsed and -(popupHeight+5) or 0
-    if model.gear and not standalone and not collapsed and equipment_tab=="gear" then
-        for pair,heading in ipairs({tr("护盾<充能器","Shield<Charger"),tr("弹挂<弹药盒","Rig<Ammo box")}) do
-            local rowY=equipment_grid_y+(pair-1)*(qh+15)
-            local width=GuiGetTextDimensions(gui,heading)
-            local headingScale=math.min(scale,2*qw*scale/width)
-            tint(muted)
-            GuiText(gui,ox+(8+qw)*scale-width*headingScale/2,oy+rowY*scale,heading,headingScale)
-        end
-        local linkColumn=2.5
-        local linkX=8+linkColumn*qw
-        local linkTitle=tr("数据链","Data link")
-        local linkScale=scale*math.min(1,(pw-4-linkX)/GuiGetTextDimensions(gui,linkTitle))
-        tint(muted)
-        GuiText(gui,ox+linkX*scale,oy+equipment_grid_y*scale,linkTitle,linkScale)
-        for i,field in ipairs({"shield","charger","rig","ammo","link"}) do
-            local v=model.gear[field] or {}
-            local title=({tr("护盾","Shield"),tr("充能器","Charger"),tr("弹挂","Ammo rig"),tr("弹药盒","Ammo box"),tr("数据链","Data link")})[i]
-            local column=field=="link" and linkColumn or (i-1)%2
-            local row=i==5 and 0 or math.floor((i-1)/2)
-            slot(column,equipment_grid_y+12+row*(qh+15),"gear",v.kind,v.name or title,v.icon,v.id)
-            local entry=slots[#slots]
-            entry.safeSlot,entry.view,entry.count,entry.remaining=i,v,v.count,v.remaining
+
+    -- === Compact DMZ Tactical Loadout Panel (Top -> Bottom, vertical side-rail labels + 1px low-profile frames):
+    -- 1) Topmost: Reserved Backpack 6x2 dashed preview grid (future loot & materials grid)
+    -- 2) Middle:  Secure Case (6 columns x 1~2 visible rows, amber-gold hairline frame)
+    -- 3) Bottom:  Weapons (Left: 3 stacked 61x13 flat weapon bays = 43px) + Gear (Right: 2x3 grid = 43px):
+    --             Row 1: [Backpack(Reserved)] -- [Ammo Rig] -- [Ammo Box]
+    --             Row 2: [Data Link]          -- [Shield]   -- [Charger]
+    if not standalone and not collapsed then
+        local boxPadX = 4
+        local railW = 10
+        local boxW = pw - 2 * boxPadX
+        local contentX = boxPadX + railW + 3
+        local curY = model.surgery and 15 or 12
+        local function railChars(zhList, enList)
+            return model.lang == "zh" and zhList or enList
         end
 
-    end
-    if model.popup and not collapsed then
-        if not standalone then
-            GuiZSetForNextWidget(gui,-79)
-            GuiImageNinePiece(gui,37,ox,oy+popupY*scale,pw*scale,popupHeight*scale,1)
+        if model.gear then
+            -- 1) Topmost: Tactical Backpack (live 6x1..6x4 grid when equipped, slim unequipped bar when empty)
+            local bpCap = model.backpackCapacity or 0
+            local bpRows = bpCap > 0 and math.min(4, math.ceil(bpCap / case_columns)) or 0
+            local bpBoxH = bpRows > 0 and (bpRows * qh + 4) or 16
+            local bpFrameCol = bpRows > 0 and dmz.colors.accentCyan or dmz.colors.lineSteel
+            local bpRail = bpRows > 0 and railChars({"背", "包"}, {"B", "P"}) or railChars({"背"}, {"B"})
+            dmz.zoneBox(gui, 5140, ox + boxPadX * scale, oy + curY * scale, boxW * scale, bpBoxH * scale,
+                railW * scale, bpFrameCol, bpRail, bpFrameCol, scale, -80)
+            if bpRows > 0 then
+                local bpGridY = curY + 2
+                for i = 1, bpCap do
+                    local v = (model.backpack_loot and model.backpack_loot[i]) or {}
+                    local col = (i - 1) % case_columns
+                    local r = math.floor((i - 1) / case_columns)
+                    local entry = slot(col, bpGridY + r * qh, "backpack", v.kind, v.name or tr("空格", "Empty slot"), v.icon, v.id, ox, oy, contentX + col * qw)
+                    entry.safeSlot, entry.dockSlot, entry.view = i, v.dockSlot, v
+                    entry.remaining, entry.count, entry.subtype, entry.species = v.remaining, v.count, v.subtype, v.species
+                end
+            else
+                local hintText = tr("未装备背包 · 拖入右下角背包槽", "No backpack · Equip in Pack slot")
+                local hintAvail = (boxW - railW - 8) * scale
+                local hintScale = math.min(0.72 * scale, hintAvail / math.max(1, GuiGetTextDimensions(gui, hintText)))
+                local htw, hth = GuiGetTextDimensions(gui, hintText, hintScale)
+                GuiZSetForNextWidget(gui, -81)
+                tint(muted)
+                GuiText(gui, ox + (contentX + (boxW - railW - 6) * 0.5) * scale - htw * 0.5,
+                    oy + (curY + bpBoxH * 0.5) * scale - hth * 0.5, hintText, hintScale)
+                if mx >= ox + boxPadX * scale and mx < ox + (boxPadX + boxW) * scale
+                    and my >= oy + curY * scale and my < oy + (curY + bpBoxH) * scale then
+                    reservedHoverTip = {
+                        tr("战术背包（未装备）", "Tactical backpack (Unequipped)"),
+                        tr("在工坊「装备」页合成 1~3 级背包后，拖入右下角「背包」槽展开 12~24 格。", "Craft Tier 1-3 backpacks in Workshop > Equipment and equip in the Pack slot for 12-24 slots."),
+                        tr("模组物品拾取时优先进入背包，触发救援或死亡时连同包内物资掉落。", "Mod pickups prioritize backpack first. Dropped with contents on rescue or death."),
+                    }
+                end
+            end
+            curY = curY + bpBoxH + 3
         end
-        label(8,popupY+5,model.pouchName,pw-43,white)
-        if GuiButton(gui,38,ox+(pw-34)*scale,oy+(popupY+5)*scale,tr("关闭","Close"),scale) then
+
+        -- 2) Middle: Secure Case (6 columns x 1~2 visible rows, amber-gold hairline frame + vertical side rail)
+        local totalRows = math.max(1, math.ceil(model.capacity / case_columns))
+        local visibleRows = math.min(case_rows, totalRows)
+        local gridHeight = visibleRows * qh
+        local safeBoxH = gridHeight + 4
+        local safeChars = visibleRows == 1 and railChars({"安", "全"}, {"S", "F"}) or railChars({"安", "全", "箱"}, {"S", "F"})
+        dmz.zoneBox(gui, 5150, ox + boxPadX * scale, oy + curY * scale, boxW * scale, safeBoxH * scale,
+            railW * scale, dmz.colors.safeGold, safeChars, dmz.colors.accentGold, scale, -80)
+        local gridY = curY + 2
+        local safeLeft = contentX
+        local row = scrollMenu.rows(gui, "safe", 7110, totalRows, case_rows,
+            ox + (safeLeft - 1) * scale, oy + gridY * scale,
+            (math.min(case_columns, math.max(4, model.capacity)) * qw + 8) * scale, gridHeight * scale, scale, mx, my, revealSafe, drag)
+        revealSafe = nil
+        local start = row * case_columns
+        for i = 1, math.min(visible_case_slots, model.capacity - start) do
+            local n = start + i
+            local v = model.secure_loot[n] or {}
+            local col = (i - 1) % case_columns
+            local entry = slot(col, gridY + math.floor((i - 1) / case_columns) * qh, "valuable", v.kind, v.name or tr("空格","Empty slot"), v.icon, v.id, ox, oy, safeLeft + col * qw)
+            entry.safeSlot, entry.dockSlot, entry.view = n, v.dockSlot, v
+            entry.remaining, entry.count, entry.subtype, entry.species = v.remaining, v.count, v.subtype, v.species
+        end
+        curY = curY + safeBoxH + 3
+
+        if model.gear then
+            -- 3) Bottommost: 3 flat weapon bays (Left, 61x43) + 2x3 tactical gear grid (Right, 64x43)
+            local gearColGap = 2
+            local gearRowGap = 3
+            local innerH = 2 * qh + gearRowGap
+            local gearBoxH = innerH + 4
+            local innerY = curY + 2
+            dmz.zoneBox(gui, 5160, ox + boxPadX * scale, oy + curY * scale, boxW * scale, gearBoxH * scale,
+                railW * scale, dmz.colors.accentCyan, railChars({"装", "备"}, {"E", "Q"}), dmz.colors.accentCyan, scale, -80)
+
+            -- Right: 2 rows x 3 columns Gear Grid (64x43 exact match!)
+            -- Drawn into `slots` first so existing Gear slot indices stay stable.
+            -- Row 1: [Backpack]  -- [Ammo Rig] -- [Ammo Box]
+            -- Row 2: [Data Link] -- [Shield]   -- [Charger]
+            local bayW = 61
+            local bayGap = 2
+            local bayH = math.floor((innerH - 2 * bayGap) / 3)
+            local gearStartX = contentX + bayW + 4
+            local colPitch = qw + gearColGap
+            local row1Y = innerY
+            local row2Y = innerY + qh + gearRowGap
+            local connLeft = ox + (gearStartX + qw * 0.5) * scale
+            local connRight = ox + (gearStartX + 2 * colPitch + qw * 0.5) * scale
+            dmz.rowConnect(gui, 5175, connLeft, connRight, oy + (row1Y + qh * 0.5) * scale, -80)
+            dmz.rowConnect(gui, 5176, connLeft, connRight, oy + (row2Y + qh * 0.5) * scale, -80)
+
+            local gearNodes = {
+                -- Row 1: Backpack - Rig - AmmoBox
+                {row = 0, col = 0, field = "backpack", safeSlot = 6, shortZh = "背包", shortEn = "Pack", titleZh = "背包",   titleEn = "Backpack"},
+                {row = 0, col = 1, field = "rig",      safeSlot = 3, shortZh = "弹挂", shortEn = "Rig",  titleZh = "弹挂",   titleEn = "Ammo rig"},
+                {row = 0, col = 2, field = "ammo",     safeSlot = 4, shortZh = "弹药", shortEn = "Ammo", titleZh = "弹药盒", titleEn = "Ammo box"},
+                -- Row 2: DataLink - Shield - Charger
+                {row = 1, col = 0, field = "link",     safeSlot = 5, shortZh = "数据", shortEn = "Link", titleZh = "数据链", titleEn = "Data link"},
+                {row = 1, col = 1, field = "shield",   safeSlot = 1, shortZh = "护盾", shortEn = "Shld", titleZh = "护盾",   titleEn = "Shield"},
+                {row = 1, col = 2, field = "charger",  safeSlot = 2, shortZh = "充能", shortEn = "Chg",  titleZh = "充能器", titleEn = "Charger"},
+            }
+            for _, node in ipairs(gearNodes) do
+                local nx = gearStartX + node.col * colPitch
+                local ny = node.row == 0 and row1Y or row2Y
+                local shortText = tr(node.shortZh, node.shortEn)
+                local v = model.gear[node.field] or {}
+                local entry = slot(node.col, ny, "gear", v.kind, v.name or tr(node.titleZh, node.titleEn), v.icon, v.id, ox, oy, nx)
+                entry.safeSlot, entry.view, entry.count, entry.remaining = node.safeSlot, v, v.count, v.remaining
+                entry.watermark = shortText
+            end
+
+            -- Left: 3 stacked flat horizontal weapon bays (61x13 each, 2px gap -> 43px exact match!)
+            -- Bay 1 (Primary) stays cleanly reserved for the upcoming primary weapon line;
+            -- Bay 2 (Multi-role) and Bay 3 (Support) are live interactive weapon slots!
+            local bays = {
+                {field = "weaponPrimary", safeSlot = 7, keyTag = "[1]", reservedOnly = true,
+                    zh = "主武器", en = "Primary",
+                    tipZh = "主武器槽（预留）", tipEn = "Primary weapon slot (Reserved)",
+                    descZh = "留给未来多种类主武器系统，随死亡／救援掉落。", descEn = "Reserved for the upcoming primary weapon line. Drops on death/rescue."},
+                {field = "weaponMulti", safeSlot = 8, keyTag = "[2]",
+                    zh = "多功能", en = "Multi-role",
+                    tipZh = "多功能武器槽", tipEn = "Multi-role weapon bay",
+                    descZh = "拖入左轮、步枪、猎杀弓、武装法杖或太刀；按 Q 切入战术模式使用。", descEn = "Equip revolver, rifle, bow, battle staff or katana; press Q for Tactical Mode."},
+                {field = "weaponSupport", safeSlot = 9, keyTag = "[3]",
+                    zh = "支援武器", en = "Support",
+                    tipZh = "支援武器槽", tipEn = "Support weapon bay",
+                    descZh = "拖入重型支援武器，或地面拾取自动装配并切入战术模式。", descEn = "Equip heavy support ordnance, or pick up from ground to auto-draw in Tactical Mode."},
+            }
+            for bi, bay in ipairs(bays) do
+                local bxRel = contentX
+                local byRel = innerY + (bi - 1) * (bayH + bayGap)
+                local v = model.gear[bay.field]
+                if bay.reservedOnly and not v then
+                    local bx = ox + bxRel * scale
+                    local by = oy + byRel * scale
+                    GuiZSetForNextWidget(gui, -80)
+                    GuiImage(gui, 5170 + bi, bx, by, dmz.weaponBaySprite, 0.72, (bayW / 61) * scale, (bayH / 13) * scale)
+                    local bHover = dragEngine.probePrevious(gui, bx, by, bayW * scale, bayH * scale, mx, my, rawMx, rawMy)
+                    local bTitle = bay.keyTag .. " " .. tr(bay.zh, bay.en)
+                    local bTextScale = math.min(0.64 * scale, (bayW - 6) * scale / math.max(1, GuiGetTextDimensions(gui, bTitle)))
+                    local btw, bth = GuiGetTextDimensions(gui, bTitle, bTextScale)
+                    GuiZSetForNextWidget(gui, -81)
+                    tint(bHover and white or muted)
+                    GuiText(gui, bx + (bayW * scale - btw) * 0.5, by + (bayH * scale - bth) * 0.5, bTitle, bTextScale)
+                    if bHover then
+                        reservedHoverTip = {tr(bay.tipZh, bay.tipEn), tr(bay.descZh, bay.descEn)}
+                    end
+                else
+                    local data = v or {}
+                    local entry = slot(0, byRel, "gear", data.kind, data.name or tr(bay.tipZh, bay.tipEn), data.icon, data.id, ox, oy, bxRel)
+                    entry.safeSlot = bay.safeSlot
+                    entry.view = data
+                    entry.count = data.count
+                    entry.remaining = data.remaining
+                    entry.rounds = data.rounds
+                    entry.wide = true
+                    entry.w = bayW
+                    entry.h = bayH
+                    entry.bayKey = bay.keyTag
+                    entry.watermark = bay.keyTag .. " " .. tr(bay.zh, bay.en)
+                    entry.bayAccent = bay.safeSlot == 9 and dmz.colors.accentGold or dmz.colors.accentCyan
+                end
+            end
+        end
+    end
+
+    local popupPanelBox
+    if model.popup and not collapsed then
+        local pX = standalone and ox or popupX
+        local pY = standalone and oy or popupYAbs
+        local pW = standalone and pw or popupW
+        if not standalone then
+            dmz.panel(gui,37,pX,pY,pW*scale,popupHeight*scale,0.88,dmz.colors.accentCyan,-85)
+            popupPanelBox={x=pX,y=pY,w=pW*scale,h=popupHeight*scale,slot={key="panel"}}
+        end
+        GuiZSetForNextWidget(gui,-86)
+        local pTitle = fit(model.pouchName,(pW-43)*scale,scale)
+        tint(white)
+        GuiText(gui,pX+8*scale,pY+5*scale,pTitle,scale)
+        GuiZSetForNextWidget(gui,-86)
+        if GuiButton(gui,38,pX+(pW-34)*scale,pY+5*scale,tr("关闭","Close"),scale) then
             drag=nil
             dispatch("close_container")
             return
         end
         for i=1,(model.walletId and model.walletCapacity or model.pouchCapacity) do
             local col=(i-1)%4
-            local rowY=popupY+23+math.floor((i-1)/4)*qh
+            local rowY=23+math.floor((i-1)/4)*qh
             local cell=model.cells[i]
+            local v
             if model.gunId then
                 local title=i==1 and tr("命中","Impact") or tr("弹道","Flight")
-                slot(col,rowY,"gun_socket",cell and "spell",cell and tr(cell.zh,cell.en) or title,cell and cell.icon,cell and cell.id)
-                slots[#slots].gunId=model.gunId
-                label(8+col*qw,rowY+qh,title,qw,muted)
+                v=slot(col,rowY,"gun_socket",cell and "spell",cell and tr(cell.zh,cell.en) or title,cell and cell.icon,cell and cell.id,pX,pY)
+                v.gunId=model.gunId
+                GuiZSetForNextWidget(gui,-86)
+                tint(muted)
+                GuiText(gui,pX+(8+col*qw)*scale,pY+(rowY+qh)*scale,fit(title,qw*scale,scale),scale)
             elseif model.chainId then
-                slot(col,rowY,"relic_cell",cell and "relic",cell and cell.name or tr("遗物插槽","Relic socket"),cell and cell.icon,cell and cell.id)
-                slots[#slots].chainId,slots[#slots].view=model.chainId,cell
+                v=slot(col,rowY,"relic_cell",cell and "relic",cell and cell.name or tr("遗物插槽","Relic socket"),cell and cell.icon,cell and cell.id,pX,pY)
+                v.chainId,v.view=model.chainId,cell
             elseif model.walletId then
                 local species=cell and NHCompanions.cardDefinition(cell.species)
-                slot(col,rowY,"card_cell",cell and "summon_card",species and tr(species.zh,species.en) or tr("空格","Empty slot"),cell and cell.icon)
+                v=slot(col,rowY,"card_cell",cell and "summon_card",species and tr(species.zh,species.en) or tr("空格","Empty slot"),cell and cell.icon,nil,pX,pY)
             else
                 local d=cell and NHInjectors.get(cell.subtype)
-                slot(col,rowY,"dose",cell and "dose",d and tr(d.zh,d.en) or tr("空格","Empty slot"),d and d.icon)
+                v=slot(col,rowY,"dose",cell and "dose",d and tr(d.zh,d.en) or tr("空格","Empty slot"),d and d.icon,nil,pX,pY)
             end
-            local v=slots[#slots]
+            v.popupSlot=not standalone
             v.cell,v.pouchId,v.walletId=i,model.pouchId,model.walletId
             if cell then v.remaining,v.count,v.subtype,v.species=cell.remaining,cell.count,cell.subtype,cell.species end
         end
     end
 
+    local crateLayout
+    if model.nearCrate and model.nearCrate.entries and not standalone and not collapsed then
+        local entries = model.nearCrate.entries
+        local cCols = 6
+        local cRows = math.min(4, math.max(1, math.ceil(#entries / cCols)))
+        local cW = cCols * qw + 12
+        local cH = 30 + cRows * qh + 4
+        local cX, cY
+        if layout then
+            cX = ox + (pw - cW) * scale
+            cY = math.max(5, oy - (cH + 4) * scale)
+        else
+            cX = math.max(5, ox - (cW + 4) * scale)
+            cY = math.max(5, bottomY - cH * scale)
+            if popupBounds then
+                cY = math.max(5, popupBounds.y - (cH + 4) * scale)
+            end
+        end
+        crateLayout = {x = cX, y = cY, w = cW, h = cH, cols = cCols, rows = cRows, crate = model.nearCrate}
+        panels[#panels + 1] = {x = cX, y = cY, w = cW * scale, h = cH * scale, slot = {key = "panel"}}
+    end
+
     local perk_top
     if not standalone and not collapsed then
-        perk_top=NHPerks.draw(gui,model,ox,oy,scale,pw,qw,qh,popupY,tr,slot,slots,function(action,args)
+        perk_top=NHPerks.draw(gui,model,ox,oy,scale,pw,qw,qh,0,tr,slot,slots,function(action,args)
             if not fresh and not drag then dispatch(action,args) end
         end)
     end
+
     local stock_tip
     if layout then
-        local showTravel=travelSession and workshop_folded
+        local showTravel=travelSession and workshop_folded and folded
+        local stashHeight = folded and 20 or layout.panelHeight
+        local stashTop = bottomY - stashHeight * scale
+        if workshop_folded then
+            layout.workshopBarTop = stashTop - 23 * scale
+            layout.travelBottom = layout.workshopBarTop - 3 * scale
+        else
+            layout.workshopBarTop = nil
+            layout.travelBottom = nil
+        end
         draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
-        if showTravel and workshop_folded then
+        if showTravel and workshop_folded and folded then
             draw_travel_panel(model.travel,layout,scale,sh,tr,dispatch,mx,my,panels,fresh)
         end
         local left,width=layout.stashX,layout.stash
@@ -1851,27 +2065,31 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         local tabs,grid_y=layout.tabs,layout.gridY
         local content_height=layout.contentHeight
         local height=folded and 20 or layout.panelHeight
-        local top=sh-5-height*scale
+        local top = folded and (not workshop_folded and (bottomY - layout.panelHeight * scale - 23 * scale) or (bottomY - height * scale)) or (bottomY - height * scale)
         local warehouse_hover=mx>=left and mx<left+width*scale and my>=top and my<top+height*scale
         panels[#panels+1]={x=left,y=top,w=width*scale,h=height*scale,slot={key="panel"}}
+        -- Dragging over the folded Stash bar automatically opens Stash so you can drop straight in!
+        if warehouse_hover and drag and folded then
+            folded,workshop_folded=false,true
+        end
         if warehouse_hover and drag and not folded then
             local src=drag.source
-            if src.key=="gear" then warehouse_tab="equipment"
+            if src.key=="gear" then warehouse_tab=NHStore.category(src.kind)
             elseif src.key=="gun_socket" then warehouse_tab="spell"
             elseif src.key=="dose" then warehouse_tab="supplies"
-            elseif src.key=="card_cell" or (src.key=="valuable" and NHStore.category(src.kind)=="collection") then warehouse_tab="collection"
-            elseif (src.key=="valuable" or src.key=="relic_cell") and NHStore.category(src.kind)=="equipment" then warehouse_tab="equipment"
-            elseif src.key=="valuable" and NHFirearms.items[src.kind] then warehouse_tab=NHStore.category(src.kind)
+            elseif src.key=="card_cell" or ((src.key=="valuable" or src.key=="backpack") and NHStore.category(src.kind)=="collection") then warehouse_tab="collection"
+            elseif (src.key=="valuable" or src.key=="backpack" or src.key=="relic_cell") and NHStore.category(src.kind)=="equipment" then warehouse_tab="equipment"
+            elseif (src.key=="valuable" or src.key=="backpack") and NHFirearms.items[src.kind] then warehouse_tab=NHStore.category(src.kind)
             elseif src.key=="native" and src.kind~="other" and (warehouse_tab~="materials" or src.kind~="potion") then
                 warehouse_tab=NHStore.category(src.kind)
             end
         end
-        GuiZSetForNextWidget(gui,-79)
-        GuiImageNinePiece(gui,70,left,top,width*scale,height*scale,1)
+        dmz.panel(gui,70,left,top,width*scale,height*scale,0.78,dmz.colors.accentGold,-79)
         tint(gold)
         local stash_name=model.remote_linked and tr("仓库 · 远程","Stash · Remote") or tr("仓库","Stash")
         if GuiButton(gui,71,left+6*scale,top+3*scale,(folded and "[+] " or "[-] ")..stash_name,scale) and not drag then
             folded,loading,dismantle_mode=not folded,nil,false
+            if not folded then workshop_folded=true end
             return
         end
         if not folded then
@@ -1881,7 +2099,6 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 local bx,by=left+pos.x*scale,top+warehouse_tabs_y*scale
                 local clicked=GuiButton(gui,t.id,bx,by,pos.name,pos.scale)
                 if pos.name~=pos.full and not drag then GuiTooltip(gui,pos.full,"") end
-                -- A stored bottle can cross between both pages without visiting the quick bar.
                 local cross=drag and drag.source.kind=="potion" and
                     ((drag.source.key=="warehouse" and t.key=="materials") or (drag.source.key=="docks" and t.key=="containers"))
                 local over=cross and mx>=bx and mx<bx+pos.w*scale and my>=by and my<by+10*scale
@@ -1956,8 +2173,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     local dock=docks[n] or {}
                     local x0=left+(n-1)*column_width*scale
                     local title=n==1 and tr("药瓶","Flask") or tr("粉末袋","Powder pouch")
-                    slot(0,grid_y,"docks",dock.kind,dock.name or title,dock.icon,dock.id,x0,top)
-                    slots[#slots].safeSlot,slots[#slots].view=n,dock
+                    local entry=slot(0,grid_y,"docks",dock.kind,dock.name or title,dock.icon,dock.id,x0,top)
+                    entry.safeSlot,entry.view=n,dock
                     local x=x0+(qw+10)*scale
                     local title_fit=fit(title,(column_width-qw-10)*scale,scale)
                     GuiText(gui,x,top+grid_y*scale,title_fit,scale)
@@ -2016,8 +2233,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                             stock_tip={(mat.unloaded and mat.key or mat.name).."  "..string.format("%.0f",mat.amount),tip}
                         end
                         if mat.unloaded and hover and not drag and not fresh and InputIsMouseButtonJustDown(1) then
-                            salvage_target={mode="purge_material",key=mat.key,amount=mat.amount,revision=model.profile_revision or model.revision}
-                            workshop_folded=false
+                            salvage_target={mode="purge_material",key=mat.key,amount=mat.amount,revision=model.profile_revision or model.revision,returnToStash=true}
+                            workshop_folded,folded=false,true
                         elseif enabled and hover and not drag and not fresh then
                             if InputIsMouseButtonJustDown(1) then
                                 loading={name=mat.key,id=dock.id,start=frame}
@@ -2038,8 +2255,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 for i=0,math.min(visible,capacity-start)-1 do
                     local n=start+i+1
                     local v=rows[n] or {}
-                    slot(i%cols,grid_y+math.floor(i/cols)*qh,"warehouse",v.kind,v.name or tr("空格","Empty slot"),v.icon,v.id,left,top)
-                    local target=slots[#slots]
+                    local target=slot(i%cols,grid_y+math.floor(i/cols)*qh,"warehouse",v.kind,v.name or tr("空格","Empty slot"),v.icon,v.id,left,top)
                     target.view=v
                     target.dismantle=dismantle_mode
                     target.subtype,target.species=v.subtype,v.species
@@ -2056,24 +2272,72 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
     local native_y = tonumber(MagicNumbersGetValue("UI_BARS_POS_Y"))
     local full_offset = tonumber(MagicNumbersGetValue("UI_FULL_INVENTORY_OFFSET_X"))
     local fw,fh = GuiGetImageDimensions(gui,full_tile)
-    -- Both pre-update input gating and this frame's dispatch use this draw order.
+    -- Pass 1: Draw all mod slot glass tiles & query native engine pixel-exact hover via GuiGetPreviousWidgetInfo.
     local boxes={width=sw,height=sh,frame=frame}
     for _, v in ipairs(model.native_slots) do
         local full = v.lane=="spell"
         local w,h = full and fw or qw,full and fh or qh
         local x = native_x + (full and full_offset or 0) + v.col*w
         local y = native_y + v.yslot*h
-        if not standalone or not full then boxes[#boxes+1]={x=x,y=y,w=w,h=h,slot=v} end
+        if not standalone or not full then
+            boxes[#boxes+1]={x=x,y=y,w=w,h=h,slot=v}
+        end
     end
-    local panel_top=perk_top or (oy+popupY*scale)
+    local panel_top=perk_top or oy
     panels[#panels+1]={x=ox,y=panel_top,w=pw*scale,h=oy+ph*scale-panel_top,slot={key="panel"}}
     for _,box in ipairs(panels) do boxes[#boxes+1]=box end
-    for _,v in ipairs(slots) do
-        boxes[#boxes+1]={x=v.x,y=v.y,w=qw*scale,h=qh*scale,slot=v}
+
+    local slotBoxes={}
+    local popupBoxes={}
+    local directBox
+    local cursorInPopup = popupBounds and mx >= popupBounds.x and mx < popupBounds.x + popupBounds.w
+        and my >= popupBounds.y and my < popupBounds.y + popupBounds.h
+    for i,v in ipairs(slots) do
+        local zBase = v.popupSlot and -86 or -81
+        local cellW = (v.w or qw) * scale
+        local cellH = (v.h or qh) * scale
+        GuiZSetForNextWidget(gui, zBase)
+        if v.wide then
+            GuiImage(gui, 1000+i, v.x, v.y, dmz.weaponBaySprite, 0.92, (v.w / 61) * scale, (v.h / 13) * scale)
+        else
+            GuiImage(gui, 1000+i, v.x, v.y, dmz.slotSprite, 0.92, scale)
+        end
+        local isHov, bx, by, bw, bh = dragEngine.probePrevious(gui, v.x, v.y, cellW, cellH, mx, my, rawMx, rawMy)
+        local occluded = cursorInPopup and not v.popupSlot
+        local box = {
+            x=bx, y=by, w=bw, h=bh,
+            hitX=bx, hitY=by + (v.hitYOffset or 0),
+            hitW=bw, hitH=bh + (v.hitExtraH or 0),
+            slot=v,
+        }
+        if v.popupSlot then
+            popupBoxes[#popupBoxes+1] = box
+        else
+            boxes[#boxes+1] = box
+        end
+        if not occluded then
+            slotBoxes[#slotBoxes+1] = box
+            if isHov then directBox = box end
+        end
+    end
+    if popupPanelBox then boxes[#boxes+1] = popupPanelBox end
+    for _,box in ipairs(popupBoxes) do boxes[#boxes+1] = box end
+    -- Re-read calibrated cursor after native probe updates!
+    mx, my = dragEngine.cursor(sw, sh, wx, wy, cx, cy, cw, ch)
+    -- Fallback check respects panel occlusion over native slots while preserving exact native hover.
+    local hovered, hoverBox
+    if directBox then
+        hovered, hoverBox = directBox.slot, directBox
+    else
+        hovered, hoverBox = slot_at(boxes, mx, my)
+        if hovered and hovered.key == "native" then directBox = hoverBox end
     end
     last_inventory_layout=boxes
-    local hovered,hoverBox=slot_at(boxes,mx,my)
+
     if drag and (model.revision~=drag.revision or model.pouchId~=drag.pouchId or model.walletId~=drag.walletId or model.chainId~=drag.chainId or model.gunId~=drag.gunId) then drag=nil end
+    -- Right-click immediately cancels an active drag (Tarkov / Delta Force safety escape).
+    if drag and InputIsMouseButtonJustDown(2) then drag=nil end
+
     local prepared,pending_use=model.rightUse
     if prepared then
         model.rightUse=nil
@@ -2081,8 +2345,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             local source=use_source(hovered)
             if same_use(source,prepared) then
                 if source.preview then
-                    salvage_target={id=source.storedId,kind=source.kind,slot=source.slot,mode="collectible"}
-                    workshop_folded=false
+                    salvage_target={id=source.storedId,kind=source.kind,slot=source.slot,mode="collectible",returnToStash=true}
+                    workshop_folded,folded=false,true
                 else pending_use=source end
             end
         end
@@ -2091,13 +2355,14 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         and not fresh and not drag and InputIsMouseButtonJustDown(2) then
         salvage_target={id=hovered.entity,kind=hovered.kind,slot=hovered.safeSlot,
             expected=hovered.view.missingMaterials,revision=model.profile_revision or model.revision,
-            mode=hovered.kind=="wand" and "wand_contents" or hovered.view.store_contents and "store_contents" or hovered.view.essence and "essence" or "scrap"}
-        workshop_folded=false
+            mode=hovered.kind=="wand" and "wand_contents" or hovered.view.store_contents and "store_contents" or hovered.view.essence and "essence" or "scrap",
+            returnToStash=true}
+        workshop_folded,folded=false,true
     end
     local function open_spell_compat(slot)
         salvage_target={id=slot.entity,kind=slot.kind,slot=slot.safeSlot,mode="spell_compat",
-            expected=slot.view.spellCompat,revision=model.profile_revision or model.revision}
-        workshop_folded=false
+            expected=slot.view.spellCompat,revision=model.profile_revision or model.revision,returnToStash=true}
+        workshop_folded,folded=false,true
     end
     if hovered and hovered.dismantle then
         if warehouse_tab=="supplies" and not fresh and not drag then
@@ -2125,30 +2390,36 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         and not (model.mode=="case" and NHUI.shiftDown() and quick_source(hovered)) then
         drag={source=hovered,gunId=model.gunId,revision=model.revision,pouchId=model.pouchId,walletId=model.walletId,chainId=model.chainId,x=mx,y=my}
     end
-    if drag and ((mx-drag.x)^2+(my-drag.y)^2)>9*scale^2 then drag.moved=true end
+    if drag and ((mx-drag.x)^2+(my-drag.y)^2)>dragEngine.dragThreshold^2*scale^2 then drag.moved=true end
+    if drag and directBox and not dragEngine.sameSlot(drag.source,directBox.slot) then drag.moved=true end
     local source=drag and drag.source
     local function drop(target)
         if not source or not target then return end
-        if (source.kind=="pouch" or source.kind=="card_wallet" or (source.kind=="relic_chain" and source.key=="valuable") or (storage_key(source.key) and NHFirearms.modes.guns[source.kind])) and source.key==target.key and source.entity==target.entity
+        if target.key=="backpack" and backpacks.types[source.kind] then return end
+        if source.key=="backpack" and target.key~="backpack" and target.kind and backpacks.types[target.kind] then return end
+        if (source.kind=="pouch" or source.kind=="card_wallet" or (source.kind=="relic_chain" and source.key=="valuable") or ((storage_key(source.key) or source.key=="gear") and NHFirearms.modes.guns[source.kind])) and source.key==target.key and source.entity==target.entity
             and source.safeSlot==target.safeSlot and not drag.moved then
             return "open_container",source,source.safeSlot
         end
-        local from_store=source.key=="valuable" or source.key=="warehouse"
-        local to_store=target.key=="valuable" or target.key=="warehouse"
+        local from_store=source.key=="valuable" or source.key=="backpack" or source.key=="warehouse"
+        local to_store=target.key=="valuable" or target.key=="backpack" or target.key=="warehouse"
+        local free_grid=target.key=="valuable" or target.key=="backpack"
         if target.key=="gun_socket" and not target.kind and from_store and source.view then
             local d=NHFirearms.mods.byAction[source.view.actionId]
             if d and d.slot==target.cell then return "move_gun_attachment",source end
-        elseif source.key=="gun_socket" and to_store and not target.kind and (target.key=="valuable" or warehouse_tab=="spell") then
+        elseif source.key=="gun_socket" and to_store and not target.kind and (free_grid or warehouse_tab=="spell") then
             return "move_gun_attachment",source,target.safeSlot
         end
         if target.key=="gear" and target.safeSlot==NHShields.slot(source.kind) then
+            local supportStack=NHTacticalWeapons.stackableCapacity(source.kind) and (source.count or 1)>1
             if source.key=="native" and not target.kind then return "place",source,target.safeSlot end
-            if from_store and (not target.kind or not NHShields.supply(source.kind)) then return "move_gear",source,target.safeSlot end
+            if from_store and (not target.kind or (not NHShields.supply(source.kind) and not supportStack)) then return "move_gear",source,target.safeSlot end
         end
         if source.key=="gear" then
-            if target.key=="native" and not target.entity and target.lane=="tool" then return "take_gear",target,source.safeSlot,source.entity end
-            if to_store and (target.key=="valuable" or warehouse_tab=="equipment") and
-                (not target.kind or (NHShields.supply(source.kind) and target.kind==source.kind)) then return "move_gear",source,target.safeSlot end
+            if target.key=="native" and not target.entity and target.lane=="tool" and not NHTacticalWeapons.isTacticalWeapon(source.kind) then return "take_gear",target,source.safeSlot,source.entity end
+            local stackable=NHShields.supply(source.kind) or NHTacticalWeapons.stackableCapacity(source.kind)
+            if to_store and (free_grid or warehouse_tab==NHStore.category(source.kind)) and
+                (not target.kind or (stackable and target.kind==source.kind)) then return "move_gear",source,target.safeSlot end
             return
         end
         local storm=stormProducts.types[source.kind]
@@ -2159,7 +2430,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             and (not target.kind or not NHMedkits.capacity(source.kind) or NHMedkits.canCombine(source.kind,NHMedkits.charges(source),NHMedkits.charges(target)))
             and (not target.kind or not turrets[source.kind] or (source.count or 1)+(target.count or 1)
                 <=turretCatalog.slotLimit(source.kind,target.safeSlot,target.key=="warehouse" and model.workshopOutput))
-            and (target.key=="valuable" or warehouse_tab==NHStore.category(source.kind)) then
+            and (free_grid or warehouse_tab==NHStore.category(source.kind)) then
             if source.key=="native" then return "place",source,target.safeSlot end
             if from_store and (source.key~=target.key or source.safeSlot~=target.safeSlot) then
                 return "move_food",source,target.safeSlot
@@ -2171,21 +2442,21 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 if from_store or source.key=="relic_cell" then return "move_chain_relic",source end
             end
             if source.key=="relic_cell" and not target.kind then
-                if to_store and (target.key=="valuable" or warehouse_tab=="equipment") then return "move_chain_relic",source,target.safeSlot end
+                if to_store and (free_grid or warehouse_tab=="equipment") then return "move_chain_relic",source,target.safeSlot end
                 if target.key=="native" and not target.entity and target.lane=="tool" then return "take_relic",target,nil,source.entity end
             end
         end
         if NHFirearms.items[source.kind] and not NHFirearms.packs[source.kind] and from_store and to_store and not target.kind
-            and (target.key=="valuable" or warehouse_tab==NHStore.category(source.kind)) then return "move_firearm",source,target.safeSlot end
+            and (free_grid or warehouse_tab==NHStore.category(source.kind)) then return "move_firearm",source,target.safeSlot end
         if (source.kind=="relic" or source.kind=="relic_chain" or source.kind=="tablet" or source.kind=="native_valuable" or NHRedRelics.types[source.kind]) and from_store and to_store and not target.kind
-            and (target.key=="valuable" or warehouse_tab==NHStore.category(source.kind)) then return "move_relic",source,target.safeSlot end
+            and (free_grid or warehouse_tab==NHStore.category(source.kind)) then return "move_relic",source,target.safeSlot end
         if source.kind=="summon_card" then
             local accepts=not target.kind or (target.kind=="summon_card" and NHCompanions.canStack(target,source))
             if target.key=="card_cell" and accepts then
                 if source.key=="native" then return "place",source end
                 if from_store or (source.key=="card_cell" and source.cell~=target.cell) then return "move_wallet_card",source end
             end
-            if to_store and accepts and (target.key=="valuable" or warehouse_tab=="collection") then
+            if to_store and accepts and (free_grid or warehouse_tab=="collection") then
                 if source.key=="card_cell" then return "move_wallet_card",source,target.safeSlot end
                 if from_store and (source.key~=target.key or source.safeSlot~=target.safeSlot) then return "move_stored_card",source,target.safeSlot end
                 if source.key=="native" then return "place",source,target.safeSlot end
@@ -2193,24 +2464,24 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             if source.key=="card_cell" and target.key=="native" and not target.entity and target.lane=="tool" then return "take_card",target end
         end
         if (source.kind=="card_wallet" or NHEquipment.links[source.kind]) and from_store and to_store and not target.kind
-            and (target.key=="valuable" or warehouse_tab=="equipment") and (source.key~=target.key or source.safeSlot~=target.safeSlot) then
+            and (free_grid or warehouse_tab=="equipment") and (source.key~=target.key or source.safeSlot~=target.safeSlot) then
             return source.kind=="card_wallet" and "move_wallet" or "move_terminal",source,target.safeSlot
         end
         if model.mode=="case" and source.kind=="perk" and not target.kind then
             if from_store and target.key=="perk" then return "equip_stored_perk",source end
-            if source.key=="perk" and to_store and (target.key=="valuable" or warehouse_tab=="supplies") then
+            if source.key=="perk" and to_store and (free_grid or warehouse_tab=="supplies") then
                 return "store_equipped_perk",source
             end
         end
         if source.kind=="pouch" and from_store and to_store and not target.kind
-            and (target.key=="valuable" or warehouse_tab=="equipment") then
+            and (free_grid or warehouse_tab=="equipment") then
             return "move_pouch",source,target.safeSlot
         end
         if target.key=="docks" and not target.kind and source.kind=="potion" and source.dockSlot==target.safeSlot then
             if source.key=="native" then return "place",source,target.safeSlot end
             if from_store then return "move_dock",source,target.safeSlot end
         end
-        if source.key=="docks" and to_store and not target.kind and (target.key=="valuable" or warehouse_tab=="containers") then
+        if source.key=="docks" and to_store and not target.kind and (free_grid or warehouse_tab=="containers") then
             return "move_dock",source,target.safeSlot
         end
         local canStack = source.kind=="dose" and target.kind=="dose"
@@ -2220,17 +2491,44 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             and source.safeSlot~=target.safeSlot and (not target.kind or canStack) then
             return "move_safe_dose",source,target.safeSlot
         end
-        if source.key=="warehouse" and target.key=="warehouse" and not target.kind then
+        local function isReservedOutput(s)
+            local out = model.workshopOutput
+            return out and s.key=="warehouse" and s.safeSlot==out.slot and out.item and NHStore.category(out.item.kind)==warehouse_tab
+        end
+        if from_store and to_store and not target.kind and source.entity and not isReservedOutput(source) and not isReservedOutput(target)
+            and (source.key~=target.key or source.safeSlot~=target.safeSlot)
+            and (free_grid or NHStore.category(source.kind)==warehouse_tab) then
             return "move_warehouse",source,target.safeSlot
         end
-        if source.key=="dose" and target.key=="dose" and source.cell~=target.cell and (not target.kind or canStack) then
-            return "move_cell",source
+        if source.key=="dose" and target.key=="dose" and source.cell~=target.cell then
+            if not target.kind or canStack then return "move_cell",source end
+            if target.kind=="dose" then return "swap_cell",source end
         end
         if source.key=="dose" and to_store and (target.key~="warehouse" or warehouse_tab=="supplies") and (not target.kind or canStack) then
             return "unpack_dose",source,target.safeSlot
         end
         if from_store and source.kind=="dose" and target.key=="dose" and (not target.kind or canStack) then
             return "pack_dose",source,source.safeSlot
+        end
+        -- Tarkov / Delta Force-style Swap between two occupied slots in Backpack / Safe / Warehouse.
+        local sameStackable = source.kind==target.kind and (turrets[source.kind] or stormProducts.types[source.kind]
+            or NHMedkits.capacity(source.kind) or foods[source.kind] or bags[source.kind] or guns[source.kind])
+        if from_store and to_store and target.kind and target.kind~="reserved" and source.entity and target.entity
+            and not sameStackable and not isReservedOutput(source) and not isReservedOutput(target)
+            and (source.key~=target.key or source.safeSlot~=target.safeSlot) then
+            local srcCat = NHStore.category(source.kind)
+            local tgtCat = NHStore.category(target.kind)
+            if source.key==target.key then
+                if source.key=="valuable" or source.key=="backpack" or srcCat==tgtCat then
+                    return "swap_stored",source,target.safeSlot
+                end
+            else
+                local toWarehouseOk = target.key~="warehouse" or srcCat==warehouse_tab
+                local fromWarehouseOk = source.key~="warehouse" or tgtCat==warehouse_tab
+                if toWarehouseOk and fromWarehouseOk then
+                    return "swap_stored",source,target.safeSlot
+                end
+            end
         end
         if source.key=="native" then
             if target.key=="relic_cell" then return "reject_relic",source end
@@ -2242,6 +2540,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
             if target.key~="native" then return "cancel_native",source end
         elseif target.key=="native" and not target.entity then
+            if NHTacticalWeapons.isTacticalWeapon(source.kind) then return end
             local lane=NHFirearms.lane(source.kind)
             if target.lane~=lane then return end
             if source.key=="perk" then return "unequip_perk",target,source.perkSlot,source.entity end
@@ -2250,23 +2549,22 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             if source.key=="dose" then return "take_dose",target end
         end
     end
-    local function sprite(v,id,x,y,alpha)
+    local function sprite(v,id,x,y,alpha,zOverride,scaleMul)
         local gun=NHGuns.types[v.kind]
         if v.kind=="spell" and v.view and v.view.spellCompat and #v.view.spellCompat.missing>0 then return end
         local displayArt=gun and gun.displaySprite or NHRedRelics.types[v.kind] and NHRedRelics.types[v.kind].item.icon
         local image = displayArt or (v.kind=="summon_card" and v.species and NHCompanions.cardIcon(v.species)) or v.icon
         if type(image) ~= "string" or not image:match("%.png$") then image=icons[v.kind] end
         if not image then
+            GuiZSetForNextWidget(gui, zOverride or -83)
             GuiText(gui,x-2*scale,y-4*scale,"?",scale)
             return
         end
         local w,h = GuiGetImageDimensions(gui,image)
         if not w or not h or w<=0 or h<=0 then return end
-        -- The native inventory icons occupy 16 pixels. Keep their footprint
-        -- while drawing the original gun art at the current interface scale.
         local maxZoom=displayArt and 16/math.max(w,h) or 1
-        local zoom = math.min(maxZoom,(qw-3)/w,(qh-3)/h)*scale
-        GuiZSetForNextWidget(gui,-83)
+        local zoom = math.min(maxZoom,(qw-3)/w,(qh-3)/h)*scale*(scaleMul or 1)
+        GuiZSetForNextWidget(gui, zOverride or -83)
         local view=v.view
         if view and view.potion then
             if view.tint==nil then view.tint=NHPotion.contentsColor(view.potion) or false end
@@ -2277,9 +2575,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         end
         GuiImage(gui,id,x-w*zoom/2,y-h*zoom/2,image,alpha,zoom)
     end
-    -- Each glyph is a 6x10 bitmap with one pixel of spacing. Measure and draw
-    -- in the same coordinates, independently of the game's language font.
-    local function corner_label(v,id,text,bottomRight)
+    local function corner_label(v,id,text,bottomRight,zOverride)
         local width=7*#text-1
         local pad=2*scale
         local zoom=scale*math.min(0.5,(qw-4)/width)
@@ -2290,40 +2586,189 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         for i=1,#text do
             local char=text:sub(i,i)
             local frameName=char=="/" and "slash" or char=="x" and "times" or char
-            GuiZSetForNextWidget(gui,-84)
+            GuiZSetForNextWidget(gui, zOverride or -84)
             tint(bottomRight and gold or white)
             GuiImage(gui,id+i-1,x+(i-1)*7*zoom,y,"mods/noita_hideout/files/slot_digits.xml",
-                1,zoom,zoom,0,1,frameName) -- PlayToEndAndPause on the single-frame glyph.
+                1,zoom,zoom,0,1,frameName)
         end
     end
+
+    -- Resolve Tarkov / Delta Force precision drop target BEFORE drawing highlights & sprites.
+    local resolved = source and dragEngine.resolveDrop(source, directBox, mx, my, slotBoxes, drop, scale)
+
     for i,v in ipairs(slots) do
-        local placement=drop(v)
-        if placement=="move_gun_attachment" or placement=="move_gear" or placement=="place" or placement=="move_chain_relic" or placement=="move_relic" or placement=="move_firearm" or placement=="move_pouch" or placement=="move_wallet" or placement=="move_terminal" or placement=="move_wallet_card"
-            or placement=="move_stored_card" or placement=="equip_stored_perk" or placement=="store_equipped_perk" then tint(green) end
-        GuiImage(gui,1000+i,v.x,v.y,tile,1,scale)
-        if v.kind=="reserved" then GuiText(gui,v.x+5*scale,v.y+3*scale,"...",scale)
-        elseif v.kind then sprite(v,2000+i,v.x+qw*scale/2,v.y+qh*scale/2,source and source.key==v.key and source.safeSlot==v.safeSlot and source.cell==v.cell and source.perkSlot==v.perkSlot and 0.35 or 1)
+        local zSprite = v.popupSlot and -87 or -83
+        local zBadge  = v.popupSlot and -88 or -84
+        local zHl     = v.popupSlot and -89 or -85
+        local cellW   = (v.w or qw) * scale
+        local cellH   = (v.h or qh) * scale
+        -- Subtle compatibility cue when dragging (dim emerald edge so the active target cell pops sharply).
+        if source and not dragEngine.sameSlot(source, v) and (not resolved or resolved.target ~= v) then
+            local act = drop(v)
+            local cls = dragEngine.classify(source, v, act)
+            if cls == "place" or cls == "stack" then
+                dmz.rect(gui, 54000 + i, v.x + 1, v.y + 1, cellW - 2, 1, dmz.colors.accentGreen[1], dmz.colors.accentGreen[2], dmz.colors.accentGreen[3], 0.35, zHl)
+            elseif cls == "swap" then
+                dmz.rect(gui, 54000 + i, v.x + 1, v.y + 1, cellW - 2, 1, dmz.colors.accentCyan[1], dmz.colors.accentCyan[2], dmz.colors.accentCyan[3], 0.30, zHl)
+            end
         end
-        if v.view and (v.view.spellCompat or v.view.missingMaterials or v.view.wandBodyMissing) then
-            GuiZSetForNextWidget(gui,-84)
-            tint(gold)
-            GuiText(gui,v.x+3*scale,v.y+scale,"!",scale)
+        if v.wide then
+            local dimmed = source and dragEngine.sameSlot(source, v)
+            if v.kind then
+                -- Left accent bar + fitted weapon icon + short name + ammo/rounds readout inside the 61x13 bay!
+                local acc = v.bayAccent or dmz.colors.accentCyan
+                dmz.rect(gui, 54400 + i, v.x + 1, v.y + 1, 1.5 * scale, cellH - 2, acc[1], acc[2], acc[3], dimmed and 0.35 or 0.90, zSprite)
+                sprite(v, 2000 + i, v.x + 9 * scale, v.y + cellH * 0.5, dimmed and 0.32 or 1, zSprite, 0.56)
+                local statText
+                local firearmDef = NHFirearms.items[v.kind]
+                local katanaDef = NHKatanas and NHKatanas.types[v.kind]
+                local gunDef = guns[v.kind]
+                if firearmDef and firearmDef.magazine then
+                    statText = ("%d/%d"):format(v.rounds or 0, firearmDef.magazine)
+                elseif katanaDef and katanaDef.magazine then
+                    statText = ("%d/%d"):format(v.rounds or 0, katanaDef.magazine)
+                elseif katanaDef and katanaDef.durability then
+                    statText = ("%d/%d"):format(v.remaining or 0, katanaDef.durability)
+                elseif gunDef then
+                    statText = ("%d/%d"):format(v.remaining or 0, gunDef.capacity)
+                end
+                local statScale = 0.62 * scale
+                local statW = statText and GuiGetTextDimensions(gui, statText, statScale) or 0
+                local nameLeft = v.x + 16 * scale
+                local nameRoom = math.max(10 * scale, cellW - 18 * scale - (statW > 0 and (statW + 3 * scale) or 0))
+                local nameScale = 0.64 * scale
+                local fittedName = fit(v.name or v.kind, nameRoom, nameScale)
+                local _, nth = GuiGetTextDimensions(gui, fittedName, nameScale)
+                GuiZSetForNextWidget(gui, zBadge)
+                GuiColorSetForNextWidget(gui, 0.94, 0.97, 1.0, dimmed and 0.35 or 1)
+                GuiText(gui, nameLeft, v.y + (cellH - nth) * 0.5, fittedName, nameScale)
+                if statText then
+                    local _, sth = GuiGetTextDimensions(gui, statText, statScale)
+                    GuiZSetForNextWidget(gui, zBadge)
+                    GuiColorSetForNextWidget(gui, acc[1], acc[2], acc[3], dimmed and 0.35 or 1)
+                    GuiText(gui, v.x + cellW - 2 * scale - statW, v.y + (cellH - sth) * 0.5, statText, statScale)
+                end
+            elseif v.watermark then
+                local ws = math.min(0.64 * scale, (v.w - 6) * scale / math.max(1, GuiGetTextDimensions(gui, v.watermark)))
+                local tw, th = GuiGetTextDimensions(gui, v.watermark, ws)
+                local isHov = directBox and directBox.slot == v
+                GuiZSetForNextWidget(gui, zSprite)
+                GuiColorSetForNextWidget(gui, isHov and 0.85 or 0.56, isHov and 0.94 or 0.68, isHov and 1.0 or 0.78, 1)
+                GuiText(gui, v.x + (cellW - tw) * 0.5, v.y + (cellH - th) * 0.5, v.watermark, ws)
+            end
+        else
+            if v.kind=="reserved" then
+                GuiZSetForNextWidget(gui, zSprite)
+                GuiText(gui,v.x+5*scale,v.y+3*scale,"...",scale)
+            elseif v.kind then
+                local dimmed = source and dragEngine.sameSlot(source, v)
+                sprite(v, 2000+i, v.x+qw*scale/2, v.y+qh*scale/2, dimmed and 0.32 or 1, zSprite)
+            elseif v.watermark then
+                local ws = math.min(0.62 * scale, (qw - 3) * scale / math.max(1, GuiGetTextDimensions(gui, v.watermark)))
+                local tw, th = GuiGetTextDimensions(gui, v.watermark, ws)
+                local isHov = directBox and directBox.slot == v
+                GuiZSetForNextWidget(gui, zSprite)
+                GuiColorSetForNextWidget(gui, isHov and 0.85 or 0.56, isHov and 0.94 or 0.68, isHov and 1.0 or 0.78, 1)
+                GuiText(gui, v.x + (qw * scale - tw) * 0.5, v.y + (qh * scale - th) * 0.5, v.watermark, ws)
+            end
+            if v.view and (v.view.spellCompat or v.view.missingMaterials or v.view.wandBodyMissing) then
+                GuiZSetForNextWidget(gui, zBadge)
+                tint(gold)
+                GuiText(gui,v.x+3*scale,v.y+scale,"!",scale)
+            end
+            if v.kind then
+                local current,maximum=slot_uses(v,model.maxUses)
+                local firstGlyph=8192+i*64
+                if maximum then corner_label(v,firstGlyph,("%d/%d"):format(current,maximum),false,zBadge) end
+                if (v.count or 1)>1 then
+                    corner_label(v,firstGlyph+32,("x%.0f"):format(v.count),true,zBadge)
+                end
+            end
         end
-        if v.kind then
-            local current,maximum=slot_uses(v,model.maxUses)
-            local firstGlyph=8192+i*64
-            if maximum then corner_label(v,firstGlyph,("%d/%d"):format(current,maximum),false) end
-            if (v.count or 1)>1 then
-                corner_label(v,firstGlyph+32,("x%.0f"):format(v.count),true)
+        -- Normal hover highlight when not dragging
+        if not source and directBox and directBox.slot == v then
+            dmz.highlight(gui, 55000, v.x, v.y, cellW, cellH, dmz.colors.hoverLight, 0.55, zHl)
+        end
+    end
+
+    -- Crisp Tarkov / Delta Force 3-color highlight + translucent placement ghost on exact resolved target!
+    if resolved and resolved.box and resolved.state ~= "origin" then
+        local rb = resolved.box
+        local zHl = (resolved.target and resolved.target.popupSlot) and -90 or -89
+        local hlColor = resolved.state == "invalid" and dmz.colors.accentRed
+            or resolved.state == "swap" and dmz.colors.accentCyan
+            or dmz.colors.accentGreen
+        dmz.highlight(gui, 55100, rb.x, rb.y, rb.w, rb.h, hlColor, 0.96, zHl)
+        if (resolved.state == "place" or resolved.state == "stack") and source.key ~= "native" and not resolved.target.kind then
+            sprite(source, 3005, rb.x + rb.w * 0.5, rb.y + rb.h * 0.5, 0.42, zHl - 1)
+        end
+    end
+
+    -- DMZ Lost Loadout Crate recovery panel (docks cleanly left of Tactical Panel in field, above at Hideout).
+    local crateHoverTip
+    if crateLayout then
+        local cX, cY, cW, cH = crateLayout.x, crateLayout.y, crateLayout.w, crateLayout.h
+        local crate = crateLayout.crate
+        local entries = crate.entries
+        local cCols, cRows = crateLayout.cols, crateLayout.rows
+        dmz.panel(gui, 7400, cX, cY, cW * scale, cH * scale, 0.86, dmz.colors.accentGold, -85)
+        GuiZSetForNextWidget(gui, -86)
+        tint(gold)
+        local cTitle = fit(tr("遗落战备箱","Lost loadout crate") .. " (" .. #entries .. ")", (cW - 12) * scale, 0.85 * scale)
+        GuiText(gui, cX + 6 * scale, cY + 3 * scale, cTitle, 0.85 * scale)
+        GuiZSetForNextWidget(gui, -86)
+        tint(green)
+        local lootBtn = tr("[一键穿回并取走]", "[Loot all & equip]")
+        if GuiButton(gui, 7401, cX + 6 * scale, cY + 14 * scale, lootBtn, 0.85 * scale) and not fresh and not drag then
+            dispatch("loot_all_crate", {crateId = crate.id})
+        end
+        local totalCrateRows = math.max(1, math.ceil(#entries / cCols))
+        local gridTopY = cY + 28 * scale
+        local firstCrateRow = scrollMenu.rows(gui, "crate/" .. crate.id, 7402, totalCrateRows, cRows,
+            cX + 5 * scale, gridTopY, (cCols * qw + 6) * scale, cRows * qh * scale, scale, mx, my, nil, drag)
+        local startIdx = firstCrateRow * cCols
+        for i = 1, cCols * cRows do
+            local entry = entries[startIdx + i]
+            local col = (i - 1) % cCols
+            local row = math.floor((i - 1) / cCols)
+            local cellX = cX + (6 + col * qw) * scale
+            local cellY = gridTopY + row * qh * scale
+            GuiZSetForNextWidget(gui, -86)
+            GuiImage(gui, 7410 + i, cellX, cellY, dmz.slotSprite, 0.92, scale)
+            local cHov = dragEngine.probePrevious(gui, cellX, cellY, qw * scale, qh * scale, mx, my, rawMx, rawMy)
+            if entry then
+                local fakeSlot = {x = cellX, y = cellY, kind = entry.kind, name = entry.name, icon = entry.icon,
+                    view = entry, remaining = entry.remaining, count = entry.count, subtype = entry.subtype, species = entry.species}
+                sprite(fakeSlot, 7450 + i, cellX + qw * scale * 0.5, cellY + qh * scale * 0.5, 1, -87)
+                local current, maximum = slot_uses(fakeSlot, model.maxUses)
+                local glyphBase = 15000 + i * 64
+                if maximum then corner_label(fakeSlot, glyphBase, ("%d/%d"):format(current, maximum), false, -88) end
+                if (entry.count or 1) > 1 then
+                    corner_label(fakeSlot, glyphBase + 32, ("x%.0f"):format(entry.count), true, -88)
+                end
+                if cHov and not source then
+                    dmz.highlight(gui, 7490, cellX, cellY, qw * scale, qh * scale, dmz.colors.accentGold, 0.85, -88)
+                    crateHoverTip = item_details(fakeSlot, model, tr)
+                    crateHoverTip[#crateHoverTip + 1] = tr("左键立即取回", "Click to recover item")
+                    if not fresh and not drag and InputIsMouseButtonJustDown(1) then
+                        dispatch("take_crate_item", {crateId = crate.id, entryType = entry.entryType, key = entry.entryKey})
+                    end
+                end
             end
         end
     end
-    local tip=stock_tip
+
+    local tip=stock_tip or crateHoverTip or reservedHoverTip
     if source then
-        if source.key~="native" then sprite(source,3000,mx,my,0.95) end
-        local action=hovered and drop(hovered)
+        if source.key~="native" then sprite(source,3000,mx,my,0.96,-91,1.08) end
+        local action = resolved and resolved.action
+        local st = resolved and resolved.state
         tip={action=="reject_relic" and tr("无法装入这个遗物插槽","Cannot place in this relic socket")
-            or action and action~="cancel_native" and tr("松开放置","Release to place") or tr("拖至对应空格","Drag to a matching slot")}
+            or st=="swap" and tr("松开互换位置","Release to swap")
+            or st=="stack" and tr("松开合并堆叠","Release to stack")
+            or st=="place" and tr("松开放置","Release to place")
+            or st=="invalid" and tr("槽位不兼容","Incompatible slot")
+            or tr("拖至高亮格 · 右键取消","Drag to target · RMB cancel")}
     elseif hovered and hovered.key=="native" and model.masteryText then
         local mastery=model.masteryText(hovered.kind)
         if mastery then hoverTips.nativeRow(mastery,hoverBox,sw,sh,scale) end
@@ -2400,36 +2845,60 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         if pending_use.kind=="pouch" or pending_use.kind=="card_wallet" or pending_use.kind=="relic_chain" then secure_folded=false end
         dispatch("use_inventory",pending_use)
     elseif drag and InputIsMouseButtonJustUp(1) then
-        local action, arg, safeSlot, storedId = drop(hovered)
-        if not drag.moved and hovered and hovered.key=="warehouse" and source.key=="warehouse" and hovered.safeSlot==source.safeSlot
-            and hovered.entity==source.entity and source.view and source.view.spellCompat then
+        local dropTarget = resolved and resolved.target or hovered
+        local action, arg, safeSlot, storedId
+        if resolved and resolved.action then
+            action, arg, safeSlot, storedId = resolved.action, resolved.arg, resolved.safeSlot, resolved.storedId
+        else
+            action, arg, safeSlot, storedId = drop(dropTarget)
+        end
+        if not drag.moved and dropTarget and dropTarget.key=="warehouse" and source.key=="warehouse" and dropTarget.safeSlot==source.safeSlot
+            and dropTarget.entity==source.entity and source.view and source.view.spellCompat then
             open_spell_compat(source)
             drag=nil
             return
         end
         drag=nil
-        if action=="move_gear" then
-            dispatch(action,{source=storage_key(source.key) or "gear",destination=storage_key(hovered.key) or "gear",
-                container=storage_key(source.key) or storage_key(hovered.key) or "safe",kind=source.kind,
+        if action=="swap_stored" and dropTarget then
+            dispatch("swap_stored",{
+                source=storage_key(source.key), destination=storage_key(dropTarget.key),
+                from=source.safeSlot, safeSlot=dropTarget.safeSlot,
+                kind=source.kind, entity=source.entity,
+                targetKind=dropTarget.kind, targetEntity=dropTarget.entity,
+            })
+            return
+        end
+        if action=="swap_cell" and dropTarget then
+            dispatch("swap_cell",{
+                pouchId=source.pouchId or dropTarget.pouchId,
+                sourceCell=source.cell, targetCell=dropTarget.cell,
+            })
+            return
+        end
+        if action=="move_gear" and dropTarget then
+            dispatch(action,{source=storage_key(source.key) or "gear",destination=storage_key(dropTarget.key) or "gear",
+                container=storage_key(source.key) or storage_key(dropTarget.key) or "safe",kind=source.kind,
                 entity=source.entity,from=source.safeSlot,safeSlot=safeSlot})
             return
         end
-        if action=="equip_stored_perk" or action=="store_equipped_perk" then
-            dispatch(action,{entity=source.entity,container=storage_key(source.key) or storage_key(hovered.key),
-                storageSlot=source.safeSlot or hovered.safeSlot,perkSlot=source.perkSlot or hovered.perkSlot})
+        if (action=="equip_stored_perk" or action=="store_equipped_perk") and dropTarget then
+            dispatch(action,{entity=source.entity,container=storage_key(source.key) or storage_key(dropTarget.key),
+                storageSlot=source.safeSlot or dropTarget.safeSlot,perkSlot=source.perkSlot or dropTarget.perkSlot})
             return
         end
-        if action then
+        if action and dropTarget then
             if action=="open_container" then secure_folded=false end
             local request = {parent=arg.parent,lane=arg.lane,xslot=arg.xslot,yslot=arg.yslot,
                 entity=arg.entity,safeSlot=safeSlot,storedId=storedId,from=arg.safeSlot,kind=source.kind,
-                source=storage_key(source.key),destination=storage_key(hovered.key),
-                intoGear=hovered.key=="gear",
-                container=(source.key=="docks" or hovered.key=="docks") and "docks" or storage_key(source.key) or storage_key(hovered.key) or "safe",
-                sourceCell=source.cell,targetCell=hovered and hovered.cell,
-                gunId=source.gunId or hovered.gunId,chainId=source.chainId or hovered.chainId,pouchId=source.pouchId or hovered.pouchId,walletId=source.walletId or hovered.walletId,
+                source=storage_key(source.key),destination=storage_key(dropTarget.key),
+                intoGear=dropTarget.key=="gear",
+                container=(source.key=="docks" or dropTarget.key=="docks") and "docks"
+                    or (source.key=="gear" and dropTarget.key=="gear") and "gear"
+                    or storage_key(source.key) or storage_key(dropTarget.key) or "safe",
+                sourceCell=source.cell,targetCell=dropTarget and dropTarget.cell,
+                gunId=source.gunId or dropTarget.gunId,chainId=source.chainId or dropTarget.chainId,pouchId=source.pouchId or dropTarget.pouchId,walletId=source.walletId or dropTarget.walletId,
                 species=source.species,remaining=source.remaining,count=source.kind=="summon_card" and (source.count or 1) or source.count,
-                intoContainer=hovered and hovered.key=="dose"}
+                intoContainer=dropTarget and dropTarget.key=="dose"}
             dispatch(action,request)
         end
     elseif not InputIsMouseButtonDown(1) then drag=nil end
@@ -2511,18 +2980,19 @@ function NHUI.notify(message,isError)
     notices[#notices+1]={text=message,frame=frame,error=isError}
     if #notices>3 then table.remove(notices,1) end
 end
-local function draw_notices(sw,sh)
+local function draw_notices(sw,sh,extraLift)
     local now=GameGetFrameNum()
     for i=#notices,1,-1 do
         local age=now-notices[i].frame
         if age<0 or age>=300 then table.remove(notices,i) end
     end
     GuiZSet(gui,-9020)
+    local lift=extraLift or 0
     for i,n in ipairs(notices) do
         local alpha=math.min(1,(300-(now-n.frame))/60)
         local text=fit(n.text,math.max(40,sw-30),0.8)
         local w=GuiGetTextDimensions(gui,text,0.8)
-        local x,y=math.floor((sw-w)/2),sh-43-(#notices-i)*15
+        local x,y=math.floor((sw-w)/2),sh-43-lift-(#notices-i)*15
         GuiColorSetForNextWidget(gui,0.08,0.10,0.12,1)
         GuiImage(gui,5800+i,x-5,y-2,"data/ui_gfx/1px_white.png",alpha*0.86,w+10,13)
         local color=n.error and {1,0.55,0.45} or {0.76,0.96,0.83}
@@ -2548,6 +3018,53 @@ local function draw_rescue(r,sw,tr,shieldLabelRight)
         .."\n"..tr("本次保金：","Gold kept: ")..string.format("%.0f",r.kept or 0)
         .."\n"..tr("保金上限：","Gold limit: ")..string.format("%.0f",r.limit or 0)
     GuiTooltip(gui,line,detail)
+    GuiZSet(gui,-80)
+end
+local function draw_fission(f,sw,tr,shieldLabelRight)
+    local line,r,g,b
+    if f.mode=="immune" then
+        line=tr("裂解区 · 三级护盾阻隔","Fission zone · Shield immune")
+        r,g,b=0.45,0.96,0.78
+    elseif f.mode=="drain" then
+        line=tr("裂解区 · 二级护盾过滤(耗盾)","Fission zone · Shield draining")
+        r,g,b=0.98,0.82,0.36
+    elseif f.mode=="exposed" then
+        line=tr(("⚠ 裂解污染侵蚀 %d%%"):format(math.floor((f.exposure or 0)+0.5)),
+            ("Fission exposure %d%%"):format(math.floor((f.exposure or 0)+0.5)))
+        local pulse=GameGetFrameNum()%20<10
+        r,g,b=pulse and 0.45 or 1.0,pulse and 1.0 or 0.36,pulse and 0.55 or 0.32
+    else
+        line=tr(("裂解残留 %d%%"):format(math.floor((f.exposure or 0)+0.5)),
+            ("Fission residue %d%%"):format(math.floor((f.exposure or 0)+0.5)))
+        r,g,b=0.52,0.88,0.72
+    end
+    local right=shieldLabelRight or sw+(tonumber(MagicNumbersGetValue("UI_BARS2_OFFSET_X")) or -40)-44
+    local y=(tonumber(MagicNumbersGetValue("UI_BARS_POS_Y")) or 20)+34
+    local scale=math.min(0.8,math.max(0.4,(right-5)/math.max(1,GuiGetTextDimensions(gui,line))))
+    local w=GuiGetTextDimensions(gui,line,scale)
+    GuiZSet(gui,-9010)
+    GuiColorSetForNextWidget(gui,r,g,b,1)
+    GuiText(gui,right-w,y,line,scale)
+    GuiZSet(gui,-80)
+end
+local function draw_crate_compass(crates,sw,tr,shieldLabelRight,hasFission)
+    local nearest=crates[1]
+    if not nearest then return end
+    local dirs={
+        {zh="右侧",en="E"},{zh="右下",en="SE"},{zh="下方",en="S"},{zh="左下",en="SW"},
+        {zh="左侧",en="W"},{zh="左上",en="NW"},{zh="上方",en="N"},{zh="右上",en="NE"},
+    }
+    local oct=math.floor((math.atan2(nearest.dy,nearest.dx)/(math.pi/4))+0.5)%8+1
+    local dir=dirs[oct]
+    local extra=#crates>1 and (" (+"..(#crates-1)..")") or ""
+    local line=tr("遗落战备箱 · ","Loadout crate · ")..tr(dir.zh,dir.en).." "..compact(nearest.dist).."px"..extra
+    local right=shieldLabelRight or sw+(tonumber(MagicNumbersGetValue("UI_BARS2_OFFSET_X")) or -40)-44
+    local y=(tonumber(MagicNumbersGetValue("UI_BARS_POS_Y")) or 20)+(hasFission and 44 or 34)
+    local scale=math.min(0.8,math.max(0.4,(right-5)/math.max(1,GuiGetTextDimensions(gui,line))))
+    local w=GuiGetTextDimensions(gui,line,scale)
+    GuiZSet(gui,-9010)
+    tint(gold)
+    GuiText(gui,right-w,y,line,scale)
     GuiZSet(gui,-80)
 end
 local draw_fire_support=dofile("mods/noita_hideout/files/fire_support_hud.lua")
@@ -2663,14 +3180,14 @@ function NHUI.draw(model, dispatch)
     local at_home=model.open and model.near and model.mode=="case"
     if at_home and model.travel and model.travel.groups then
         if not travelSession then
-            travelSession={folded=workshop_folded,expanded={[0]=true},frame=GameGetFrameNum()}
-            workshop_folded=true
+            travelSession={folded=workshop_folded,stashFolded=folded,expanded={[0]=true},frame=GameGetFrameNum()}
+            workshop_folded,folded=true,true
         end
         if travelSession.groups~=model.travel.groups then
             travelSession.groups,travelSession.entries=model.travel.groups,nil
         end
     elseif travelSession then
-        workshop_folded,travelSession=travelSession.folded,nil
+        workshop_folded,folded,travelSession=travelSession.folded,travelSession.stashFolded,nil
     end
     if at_home and not homeWasOpen then open_shop() end
     homeWasOpen=at_home
@@ -2706,7 +3223,13 @@ function NHUI.draw(model, dispatch)
         return
     end
     if model.fireSupport then draw_fire_support(gui,model.fireSupport,sw,sh,tr) end
-    if model.reticlePlayer then drawReticleAmmo(gui,model.reticlePlayer,model.ammo,model.fireSupport,sw,sh) end
+    if model.reticlePlayer then
+        if model.tactical and model.tactical.active then
+            tacticalHud.drawReticle(gui,model.reticlePlayer,model.tactical,model.ammo,model.katana,model.fireSupport,sw,sh,tr)
+        else
+            drawReticleAmmo(gui,model.reticlePlayer,model.ammo,model.fireSupport,sw,sh,model.tactical)
+        end
+    end
     if model.travel and not model.travel.rows and not model.open then drawTravel(gui,model.travel,sw,sh,tr) end
     if model.katana and not model.open then
         drawKatana(model.katana,model.ammo,sw,tr)
@@ -2739,8 +3262,15 @@ function NHUI.draw(model, dispatch)
     end
     local shieldLabelRight=model.shield and draw_shield(model.shield,sw)
     if model.rescue then draw_rescue(model.rescue,sw,tr,shieldLabelRight) end
+    if model.fission then draw_fission(model.fission,sw,tr,shieldLabelRight) end
+    if model.crateCompass and not model.open then draw_crate_compass(model.crateCompass,sw,tr,shieldLabelRight,model.fission~=nil) end
     if model.deployment and not model.open then draw_deployment(model.deployment,sw,sh) end
-    draw_notices(sw,sh)
+    local tacticalBarActive = not model.open and model.tactical and model.tactical.active
+    if tacticalBarActive then
+        tacticalHud.drawWeaponBar(gui,model.tactical,model.ammo,model.katana,sw,sh,tr,model.stormInset)
+    end
+    local noticeLift = tacticalBarActive and ((model.stormInset and model.stormInset > 0 and model.stormInset or 0) + 14) or 0
+    draw_notices(sw,sh,noticeLift)
     if model.ewDeposit then
         local pending=model.ewDeposit
         local label=pending.canCancel and tr("正在入库","Deposit pending")
@@ -2770,8 +3300,9 @@ function NHUI.draw(model, dispatch)
             draw_surgery(model.surgery,tr,x+5,y+1,w-10,1)
             return
         end
-        if not model.near and not model.remote_linked then return end
-        local caption = model.travel and model.travel.rows and tr("旅行终端 · 打开物品栏","Travel terminal · Open inventory")
+        if not model.near and not model.remote_linked and not model.nearCrate then return end
+        local caption = model.nearCrate and tr("遗落战备箱 · 打开物品栏取回","Lost loadout crate · Open inventory to recover")
+            or model.travel and model.travel.rows and tr("旅行终端 · 打开物品栏","Travel terminal · Open inventory")
             or model.landmarkName and tr(unpack(model.landmarkName))..tr(" · 打开物品栏"," · Open inventory")
             or model.remote_linked and tr("小型终端 · 打开物品栏","Small terminal · Open inventory")
             or model.at_station and tr("圣山存取点 · 打开物品栏","Hideout access · Open inventory")
@@ -2786,7 +3317,7 @@ function NHUI.draw(model, dispatch)
         return
     end
 
-    local pw,ph=187,72
+    local pw,ph=154,54
     local qw,qh=GuiGetImageDimensions(gui,tile)
     local popupHeight=0
     if model.popup then
@@ -2795,53 +3326,64 @@ function NHUI.draw(model, dispatch)
     end
     local collapsed=model.mode=="case" and secure_folded
     if model.mode=="case" and model.gear then
-        pw=16+case_columns*qw
-        ph=equipment_grid_y+math.max(case_rows*qh,2*qh+27)+8
+        local rows=math.min(case_rows,math.max(1,math.ceil(model.capacity/case_columns)))
+        local bpCap=model.backpackCapacity or 0
+        local bpRows=bpCap>0 and math.min(4,math.ceil(bpCap/case_columns)) or 0
+        local bpBoxH=bpRows>0 and (bpRows*qh+4) or 16
+        local contentW=math.max(case_columns*qw+9,61+4+3*qw+4)
+        pw=10+1+4+contentW+2+8
+        local hdrH=model.surgery and 15 or 12
+        -- Header(12) + Backpack(16 or rows*qh+4) + 3 + Safe6xN(rows*qh+4) + 3 + Weapons&Gear2x3(2*qh+3+4) + 4
+        ph=hdrH+bpBoxH+3+(rows*qh+4)+3+(2*qh+7)+4
     elseif model.mode=="case" then
-        local rows=math.min(case_rows,math.ceil(model.capacity/case_columns))
-        ph=math.max(ph,25+rows*qh+24)+(model.gear and 16 or 0)
+        local rows=math.min(case_rows,math.max(1,math.ceil(model.capacity/case_columns)))
+        local cols=math.min(case_columns,math.max(4,model.capacity))
+        local hdrH=model.surgery and 15 or 12
+        pw=10+1+4+(cols*qw+6)+2+8
+        ph=math.max(44,hdrH+(rows*qh+4)+4)
     end
     if collapsed then ph=20 end
+    local stormInset=(model.stormInset and model.stormInset>0) and (model.stormInset+4) or 5
+    local bottomY=sh-stormInset
+    local usableH=math.max(80,bottomY-6)
     local secureHeight=ph
     if model.mode=="container" then
-        ph=math.max(ph,popupHeight)
+        pw=math.max(120,16+4*qw)
+        ph=math.max(72,popupHeight)
         secureHeight=ph
     elseif not collapsed then
-        if model.popup then secureHeight=secureHeight+popupHeight+5 end
         secureHeight=secureHeight+NHPerks.panelSpace(model,qh)
     end
-    local s=math.min(1,(sw-10)/(at_home and 310 or pw),(sh-10)/math.max(at_home and 173 or 0,secureHeight))
+    local s=math.min(1,(sw-10)/(at_home and (pw+172) or pw),usableH/math.max(at_home and 160 or 0,secureHeight))
     if s<=0 then return end
     local layout
     if at_home then
         local content_height=qh+30+material_rows*11
         local function measure_home(scale)
-            local panels=home_layout(sw,scale,qw)
+            local panels=home_layout(sw,scale,qw,pw,bottomY)
             panels.tabs,panels.gridY=stash_tabs(panels.stash,scale,tr)
             panels.workTabs,panels.navEnd=position_work_tabs(work_tabs,18,panels.bench,scale,tr,model.debug)
             panels.contentHeight=content_height
             panels.panelHeight=math.max(panels.gridY,panels.navEnd)+content_height+18
-            -- Wrapped navigation and the active order timer still leave room for list rows.
             local _,recipesEnd=position_work_tabs(recipe_tabs,panels.navEnd,panels.bench,scale,tr)
             local _,alchemyEnd=position_work_tabs(alchemy_tabs,recipesEnd,panels.bench,scale,tr)
             local _,shopEnd=position_work_tabs(shop_tabs,panels.navEnd+bankRowHeight,panels.bench,scale,tr)
-            -- Extra alchemy tab rows can scroll within the workshop on short screens.
-            local alchemyHeight=math.min(alchemyEnd+15+42,(sh-10)/scale)
-            panels.panelHeight=math.max(panels.panelHeight,alchemyHeight,recipesEnd+70,shopEnd+55)
+            local alchemyHeight=math.min(alchemyEnd+15+42,usableH/scale)
+            panels.panelHeight=math.max(178,panels.panelHeight,alchemyHeight,recipesEnd+70,shopEnd+55)
             return panels
         end
         layout=measure_home(s)
-        local fit_scale=(sh-10)/layout.panelHeight
+        local fit_scale=usableH/(layout.panelHeight+24)
         if fit_scale<s then
             s=fit_scale
             layout=measure_home(s)
         end
-        pw=math.min(pw,layout.secure)
     end
-    if collapsed then pw=math.min(pw,90) end
-    local ox,oy=model.mode=="case" and 5 or sw-pw*s-5,sh-ph*s-5
-    GuiZSetForNextWidget(gui, -79)
-    GuiImageNinePiece(gui, 10, ox, oy, pw*s, ph*s, 1)
+    if collapsed then pw=math.min(pw,96) end
+    -- Always anchor Tactical Loadout panel to the far-right above the Storm Bar (zero left-side wand editing overlap!).
+    local ox=sw-5-pw*s
+    local oy=bottomY-ph*s
+    dmz.panel(gui,10,ox,oy,pw*s,ph*s,0.78,dmz.colors.accentGold,-79)
 
     local function label(x, y, value, w, color)
         local txt, truncated = fit(value, w * s, s)
@@ -2850,15 +3392,16 @@ function NHUI.draw(model, dispatch)
         if truncated then GuiTooltip(gui, tostring(value), "") end
     end
     if model.mode=="case" then
-        local caption=(collapsed and "[+] " or "[-] ")..tr("装备栏","Equipment")
+        local caption=(collapsed and "[+] " or "[-] ")..tr("战术配装","Loadout")
         if model.surgery and not collapsed then caption="[-]" end
-        if GuiButton(gui,39,ox+6*s,oy+3*s,caption,s) and not drag then
+        local hdrScale=collapsed and s or (0.85*s)
+        if GuiButton(gui,39,ox+5*s,oy+(collapsed and 3 or 1)*s,caption,hdrScale) and not drag then
             secure_folded=not secure_folded
         end
         if model.surgery and not collapsed then
-            local width=pw-32
-            draw_surgery(model.surgery,tr,ox+24*s,oy+4*s,width*s,s)
+            local width=pw-30
+            draw_surgery(model.surgery,tr,ox+22*s,oy+2*s,width*s,0.85*s)
         end
     end
-    draw_case(model,ox,oy,s,sw,sh,tr,label,dispatch,layout,pw,ph,popupHeight,collapsed)
+    draw_case(model,ox,oy,s,sw,sh,tr,label,dispatch,layout,pw,ph,popupHeight,collapsed,bottomY)
 end

@@ -110,8 +110,33 @@ local function nearestItem(player)
     return nearest
 end
 
--- Return whether this press was claimed. Ordinary pickups with a free native
--- slot (and shop purchases) continue through the engine's own pickup path.
+local function hasFreeNativeSlot(player,kind,nativeSlots)
+    local lane=NHFirearms.lane(kind)
+    for _,slot in ipairs(nativeSlots(player)) do
+        if slot.lane==lane and not slot.entity then return true end
+    end
+    return false
+end
+
+local function storeGroundDoseOrPouch(state,player,id,kind,targets)
+    local record={kind=kind}
+    if kind=="dose" then record.remaining,record.subtype=NHDoses.remaining(state,id) end
+    for _,dest in ipairs(targets) do
+        local slot=NHTransfers.storageSlot(state,dest,record)
+        if slot then
+            local ok,err
+            if kind=="pouch" then ok,err=NHDoses.storePouch(state,player,id,slot,dest,true)
+            else ok,err=NHDoses.deposit(state,player,id,slot,nil,dest,nil,true) end
+            return ok,err,dest
+        end
+    end
+    return nil,"No free destination slot."
+end
+
+-- Return whether this press was claimed. Mod items prioritize Backpack -> Secure Case
+-- (and empty gear slot for backpacks); tactical mod weapons NEVER enter vanilla quickbar
+-- (ground heavy support weapons auto-equip into weaponSupport and trigger Tactical Mode!);
+-- ordinary vanilla items and the 7 small tool launchers continue through the engine's quickbar.
 function P.interact(state,player,toSafe,nativeSlots)
     if NHEWItems and NHEWItems.enabled() then
         if toSafe and nearestItem(player) then return true,"Pick up this item before storing it." end
@@ -122,7 +147,34 @@ function P.interact(state,player,toSafe,nativeSlots)
     local kind=NHNative.kind(id) or NHTransfers.item_kind(id)
     if not kind then return end
     if kind=="battle_staff" then NHFirearms.repairStaff(id,player) end
+    local hasBackpack=NHBackpacks and NHBackpacks.capacity(state)>0
+    local isTactical=NHTacticalWeapons and NHTacticalWeapons.isTacticalWeapon(kind)
+    if isTactical then
+        local ok,err,dest,autoDrawBay
+        if toSafe then
+            ok,err,dest=NHTransfers.pickupTo(state,player,id,"safe")
+        elseif NHTacticalWeapons.isSupportWeapon(kind) then
+            if not state.weaponSupport then
+                ok,err,dest=NHTransfers.pickupTo(state,player,id,"gear",9)
+            else
+                ok,err,dest=NHTransfers.swapGroundGear(state,player,id,"weaponSupport")
+            end
+            if ok then autoDrawBay="weaponSupport" end
+        else
+            local bayField=NHTacticalWeapons.bayOf(kind)
+            local baySlot=NHTacticalWeapons.slot(kind)
+            if bayField and not state[bayField] then
+                ok,err,dest=NHTransfers.pickupTo(state,player,id,"gear",baySlot)
+            elseif hasBackpack then
+                ok,err,dest=NHTransfers.pickupTo(state,player,id,"backpack",nil,"safe")
+            else
+                ok,err,dest=NHTransfers.pickupTo(state,player,id,"safe")
+            end
+        end
+        return true,err,ok,dest,autoDrawBay
+    end
     local partial=false
+    local autoMod=not toSafe and NHBackpacks and NHBackpacks.isAutoPickupModItem(kind)
     if not toSafe then
         local amount=units(id,kind)
         local apply,left=pickupPlan(state,player,kind,amount,id)
@@ -131,27 +183,34 @@ function P.interact(state,player,toSafe,nativeSlots)
             apply(id)
             if left==0 then return true end
             partial=true
+            if hasFreeNativeSlot(player,kind,nativeSlots) then return end
         end
-        local safeStack=NHLootBags.types[kind] and NHStore.validBandageCount(amount)
-            and NHStore.stackSlot(state,"safe",{kind=kind,count=amount})
-        if not safeStack then
-            local lane=NHFirearms.lane(kind)
-            for _,slot in ipairs(nativeSlots(player)) do
-                if slot.lane==lane and not slot.entity then return end
-            end
+        if not autoMod then
+            local safeStack=NHLootBags.types[kind] and NHStore.validBandageCount(amount)
+                and NHStore.stackSlot(state,"safe",{kind=kind,count=amount})
+            if not safeStack and hasFreeNativeSlot(player,kind,nativeSlots) then return end
         end
     end
-    local ok,err
-    if kind=="dose" or kind=="pouch" then
-        local record={kind=kind}
-        if kind=="dose" then record.remaining,record.subtype=NHDoses.remaining(state,id) end
-        local slot=NHTransfers.storageSlot(state,"safe",record)
-        if not slot then err="No free destination slot."
-        elseif kind=="pouch" then ok,err=NHDoses.storePouch(state,player,id,slot,"safe",true)
-        else ok,err=NHDoses.deposit(state,player,id,slot,nil,"safe",nil,true) end
-    else ok,err=NHTransfers.pickupToSafe(state,player,id) end
-    if not ok and not toSafe and err=="No free destination slot." then return partial end
-    return true,err,ok
+    local ok,err,dest
+    local isBackpackItem=NHBackpacks and NHBackpacks.types[kind]~=nil
+    if toSafe then
+        if kind=="dose" or kind=="pouch" then ok,err,dest=storeGroundDoseOrPouch(state,player,id,kind,{"safe"})
+        else ok,err,dest=NHTransfers.pickupTo(state,player,id,"safe") end
+    elseif isBackpackItem and not state.gearBackpack then
+        ok,err,dest=NHTransfers.pickupTo(state,player,id,"gear",6,"safe")
+    elseif kind=="dose" or kind=="pouch" then
+        local targets=hasBackpack and {"backpack","safe"} or {"safe"}
+        ok,err,dest=storeGroundDoseOrPouch(state,player,id,kind,targets)
+    elseif hasBackpack and not isBackpackItem then
+        ok,err,dest=NHTransfers.pickupTo(state,player,id,"backpack",nil,"safe")
+    else
+        ok,err,dest=NHTransfers.pickupTo(state,player,id,"safe")
+    end
+    if not ok and not toSafe and err=="No free destination slot." then
+        if autoMod and hasFreeNativeSlot(player,kind,nativeSlots) then return partial end
+        return partial
+    end
+    return true,err,ok,dest
 end
 
 return P

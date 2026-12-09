@@ -15,6 +15,7 @@ local function draft(state)
     local s = copy(state)
     s.warehouse = copy(state.warehouse)
     s.safe = copy(state.safe)
+    s.backpack = copy(state.backpack)
     s.pouches = copy(state.pouches)
     s.issuedDoses = copy(state.issuedDoses)
     return s
@@ -39,6 +40,7 @@ local function commit(state, changed)
     state.summons, state.dragonLoot = changed.summons, changed.dragonLoot
     state.gelBonus,state.resources=changed.gelBonus,changed.resources
     state.safe = changed.safe
+    state.backpack = changed.backpack
     state.pouches, state.issuedDoses = changed.pouches, changed.issuedDoses
     return true
 end
@@ -93,7 +95,7 @@ function NHDoses.takePouch(s, player, deliver, pouchId)
     if multiplayer and not NHEWItems.ready() then return nil,"Waiting for item ownership. Try again." end
     if multiplayer and not deliver then return nil,"A free personal inventory slot is required." end
     local pouch=s.pouches[pouchId]
-    if not is_open_run(s) or not pouch or (pouch.location~="safe" and pouch.location~="warehouse") then return nil, "Pouch unavailable." end
+    if not is_open_run(s) or not pouch or (pouch.location~="safe" and pouch.location~="warehouse" and pouch.location~="backpack") then return nil, "Pouch unavailable." end
     local x, y = EntityGetTransform(player)
     local id, err = NHNative.spawn("pouch", x, y - 4, pouch.tier)
     if not id then return nil, err end
@@ -208,6 +210,18 @@ function NHDoses.moveCell(s,source,target,pouchId,targetPouchId)
     if not from or not to then return nil,"Pouch unavailable." end
     local remaining,subtype=NHStore.takePouchDose(from,source)
     if not remaining or not NHStore.putPouchDose(to,remaining,target,subtype) then return nil,"Slot unavailable." end
+    return commit(s,changed)
+end
+
+function NHDoses.swapCell(s,source,target,pouchId)
+    if not is_open_run(s) or not source or not target or source==target then return nil,"Slot unavailable." end
+    local changed=draft(s)
+    local pouch=edit_pouch(changed,pouchId)
+    local cap=pouch and (NHEquipment and NHEquipment.get("pouch",pouch.tier).capacity or pouch.capacity)
+    if not pouch or not cap or source<1 or target<1 or source>cap or target>cap then return nil,"Pouch unavailable." end
+    local a,b=pouch.cells[source],pouch.cells[target]
+    if not a or not b then return nil,"Slot unavailable." end
+    pouch.cells[source],pouch.cells[target]=b,a
     return commit(s,changed)
 end
 

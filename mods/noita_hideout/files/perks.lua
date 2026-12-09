@@ -1,6 +1,7 @@
 -- A packed perk remains a single physical item. Equipped cards are direct
 -- children of this run's player; only the effect on that card is ours to remove.
 NHPerks={enabled=false}
+local dmz=dofile("mods/noita_hideout/files/ui_dmz.lua")
 local card_tag="noita_hideout_perk_card"
 local type_tag="noita_hideout_perk_type"
 local effect_tag="noita_hideout_perk_effect"
@@ -126,7 +127,7 @@ function NHPerks.equip(state,player,id,slot,source)
 end
 
 local function storage_request(request)
-    return type(request)=="table" and (request.container=="safe" or request.container=="warehouse")
+    return type(request)=="table" and (request.container=="safe" or request.container=="backpack" or request.container=="warehouse")
         and type(request.storageSlot)=="number" and request.storageSlot>=1 and request.storageSlot==math.floor(request.storageSlot)
 end
 
@@ -279,8 +280,7 @@ function NHPerks.draw(gui,model,ox,oy,scale,pw,qw,qh,popupY,tr,slot,slots,dispat
     local height=space-5
     local offset=popupY-space
     local top=oy+offset*scale
-    GuiZSetForNextWidget(gui,-79)
-    GuiImageNinePiece(gui,4200,ox,top,pw*scale,height*scale,1)
+    dmz.panel(gui,4200,ox,top,pw*scale,height*scale,0.78,dmz.colors.accentCyan,-79)
     GuiText(gui,ox+8*scale,top+3*scale,tr("特质栏","Perks"),scale)
     for n=1,capacity do
         local v=model.perkCells[n] or {}

@@ -219,6 +219,16 @@ local function visit(player,apply)
     for _,child in ipairs(EntityGetAllChildren(player) or {}) do
         if attached_status(player,child,apply,slimeSafe) then found=true end
     end
+    local exposure=EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent","nh_fission_exposure")
+    if exposure and (ComponentGetValue2(exposure,"value_float") or 0)>0.01 then
+        if not apply then return true end
+        ComponentSetValue2(exposure,"value_float",0)
+        local frame=GameGetFrameNum and GameGetFrameNum() or 0
+        if (frame-(ComponentGetValue2(exposure,"value_int") or 0))>45 then
+            EntityRemoveComponent(player,exposure)
+        end
+        found=true
+    end
     return found
 end
 

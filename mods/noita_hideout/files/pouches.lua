@@ -37,7 +37,7 @@ end
 
 function NHPouches.validate(s,whole,validDose)
     assert(type(s.pouches)=="table","Invalid injector pouches")
-    local occupied={safe={},warehouse={}}
+    local occupied={safe={},warehouse={},backpack={}}
     local tokens={}
     for id,p in pairs(s.pouches) do
         assert(whole(id) and id>0 and id<s.nextItemId and type(p)=="table" and p.id==id,"Invalid pouch identity")
@@ -55,10 +55,14 @@ function NHPouches.validate(s,whole,validDose)
                 assert(type(p.token)=="string" and not tokens[p.token],"Invalid pouch token")
                 tokens[p.token]=true
             end
+        elseif p.location=="crate" then
+            assert(s.lostCrates and s.lostCrates[p.crateId] and whole(p.slot) and p.slot>=1,"Invalid crate pouch")
         else
             local used=assert(occupied[p.location],"Invalid pouch location")
-            if p.location=="warehouse" or s.sharedSlots then
-                local capacity=p.location=="safe" and NHStore.safeCapacity(s) or NHStore.warehouseCapacity(s,"equipment")
+            if p.location=="warehouse" or p.location=="backpack" or s.sharedSlots then
+                local capacity=p.location=="safe" and NHStore.safeCapacity(s)
+                    or p.location=="backpack" and NHBackpacks.capacity(s)
+                    or NHStore.warehouseCapacity(s,"equipment")
                 assert(whole(p.slot) and p.slot>=1 and p.slot<=capacity and not used[p.slot],"Invalid pouch slot")
                 used[p.slot]=true
             end
@@ -68,7 +72,7 @@ end
 
 function NHPouches.endRun(s)
     for id,p in pairs(s.pouches) do
-        if p.location=="bag" then s.pouches[id]=nil end
+        if p.location=="bag" or p.location=="backpack" or p.location=="crate" then s.pouches[id]=nil end
     end
 end
 

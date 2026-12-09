@@ -29,10 +29,21 @@ function T.refillDraft(s)
         local item=s.gearRig.item
         item.reserve=NHFirearms.rigs[item.kind].capacity
     end
+    for _,bay in ipairs({"weaponPrimary","weaponMulti"}) do
+        local row=s[bay]
+        if row and row.item then
+            local def=(NHKatanas and NHKatanas.types[row.item.kind]) or (NHFirearms and NHFirearms.items[row.item.kind])
+            if def and def.magazine then
+                row.item.rounds=def.magazine
+                row.epoch=s.revision+1
+            end
+        end
+    end
     return true
 end
 function T.refillGuns(player)
-    for _,id in ipairs(GameGetAllInventoryItems(player) or {}) do
+    local function refillEntity(id)
+        if not id or id==0 or not EntityGetIsAlive(id) then return end
         local mag=EntityGetFirstComponentIncludingDisabled(id,"VariableStorageComponent","nh_magazine")
         local kind=mag and ComponentGetValue2(mag,"name")
         local blade=kind and NHKatanas and NHKatanas.types[kind]
@@ -44,5 +55,7 @@ function T.refillGuns(player)
             if ability then ComponentSetValue2(ability,"mana",def.magazine) end
         end
     end
+    for _,id in ipairs(GameGetAllInventoryItems(player) or {}) do refillEntity(id) end
+    for _,id in ipairs(EntityGetAllChildren(player,"nh_tactical_held") or {}) do refillEntity(id) end
 end
 return T

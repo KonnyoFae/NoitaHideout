@@ -1,0 +1,3 @@
+<Sprite filename="mods/noita_hideout/files/projectiles/strike_fission_nuke_sprite.png" offset_x="10" offset_y="5" default_animation="fire">
+    <RectAnimation name="fire" pos_x="0" pos_y="0" frame_count="3" frame_width="20" frame_height="11" frame_wait="0.06" frames_per_row="3" loop="1" />
+</Sprite>

@@ -26,6 +26,14 @@ mod_settings = {
         scope = MOD_SETTING_SCOPE_RUNTIME,
     },
     {
+        id = "tactical_key",
+        ui_name = "战术模式切换 / Tactical mode toggle",
+        ui_description = "在施法模式（原版法杖与道具栏）和战术模式（三槽位模组武器）之间快速切换。\nToggle between Casting Mode (vanilla wands/items) and Tactical Mode (mod weapons).",
+        value_default = "20",
+        values = {{"20","Q"},{"27","X"},{"6","C"},{"25","V"}},
+        scope = MOD_SETTING_SCOPE_RUNTIME,
+    },
+    {
         category_id = "development",
         ui_name = "开发与测试 / Development and testing",
         ui_description = "测试入口默认隐藏；开启不会重置已有存档。 / Test tools are hidden by default; enabling them does not reset your save.",

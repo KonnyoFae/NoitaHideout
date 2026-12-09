@@ -101,8 +101,13 @@ local function suppress(c)
     ComponentSetValue2(c,"mButtonDownDelayLineThrow",0)
     ComponentSetValue2(c,"mButtonDownDelayLineFire2",0)
 end
+local function heldWeapon(player)
+    if NHTactical and NHTactical.isActive() then return NHTactical.activeWeapon(player) end
+    return NHNative.held(player)
+end
+
 -- Capture before vanilla item use or another UI handler consumes the buttons.
-function M.capture(player,blocked)
+function M.capture(player,blocked,tacticalCaptured)
     -- Polymorph can preserve a slowed original body while replacing the active player.
     -- Clean its serialized multiplier when that body returns without its old field.
     if player and (not current or current.player~=player or not current.field) then
@@ -117,7 +122,7 @@ function M.capture(player,blocked)
     if player and (not current or current.player~=player or not current.flurry) and EntityHasTag(player,"nh_katana_sprint") then
         movement.sprint(player,false)
     end
-    local weapon=player and NHNative.held(player)
+    local weapon=player and heldWeapon(player)
     local kind=weapon and K.kind(weapon)
     if not kind then cancel();input=nil;return false end
     local c=first(player,"ControlsComponent")
@@ -129,7 +134,18 @@ function M.capture(player,blocked)
         K.ensureBuiltInAction(weapon,kind)
         guard(player,0)
     end
-    input=buttons.sample(current.buttons,c,GameGetFrameNum())
+    if tacticalCaptured then
+        input={
+            left=tacticalCaptured.fireDown==true,
+            right=tacticalCaptured.rightDown==true,
+            mouseLeft=tacticalCaptured.mouseLeft==true,
+            leftPress=tacticalCaptured.firePressed==true,
+            rightPress=tacticalCaptured.rightPressed==true,
+            heldAtEquip=(tacticalCaptured.fireDown or tacticalCaptured.rightDown or tacticalCaptured.mouseLeft or tacticalCaptured.mouseRight)==true,
+        }
+    else
+        input=buttons.sample(current.buttons,c,GameGetFrameNum())
+    end
     input.player,input.weapon,input.blocked,input.frame=player,weapon,blocked,GameGetFrameNum()
     if equipped then current.release=input.heldAtEquip end
     if blocked then
@@ -509,7 +525,7 @@ function M.update(state,player,commit,enabled,ammo)
     local c=current
     -- Noita advances GameGetFrameNum between PreUpdate and PostUpdate.
     local inputAge=GameGetFrameNum()-input.frame
-    if not player or c.player~=player or not EntityGetIsAlive(player) or NHNative.held(player)~=c.weapon
+    if not player or c.player~=player or not EntityGetIsAlive(player) or heldWeapon(player)~=c.weapon
         or input.weapon~=c.weapon or inputAge<0 or inputAge>1 then cancel();return end
     local dm=first(player,"DamageModelComponent")
     if not dm or ComponentGetValue2(dm,"hp")<=0 then cancel();return end

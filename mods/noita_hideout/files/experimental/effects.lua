@@ -4,12 +4,15 @@ local chargeTag = "nh_experimental_fusion_charge"
 local hpScale = 25 -- One engine HP is 25 HP on the HUD.
 local M = {}
 
-local function damageModel(target, owner, load)
+local function damageModel(target, owner, load, neutral)
     if type(load) ~= "number" or not (load > 0 and load < math.huge)
-        or not owner or owner == 0 or not EntityGetIsAlive(owner)
         or not target or target == 0 or not EntityGetIsAlive(target) then return end
+    local hasOwner = owner and owner ~= 0 and EntityGetIsAlive(owner)
+    if not neutral and not hasOwner then return end
     if not (EntityHasTag(target, "enemy") or targets.livingBody(target))
-        or targets.friendly(owner, target) or not targets.canAffect(target, ModIsEnabled("quant.ew"))
+        or (hasOwner and targets.friendly(owner, target))
+        or (neutral and (EntityHasTag(target, "player_unit") or EntityHasTag(target, "nh_reinforcement") or EntityHasTag(target, "nh_companion")))
+        or not targets.canAffect(target, ModIsEnabled("quant.ew"))
         or GameGetGameEffectCount(target, "PROTECTION_ALL") > 0 then return end
     local model = EntityGetFirstComponent(target, "DamageModelComponent")
     if model and ComponentGetValue2(model, "hp") > 0 then return model end
@@ -22,8 +25,9 @@ local resistances = {
     "ice", "drill", "radioactive", "poison", "holy", "physics_hit",
 }
 
-function M.fission(target, owner, load)
-    local model = damageModel(target, owner, load)
+function M.fission(target, owner, load, opts)
+    local neutral = opts and opts.neutral or false
+    local model = damageModel(target, owner, load, neutral)
     if not model then return 0 end
     local stripped = 0
     for _, kind in ipairs(resistances) do
@@ -46,16 +50,18 @@ function M.fission(target, owner, load)
         if poison and poison ~= 0 then ComponentSetValue2(poison, "frames", 180) end
     end
     if stripped > 0 then
-        EntityInflictDamage(target, stripped * 2 / hpScale, "DAMAGE_CURSE", "$action_nh_fission_bolt", "NONE", 0, 0, owner)
+        local attacker = owner and owner ~= 0 and EntityGetIsAlive(owner) and owner or 0
+        EntityInflictDamage(target, stripped * 2 / hpScale, "DAMAGE_CURSE", "$action_nh_fission_bolt", "NONE", 0, 0, attacker)
     end
     return stripped
 end
 
-function M.fusion(target, owner, load)
-    local model = damageModel(target, owner, load)
+function M.fusion(target, owner, load, opts)
+    local model = damageModel(target, owner, load, opts and opts.neutral)
     if not model then return 0 end
+    local capFraction = (opts and opts.capFraction) or 0.25
     local old = ComponentGetValue2(model, "max_hp")
-    local remaining = math.max(1 / hpScale, old - math.min(load / hpScale, old * 0.25))
+    local remaining = math.max(1 / hpScale, old - math.min(load / hpScale, old * capFraction))
     if remaining >= old then return 0 end
     ComponentSetValue2(model, "max_hp", remaining)
     remaining = ComponentGetValue2(model, "max_hp")
