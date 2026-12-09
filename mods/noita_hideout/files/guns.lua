@@ -1,14 +1,14 @@
 local root="mods/noita_hideout/files/"
 local G={
-    derringer={zh="巡飞弹发射器",en="Patrol drone launcher",capacity=4,speed=1,patrolRange=160,powder=10,gold=10,seconds=8,
+    derringer={zh="巡飞弹发射器",en="Patrol drone launcher",capacity=4,speed=1,patrolRange=160,resources={mat_metal=12,mat_bioactive=6,mat_resin=6},gold=10,seconds=8,
         projectile=root.."projectiles/patrol_drone.xml",
         noteZh="左键向准星位置派出一架无人机，自主盘旋警戒，发现敌人后冲向目标自爆。预装4发。",
         noteEn="Click to send a drone to the reticle. It circles the area and dives into a nearby enemy to detonate. Four launches."},
-    flare_gun={zh="智能费洛蒙手枪",en="Smart pheromone pistol",capacity=20,speed=300,powder=20,resources={spice=10},gold=200,seconds=5,
+    flare_gun={zh="智能费洛蒙手枪",en="Smart pheromone pistol",capacity=20,speed=300,resources={mat_metal=15,mat_bioactive=12,spice=10,arcane_scrap=1},gold=200,seconds=5,
         projectile=root.."projectiles/smart_pheromone.xml",
         noteZh="20 发智能费洛蒙弹。附着 15 秒，脱落后再魅惑 60 秒。受伤时魅惑仍然有效。",
         noteEn="Twenty homing pheromone darts. Each sticks for 15 seconds, then charms for another 60 seconds. The charm persists through damage."},
-    sedative_launcher={zh="智能麻醉枪",en="Smart tranquilizer gun",capacity=20,speed=300,powder=20,resources={herb=10},gold=50,seconds=5,
+    sedative_launcher={zh="智能麻醉枪",en="Smart tranquilizer gun",capacity=20,speed=300,resources={mat_metal=15,mat_bioactive=10,herb=10,arcane_scrap=1},gold=50,seconds=5,
         projectile=root.."projectiles/sedative_dart.xml",
         noteZh="20 发无伤追踪麻醉弹。附着期间持续麻醉 15 秒，脱落后最多再睡 300 秒，此时受伤会醒。",
         noteEn="Twenty harmless homing darts. Each sedates for 15 seconds while attached, then for up to 300 more seconds. Damage wakes the target after the dart falls off."},
@@ -164,8 +164,9 @@ function M.canCombine(gun,a,b)
 end
 function M.recipe(kind,id,inputs,resources,count,zh,en)
     local g=G[kind]
+    local defaultInputs=g.powder and {{name="gunpowder",amount=g.powder}} or {}
     return {id=id or kind,zh=zh or g.zh,en=en or g.en,category="weapons",facility="grenade",durationFrames=g.seconds*60,
-        count=count or 1,goldCost=g.gold,inputs=inputs or {{name="gunpowder",amount=g.powder}},resources=resources or g.resources,
+        count=count or 1,goldCost=g.gold,inputs=inputs or defaultInputs,resources=resources or g.resources,
         item={kind=kind,name="$nh_hideout_"..kind,icon=root.."items/"..kind..".png",remaining=g.capacity,count=count or 1},
         noteZh=g.noteZh,noteEn=g.noteEn}
 end

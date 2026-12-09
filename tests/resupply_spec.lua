@@ -236,7 +236,7 @@ do
     function EntityAddChild(player,id) assert(player==1); attached=id end
     local function selectRadar()
         ctrl,fresh=true,true
-        tick(); tick("Right"); tick(); tick("Right"); tick("Down"); tick(); tick("Down"); tick()
+        tick(); tick("Right"); tick(); tick("Right"); tick("Down"); tick(); tick("Down"); tick(); tick("Down"); tick()
         return tick("Down")
     end
     state.resources.intel_logistics=12
@@ -261,8 +261,8 @@ do
     state.resources.intel_logistics=30
     local function siteMenu()
         local view
-        for i=1,3 do tick(); view=tick("Down") end
-        assert(view.projects[view.menu.project]=="site_radar" and view.payment.cost==15)
+        for i=1,2 do tick(); view=tick("Up") end
+        assert(view.projects[view.menu.project]=="site_radar" and view.payment.cost==4)
         return view
     end
     for attempt=1,2 do
@@ -273,7 +273,7 @@ do
         ctrl=false; frame=order.connectedAt; tick()
         if attempt==1 then assert(notice=="$nh_storm_scan_empty" and state.resources.intel_logistics==30) end
     end
-    assert(state.resources.intel_logistics==15 and globals["cycle_storm.sites.scan_until"])
+    assert(state.resources.intel_logistics==26 and globals["cycle_storm.sites.scan_until"])
     selectRadar(); assert(siteMenu().projectStatus=="radar_active")
 end
 

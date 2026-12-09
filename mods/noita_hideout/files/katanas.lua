@@ -8,7 +8,7 @@ local aura={id="empower",zh="剑气强化",en="Blade aura",cost=30,minCost=0,cha
 K.aura=aura
 local modeZh="长按右键 0.6 秒固定消耗半格护盾，进入静滞斩夺。余额不足半格时无法启动。每格为最大生命的一半，初始每格 50 点，扣 25 点可维持 5 秒。每消耗 5 点护盾可维持 1 秒。期间移动受限。按住左键连续快斩，再按右键可提前退出。斩夺亲手击杀敌人恢复最大护盾的 10%、5 点弹挂备弹和最大生命的 5%。"
 local modeEn="Hold right-click for 0.6 seconds to spend half of one shield cell and enter stasis Blade Mode. You need at least half a cell to activate it. One cell holds half your maximum HP (initially 50 points), so paying 25 points grants 5 seconds. Every 5 shield points spent grants 1 second. Movement is restricted. Hold left-click to slash repeatedly and press right-click again to leave early. Each direct Blade Mode kill restores 10% of maximum shield, 5 reserve ammo points and 5% of maximum HP."
-K.types.hf_blade={zh="高频振动刀",en="High-frequency blade",scrap=12,chargeAttack="technique",chargeFrames=30,
+K.types.hf_blade={zh="高频振动刀",en="High-frequency blade",scrap=12,resources={mat_metal=35,mat_metametal=4,mat_metaceramic=2,arcane_scrap=6},chargeAttack="technique",chargeFrames=30,
     briefZh="可施展电能爆破斩。",briefEn="Charged volt cleave.",
     magazine=60,loadFrames=60,heavyBurst="shock",
     modes={
@@ -20,7 +20,7 @@ K.types.hf_blade={zh="高频振动刀",en="High-frequency blade",scrap=12,charge
     heavyDamage=6,heavyReach=140,heavyFxReach=116,heavyLunge=64,heavyLungeFrames=4,heavyWidth=36,heavyFrames=7,heavyCooldown=24,
     noteZh="60 点弹匣。点按免费挥刀，B 选刀技，R 装填。蓄满松开可射出智能催眠镖（3 点）、强化剑气 30 秒（30 点）或释放延迟电爆斩（15 点）。乱舞蓄满后按住维持，每秒 1 点，提升跑跳并自动迎击。"..modeZh,
     noteEn="60-round magazine. Tap for a free slash, B selects a technique, R reloads. Charge and release for a tranquilizer dart (3), a 30-second blade aura (30), or a delayed volt cleave (15). Hold flurry to sprint, jump higher and intercept threats (1/s). "..modeEn}
-K.types.hf_murasama={zh="高频村正",en="High-frequency Murasama",scrap=24,chargeAttack="technique",chargeFrames=36,
+K.types.hf_murasama={zh="高频村正",en="High-frequency Murasama",scrap=24,resources={mat_metal=50,mat_metametal=8,mat_metaceramic=6,arcane_scrap=12},chargeAttack="technique",chargeFrames=36,
     briefZh="蓄力施展拔刀斩。",briefEn="Charged draw slash.",
     magazine=90,loadFrames=60,heavyBurst="glitter",
     modes={
@@ -88,7 +88,9 @@ end
 function K.recipe(kind)
     local d=assert(K.types[kind],"Unknown katana")
     if not d.scrap then return end
-    return {id=kind,category="weapons",zh=d.zh,en=d.en,inputs={},resources={arcane_scrap=d.scrap},
+    local res={}
+    for k,v in pairs(d.resources or {arcane_scrap=d.scrap}) do res[k]=v end
+    return {id=kind,category="weapons",zh=d.zh,en=d.en,inputs={},resources=res,
         durationFrames=d.scrap*60,item=K.item(kind),noteZh=d.noteZh,noteEn=d.noteEn}
 end
 

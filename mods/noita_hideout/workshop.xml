@@ -1,6 +1,6 @@
 <Mod
-    name="Hideout Prototype_Release_0.57.2"
-    description="藏身处测试版 0.57.2 为 Noita 加入个人藏身处与月上母舰。在矿井入口和圣山终端管理仓库、存款与安全箱，建造设施、制造物品、种植与畜牧，并通过母舰航点往返探索地点。包含随行伙伴、塔罗牌、武器与装备、补给支援及周期风暴。 单机可独立使用；联机适配 Entangled Worlds 1.6.8，房主与客机需使用同一版藏身处。EW 需另行安装。已有独立「周期风暴」模组时请关闭它，避免重复启用。 初次使用：在矿井入口通讯终端旁按 Tab 打开藏身处界面；靠近终端长按 G 开启母舰返航门。 当前仍为测试版。测试入口默认隐藏，可在「模组设置 → 藏身处 → 开发与测试」中开启。仓库、存款和设施进度保存在本机游戏存档及模组设置中，不随工坊订阅迁移。 Personal hideouts and a lunar mothership, with storage, crafting, farming, companions and support equipment. Play solo, or use Entangled Worlds 1.6.8 with matching Hideout versions on every peer. Test supplies are hidden by default and can be enabled under Development and testing in Mod Settings. Workshop subscription does not transfer personal save data."
+    name="Hideout Prototype_Release_0.58.0"
+    description="藏身处测试版 0.58.0 为 Noita 加入个人藏身处与月上母舰。在矿井入口和圣山终端管理仓库、存款与安全箱，建造设施、制造物品、种植与畜牧，并通过母舰航点往返探索地点。包含随行伙伴、塔罗牌、武器与装备、补给支援及周期风暴。 单机可独立使用；联机适配 Entangled Worlds 1.6.8，房主与客机需使用同一版藏身处。EW 需另行安装。已有独立「周期风暴」模组时请关闭它，避免重复启用。 初次使用：在矿井入口通讯终端旁按 Tab 打开藏身处界面；靠近终端长按 G 开启母舰返航门。 当前仍为测试版。测试入口默认隐藏，可在「模组设置 → 藏身处 → 开发与测试」中开启。仓库、存款和设施进度保存在本机游戏存档及模组设置中，不随工坊订阅迁移。 Personal hideouts and a lunar mothership, with storage, crafting, farming, companions and support equipment. Play solo, or use Entangled Worlds 1.6.8 with matching Hideout versions on every peer. Test supplies are hidden by default and can be enabled under Development and testing in Mod Settings. Workshop subscription does not transfer personal save data."
     tags="gameplay,quality of life,items"
     dont_upload_folders=""
     dont_upload_files="README_zh.md"

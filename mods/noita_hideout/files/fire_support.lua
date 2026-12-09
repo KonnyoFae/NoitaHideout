@@ -4,6 +4,7 @@ local S={resource="strike_logistics",station="support",shortage="Not enough stri
 local resupply=dofile("mods/noita_hideout/files/resupply.lua")
 local reinforcements=dofile("mods/noita_hideout/files/reinforcements.lua")
 local locations=dofile("mods/noita_hideout/files/storm/sites/locations.lua")
+local supplyContainers=dofile("mods/noita_hideout/files/storm/sites/containers.lua")
 local cabin=dofile("mods/noita_hideout/files/travel/cabin.lua")
 local masteryEffects=dofile("mods/noita_hideout/files/mastery_effects.lua")
 local strikePayloads=dofile("mods/noita_hideout/files/strike_payloads.lua")
@@ -43,8 +44,8 @@ category(reinforcements,{
     {"necrobot",3,30,6.0,1.2},{"missile_turret",3,18,6.0,1.2},
 })
 category(recon,{
-    {"recon",1,1,2.5,0.6},{"berserk_field",1,5,3.5,0.8},{"enemy_radar",2,6,2.5,0.6},{"regeneration_field",2,12,2.5,0.6},
-    {"polymorph_field",2,10,3.5,0.8},{"site_radar",3,15,3.5,0.8},{"black_hole_big",3,20,6.0,3.0},{"white_hole_big",3,20,6.0,3.0},
+    {"recon",1,1,2.5,0.6},{"site_radar",1,4,2.5,0.6},{"berserk_field",1,5,3.5,0.8},{"enemy_radar",2,6,2.5,0.6},{"regeneration_field",2,12,2.5,0.6},
+    {"polymorph_field",2,10,3.5,0.8},{"supply_container_drop",3,18,4.5,1.2},{"black_hole_big",3,20,6.0,3.0},{"white_hole_big",3,20,6.0,3.0},
 })
 function S.responseFrames(linkKind,project)
     local entry=pricing[project]
@@ -726,6 +727,24 @@ end
 
 local function scan(player,project,pay,report)
     if project=="site_radar" then return locations.scan(player,pay,report) end
+    if project=="supply_container_drop" then
+        local px,py=EntityGetTransform(player)
+        local fx,fy=supplyContainers.probeFloor(px,py,true)
+        if not fx then report("No clear supply landing site."); return end
+        if not pay() then return end
+        local ok,def,_,entity=supplyContainers.airdropAt(player,fx,fy,GameGetFrameNum())
+        if ok and def then
+            resupply.landingWave(player,fx,fy)
+            local zh=GameTextGet and (GameTextGet("$nh_hideout_locale")=="zh" or GameTextGet("$current_language")=="简体中文" or GameTextGet("$current_language")=="完全汉化")
+            if GamePrintImportant then
+                if zh then GamePrintImportant("空投集装箱已着陆",def.zh.." · 靠近按 E 启动解锁！")
+                else GamePrintImportant("Supply container landed",def.en.." — press E to unlock!") end
+            end
+        elseif entity then
+            EntityKill(entity)
+        end
+        return
+    end
     local x,y=EntityGetTransform(player)
     local radar=radarScripts[project]
     if radar and hasRadar(player,project) then report("Radar already active."); return end

@@ -1,0 +1,8 @@
+<Entity name="$nh_supply_container_classified" tags="nh_supply_container,nh_supply_container_classified,teleportable_NOT">
+    <SpriteComponent image_file="mods/noita_hideout/files/storm/sites/container_closed_classified.png"
+        offset_x="42" offset_y="40" z_index="0.6" />
+    <LightComponent _tags="nh_sc_light" r="255" g="68" b="68" radius="72" />
+    <InteractableComponent _tags="nh_sc_interact" radius="46" ui_text="$nh_supply_container_unlock" />
+    <LuaComponent script_interacting="mods/noita_hideout/files/storm/sites/container_interact.lua" execute_every_n_frame="-1" />
+    <VariableStorageComponent _tags="nh_sc_meta" name="classified" value_string="" value_int="0" />
+</Entity>

@@ -80,9 +80,10 @@ finish()
 assert(s.warehouse[#s.warehouse].item.kind=="sugar_cube")
 assert(s.materials.water==100 and s.materials.blood==50 and s.materials.fiber==1000)
 
--- The alternate medkit recipe makes the same three-use kit. A mountain visit
+-- The alternate medkit recipe uses mod bioactive+resin and makes the same 8-use kit. A mountain visit
 -- that is longer than its remaining five seconds credits exactly one kit.
 local free=table.remove(s.warehouse)
+s.resources.mat_bioactive,s.resources.mat_resin=12,8
 assert(NHStore.startOrder(s,"medical") and s.order.required==5*60 and s.order.output.slot==free.slot)
 local boost={run=run,orderId=s.order.id,checkpoint="first workshop",progress=1}
 local changed,delivered=NHStore.advanceProduction(s,boost)
@@ -90,5 +91,5 @@ assert(changed and delivered and NHStore.commit(s))
 s=assert(NHStore.load())
 assert(not s.order and not NHStore.advanceProduction(s,boost) and #s.warehouse==limit)
 local quickKit=s.warehouse[NHStore.slotIndex(s,"warehouse",free.slot,"medkit")].item
-assert(quickKit.kind=="medkit" and quickKit.remaining==8 and quickKit.count==4 and not s.materials.water and not s.materials.blood)
+assert(quickKit.kind=="medkit" and quickKit.remaining==8 and quickKit.count==4 and not s.resources.mat_bioactive and not s.resources.mat_resin)
 print("Farm crafting: all four products, warehouse-only bandage payment, full slots, stale commits and single delivery passed.")

@@ -1,6 +1,7 @@
 return {
     briefZh="四模式左轮。",briefEn="Four firing modes.",
     zh="多功能左轮",en="Multimode revolver",magazine=36,loadFrames=54,scrap=6,
+    resources={mat_metal=30,mat_resin=15,arcane_scrap=4},
     icon="mods/noita_hideout/files/items/scatter_revolver.png",
     noteZh="36 点共用弹匣：速射、马格南、霰弹、喷枪。R 整匣装填。",
     noteEn="36-point magazine: auto, magnum, scatter or spray. R reloads.",

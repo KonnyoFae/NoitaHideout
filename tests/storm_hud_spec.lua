@@ -169,16 +169,16 @@ sw,sh,language=400,230,"English"
 local scan={active=function() return true end,nearby=function()
     return {{kind="ship",x=wellX-30,y=-40},{kind="rig",x=wellX+5,y=0}}
 end}
+local function hasLabel(substr)
+    for text in pairs(labels) do if text:find(substr,1,true) then return true end end
+    return false
+end
 function EntityGetWithTag(tag) return tag=="player_unit" and {1} or {} end
 draw(weather,4,600,54600,stations,scan)
-assert(labels["Airship  NW  50 px"] and labels["Oil rig  E  5 px"])
-mouseX,mouseY=-200+images[61].x+2,cameraY+images[61].y+2
-draw(weather,4,600,54600,stations,scan)
-assert(not images[61] and labels["Oil rig  E  5 px"] and images[1])
-mouseX,mouseY=-999,-999
+assert(hasLabel("Ship 50") and hasLabel("Rig 5"))
 language="简体中文"; draw(weather,4,600,54600,stations,scan)
-assert(labels["飞艇  左上  50 px"] and labels["油钻  右  5 px"])
+assert(hasLabel("飞艇 50") and hasLabel("油钻 5"))
 scan.active=function() return false end
 draw(weather,4,600,54600,stations,scan)
-assert(not labels["飞艇  左上  50 px"])
+assert(not hasLabel("飞艇 50"))
 print("Storm HUD: localized site status, tower countdown, fill and camera clipping passed.")

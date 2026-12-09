@@ -32,6 +32,8 @@ local heldEpoch = nil
 local heldKind = nil
 local heldConfigured = nil
 local hiddenVanillaItems = {}
+local vanillaHandsHidden = false
+local wasBlocked = false
 local savedVanillaItem = nil
 local guardedVanilla = {}
 local releaseAfterExit = false
@@ -105,7 +107,11 @@ local function collectVanillaInventoryItems(player)
     return out
 end
 
-function M.restoreVanillaHand(player)
+function M.restoreVanillaHand(player, force)
+    if not force and not vanillaHandsHidden and next(hiddenVanillaItems) == nil then
+        return
+    end
+    vanillaHandsHidden = false
     local owner = alive(player) and player or (alive(heldOwner) and heldOwner or nil)
     local target
     if alive(savedVanillaItem) and (not owner or EntityGetRootEntity(savedVanillaItem) == owner) then
@@ -130,6 +136,7 @@ function M.restoreVanillaHand(player)
 end
 
 local function hideVanillaHands(player)
+    vanillaHandsHidden = true
     for _, id in ipairs(collectVanillaInventoryItems(player)) do
         EntitySetComponentsWithTagEnabled(id, "enabled_in_hand", false)
         hiddenVanillaItems[id] = true
@@ -436,8 +443,9 @@ function M.exitMode(state, player)
     captured = nil
     M.destroyHeld(player)
     M.restoreVanillaGuards()
-    if player then lockVanillaActiveItem(player) end
+    if player and not wasBlocked then lockVanillaActiveItem(player) end
     M.restoreVanillaHand(player)
+    wasBlocked = false
     savedVanillaItem = nil
     if InputIsMouseButtonDown and (InputIsMouseButtonDown(1) or InputIsMouseButtonDown(2)) then
         releaseAfterExit = true
@@ -450,7 +458,7 @@ function M.suspendForPause(state, player)
     if state and player then M.syncLiveToState(state, player) end
     M.destroyHeld(player)
     M.restoreVanillaGuards()
-    if player then lockVanillaActiveItem(player) end
+    if player and not wasBlocked then lockVanillaActiveItem(player) end
     M.restoreVanillaHand(player)
 end
 
@@ -469,6 +477,8 @@ function M.reset(player)
     M.destroyHeld(player)
     M.restoreVanillaGuards()
     M.restoreVanillaHand(player)
+    vanillaHandsHidden = false
+    wasBlocked = false
     savedVanillaItem = nil
 end
 
@@ -621,11 +631,16 @@ function M.capturePreUpdate(state, player, blocked)
     -- AbilityComponent/PotionComponent so Noita's engine CANNOT cast/spray/throw even
     -- if ControlsSystem resamples physical buttons after OnWorldPreUpdate!
     if not blocked then
+        if wasBlocked then
+            savedVanillaItem = NHNative and NHNative.held and NHNative.held(player) or nil
+            wasBlocked = false
+        end
         suppressControls(controls)
         guardVanillaItems(player, frame)
         lockVanillaActiveItem(player)
         hideVanillaHands(player)
     else
+        wasBlocked = true
         M.restoreVanillaGuards()
         M.restoreVanillaHand(player)
     end
@@ -673,6 +688,9 @@ local function prepareTacticalEntity(entity)
     if sprite then
         ComponentSetValue2(sprite, "update_transform", true)
         ComponentSetValue2(sprite, "update_transform_rotation", true)
+        if EntityHasTag(entity, "nh_katana") then
+            ComponentSetValue2(sprite, "visible", false)
+        end
     end
 end
 
@@ -740,9 +758,14 @@ function M.syncHeld(state, player, blocked)
     end
 
     if blocked then
+        wasBlocked = true
         M.restoreVanillaGuards()
         M.restoreVanillaHand(player)
     else
+        if wasBlocked then
+            savedVanillaItem = NHNative and NHNative.held and NHNative.held(player) or nil
+            wasBlocked = false
+        end
         guardVanillaItems(player, GameGetFrameNum())
         lockVanillaActiveItem(player)
         hideVanillaHands(player)

@@ -15,11 +15,11 @@ for i,id in ipairs(S.order) do
     local d=S.types[id]
     local s=assert(NHStore.load())
     NHStore.newRun(s)
-    s.resources.arcane_scrap=d.scrap
+    for k,v in pairs(d.resources) do s.resources[k]=v end
     craft(s,id)
     local row=s.warehouse[#s.warehouse]
     assert(row.item.kind==id and NHStore.category(id)=="equipment" and row.item.charge==S.cell*d.cells)
-    assert((s.resources.arcane_scrap or 0)==0)
+    for k in pairs(d.resources) do assert((s.resources[k] or 0)==0) end
     assert(S.move(s,{kind=id,source="warehouse",destination="gear",from=row.slot,entity=row.id}))
     assert(NHStore.commit(s) and NHStore.load().gearShield.id==row.id)
     local charge,spill=S.absorb(S.cell,100,d.resist,10)
@@ -39,7 +39,8 @@ for i,id in ipairs(S.order) do
     assert(q==S.cell*2 and r==0)
     local kind=S.chargerOrder[(i-1)%3+1]
     local d=S.chargers[kind]
-    s.resources.arcane_scrap,s.bankGold=d.scrap,d.gold
+    for k,v in pairs(d.resources) do s.resources[k]=v end
+    s.bankGold=d.gold
     craft(s,kind)
     local charger=s.warehouse[#s.warehouse]
     assert(charger.item.count==4 and charger.item.remaining==8 and s.bankGold==0 and (s.resources.arcane_scrap or 0)==0)
@@ -83,7 +84,8 @@ do
     end
     local s=assert(NHStore.load())
     NHStore.newRun(s)
-    s.resources.arcane_scrap,s.bankGold=1,10
+    for k,v in pairs(S.chargers[S.charger].resources) do s.resources[k]=v end
+    s.bankGold=10
     assert(NHStore.startOrder(s,S.charger))
     assert(NHStore.commit(s))
     local output=s.order.output

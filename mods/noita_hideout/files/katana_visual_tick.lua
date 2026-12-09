@@ -2,6 +2,7 @@
 -- without depending on the controller's Lua locals after a drop or reload.
 local weapon=GetUpdatedEntityID()
 local owner=EntityGetRootEntity(weapon)
+if owner~=weapon and EntityHasTag(weapon,"nh_tactical_held") then return end
 local inventory=owner~=weapon and EntityGetFirstComponentIncludingDisabled(owner,"Inventory2Component")
 if inventory and ComponentGetValue2(inventory,"mActiveItem")==weapon then return end
 local sprite=EntityGetFirstComponentIncludingDisabled(weapon,"SpriteComponent","enabled_in_hand")

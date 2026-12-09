@@ -221,18 +221,18 @@ assert(locations.shipState(scenes[2].x+20,ground)==2)
 sky=0; tick()
 local supports=locations.nearby(ax,ground,frame)
 assert(#supports==1 and supports[1].x~=ax and supports[1].count==2)
-globals["cycle_storm.sites.rig_locations"]=string.format("%d,0,-1;%d,0,-1",ax+2048,ax+2049)
+globals["cycle_storm.sites.rig_locations"]=string.format("%d,0,-1;%d,0,-1",ax+6000,ax+6001)
 globals["cycle_storm.sites.well_locations"]=string.format("%d,0,%d",ax+45,frame)
 supports=locations.nearby(ax,ground,frame)
-assert(#supports==2 and supports[2].x==ax+2048)
+assert(#supports==2 and supports[2].x==ax+6000)
 local paid,reported=0,nil
 local function pay() paid=paid+1; return true end
 local function report(msg) reported=msg end
 px,py=ax,0
 locations.scan(player,function() return false end,report); assert(not locations.active(frame))
 locations.scan(player,pay,report); locations.scan(player,pay,report)
-assert(paid==1 and reported=="Radar already active." and locations.active(frame+599))
-frame=frame+600; px=ax+9000; locations.scan(player,pay,report)
+assert(paid==1 and reported=="Radar already active." and locations.active(frame+17999))
+frame=frame+18000; px=ax+15000; locations.scan(player,pay,report)
 assert(paid==1 and not locations.active(frame) and notices[#notices]=="$nh_storm_scan_empty")
 -- Moving between worlds during the same core spends the same quota, near
 -- the current camera each time, even across a Lua reload.

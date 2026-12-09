@@ -126,8 +126,15 @@ local function sample(player,lang,frame,locations)
     if duster then relic("dustless_duster",deadline(duster,"nh_duster_until",frame),"34") end
     relic("mana_reactor",deadline(player,"nh_reactor_active",frame),"35")
     attached(player,lang,frame)
-    add(files.."items/remote_terminal.png",lang=="zh" and "设施雷达" or "Site radar",locations.remaining(frame),"6site",frame,
-        {lang=="zh" and "指示 2048 像素内油钻、气塔与运输艇方向" or "Shows rigs, gas towers and airships within 2048 px"})
+    local radarLeft=locations.remaining(frame)
+    local pulseLeft=locations.pulseRemaining and locations.pulseRemaining(frame) or 0
+    if radarLeft>0 then
+        add(files.."items/remote_terminal.png",lang=="zh" and "设施雷达" or "Site radar",radarLeft,"6site",frame,
+            {lang=="zh" and "6000 像素内集装箱、飞艇、油钻与气塔边缘信标与锁框定位" or "Edge beacons & lock frames for containers, ships, rigs & towers (6000 px)"})
+    elseif pulseLeft>0 then
+        add(files.."items/remote_terminal.png",lang=="zh" and "集装箱脉冲" or "Supply pulse",pulseLeft,"6site",frame,
+            {lang=="zh" and "数据链自动脉冲：临时标示新刷新的物资集装箱方位" or "Data link pulse: briefly marking newly spawned supply containers"})
+    end
     table.sort(rows,function(a,b) return a.order<b.order end)
 end
 

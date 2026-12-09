@@ -7,9 +7,9 @@ local function define(kind,tier,capacity,zh,en,seconds,material,amount)
         workSeconds=seconds,ingredient=material,amount=amount,containerScrap=tier}
 end
 
-define("pouch",1,4,"针剂包","Injector pouch",10,"slime",25)
-define("pouch",2,8,"二级注射器盒","Tier II injector case",30,"slime",50)
-define("pouch",3,12,"三级注射器盒","Tier III injector case",60,"slime",100)
+define("pouch",1,4,"针剂包","Injector pouch",10,"mat_resin",12)
+define("pouch",2,8,"二级注射器盒","Tier II injector case",30,"mat_resin",24)
+define("pouch",3,12,"三级注射器盒","Tier III injector case",60,"mat_resin",40)
 define("card_wallet",1,4,"卡片夹","Card wallet",8,"fiber",4)
 define("card_wallet",2,8,"二级卡片夹","Tier II card wallet",30,"fiber",8)
 define("card_wallet",3,12,"三级卡片夹","Tier III card wallet",60,"fiber",12)

@@ -1,0 +1,5 @@
+<Entity name="$nh_loot_mil_safe" tags="nh_loot_container,nh_loot_mil_safe,teleportable_NOT">
+    <SpriteComponent image_file="mods/noita_hideout/files/loot_containers/mil_safe_sprite.xml" rect_animation="closed"
+        has_special_scale="1" special_scale_x="0.5" special_scale_y="0.5" z_index="0.5" />
+    <VariableStorageComponent _tags="nh_container_meta" name="mil_safe" value_string="" value_int="0" />
+</Entity>

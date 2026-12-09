@@ -66,7 +66,7 @@ assert(not NHStore.salvage(state,mapped) and not state.resources.essence_acid)
 mapped.mode=nil
 assert(NHStore.salvage(state,mapped) and state.resources.arcane_scrap==4)
 local wand={kind="wand",cards={spell("BOMB",0).card}}
-assert(not NHStore.salvageYield(wand,"essence") and NHStore.salvageYield(wand)==3)
+assert(not NHStore.salvageYield(wand,"essence") and NHStore.salvageYield(wand)==NHWandSalvage.bodyYields(wand).mat_metal)
 
 local cap=NHStore.maxResourceAmount
 state.resources[healing]=cap-349

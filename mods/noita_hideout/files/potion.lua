@@ -457,13 +457,14 @@ function NHPotion.salvageMissingContainer(state,request)
     local incoming={}
     for name,amount in pairs(row.item.materials) do if not missing[name] then incoming[name]=amount end end
     if not NHStore.canStockMaterials(state,incoming) then return false,"Material storage is full." end
-    local amount,resource=NHStore.salvageYield(row.item,"store_contents")
-    local stock=state.resources[resource] or 0
-    if amount>NHStore.maxResourceAmount-stock then return false,"Resource storage is full." end
+    local yields,nextProgress,_,bonus=NHStore.containerSalvageYields(state,row.item,"store_contents")
+    if not yields then return false,"Unsupported salvage item." end
+    if not NHStore.canReceiveSalvage(state,yields) then return false,"Resource storage is full." end
     for name,n in pairs(incoming) do state.materials[name]=(state.materials[name] or 0)+n end
-    state.resources[resource]=stock+amount
+    for resource,amt in pairs(yields) do state.resources[resource]=(state.resources[resource] or 0)+amt end
+    state.containerSalvageProgress=nextProgress>0 and nextProgress or nil
     table.remove(state.warehouse,index)
-    return true
+    return true,bonus>0 and "matrix_bonus" or nil
 end
 
 function NHPotion.materialSlot(name)

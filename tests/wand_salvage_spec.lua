@@ -42,12 +42,15 @@ local request=deposit(wand)
 local yields=assert(NHStore.wandSalvageYields(wand))
 local light=NHEssences.byAction.LIGHT_BULLET
 local healing=NHEssences.byAction.HEAL_BULLET
-assert(yields.arcane_scrap==11 and yields[light]==2*NHEssences.values.LIGHT_BULLET and yields[healing]==175)
+-- Body yields 4 standard mats + 1 always-cast arcane_scrap, plus 8 arcane_scrap from unpriced/missing deck cards = 9
+assert(yields.mat_metal>0 and yields.mat_ceramic>0 and yields.mat_resin>0 and yields.mat_bioactive>0)
+assert(yields.arcane_scrap==9 and yields[light]==2*NHEssences.values.LIGHT_BULLET and yields[healing]==175)
 assert(not NHStore.salvage(s,request) and #s.warehouse==1)
 s.levels.salvage=1
 catalogReady=false
 assert(not NHStore.wandSalvageYields(wand) and not NHStore.salvage(s,request))
-assert(NHStore.wandSalvageYields({kind="wand"}).arcane_scrap==3)
+local plainYields=assert(NHStore.wandSalvageYields({kind="wand"}))
+assert(plainYields.mat_metal>0 and plainYields.mat_ceramic>0 and plainYields.mat_resin>0 and plainYields.mat_bioactive>0)
 catalogReady=true
 assert(NHStore.wandSalvageYields({kind="wand",discovery="nest_wand_010"})[light]==NHEssences.values.LIGHT_BULLET)
 assert(not NHStore.wandSalvageYields({kind="wand",discovery="unknown"}))
@@ -71,7 +74,7 @@ s=assert(NHStore.load())
 assert(#s.warehouse==1 and not s.resources.arcane_scrap and not s.resources[light])
 assert(NHStore.salvage(s,request) and NHStore.commit(s))
 s=assert(NHStore.load())
-assert(#s.warehouse==0 and s.resources.arcane_scrap==11 and s.resources[healing]==NHStore.maxResourceAmount)
+assert(#s.warehouse==0 and s.resources.arcane_scrap==9 and s.resources.mat_metal==yields.mat_metal and s.resources[healing]==NHStore.maxResourceAmount)
 assert(s.resources[light]==yields[light] and not NHStore.salvage(s,request))
 
 -- Quick extraction must not give an absent action its historical essence value.
@@ -84,7 +87,7 @@ missing.expected=NHSpellCompat.inspect(s.warehouse[1].item)
 catalogReady=false
 assert(not NHStore.salvage(s,missing))
 catalogReady=true
-assert(NHStore.salvage(s,missing) and s.resources.arcane_scrap==14)
+assert(NHStore.salvage(s,missing) and s.resources.arcane_scrap==12)
 local altered=deposit({kind="spell",card={id="SPORE_POD",deepend={}}})
 local family=NHEssences.byAction.SPORE_POD
 local balance=s.resources[family] or 0

@@ -105,30 +105,30 @@ local certain,identified=NHPotion.inspectContents(s.warehouse[1].item)
 assert(not identified and certain.lost_liquid==7)
 assert(not NHPotion.salvageMissingContainer(s,req) and s.materials.water==1)
 s.warehouse[1].item.materials.ambiguous=nil
-s.resources.container_scrap=NHStore.maxResourceAmount
+s.resources.mat_ceramic=NHStore.maxResourceAmount
 assert(not NHPotion.salvageMissingContainer(s,req) and #s.warehouse==4 and s.materials.water==1)
-s.resources.container_scrap=nil
+s.resources.mat_ceramic=nil
 s.materials.water=NHStore.maxMaterialAmount
-assert(not NHPotion.salvageMissingContainer(s,req) and not s.resources.container_scrap)
+assert(not NHPotion.salvageMissingContainer(s,req) and not s.resources.mat_ceramic)
 s.materials.water=1
 for i=1,NHStore.warehouseCapacity(s,"materials")-2 do s.materials["filled"..i]=1 end
 assert(not NHPotion.salvageMissingContainer(s,req) and #s.warehouse==4 and not s.materials.rock)
 s=load()
 assert(NHPotion.salvageMissingContainer(s,request(s,1)))
-assert(#s.warehouse==3 and s.resources.container_scrap==1 and s.materials.water==31 and s.materials.rock==2 and s.materials.steam==1)
+assert(#s.warehouse==3 and s.resources.mat_ceramic==2 and s.containerSalvageProgress==1 and s.materials.water==31 and s.materials.rock==2 and s.materials.steam==1)
 assert(not s.materials.lost_liquid and s.materials.lost_powder==8)
 refusePublish=true
 assert(not NHStore.commit(s))
 refusePublish=false
 s=load()
-assert(#s.warehouse==4 and s.warehouse[1].item.materials.lost_liquid==7 and not s.resources.container_scrap)
+assert(#s.warehouse==4 and s.warehouse[1].item.materials.lost_liquid==7 and not s.resources.mat_ceramic and not s.containerSalvageProgress)
 assert(NHPotion.salvageMissingContainer(s,request(s,1)) and NHStore.commit(s))
 s=load()
-assert(NHPotion.salvageMissingContainer(s,request(s,1)) and s.materials.mod_dust==2) -- id-less legacy pouch
-assert(NHPotion.salvageMissingContainer(s,request(s,2))) -- every component is missing, still refund the shell
+assert(NHPotion.salvageMissingContainer(s,request(s,1)) and s.materials.mod_dust==2) -- id-less legacy pouch (+2 mat_resin)
+assert(NHPotion.salvageMissingContainer(s,request(s,2))) -- every component is missing, still refund the shell (+2 mat_ceramic)
 assert(not NHPotion.salvageMissingContainer(s,request(s,1))) -- valid flask still uses the normal path
 assert(NHStore.salvage(s,{kind="potion",id=3,slot=3,mode="store_contents"}))
-assert(s.resources.container_scrap==4 and s.materials.water==81 and not next(s.warehouse))
+assert(s.resources.mat_ceramic==6 and s.resources.mat_resin==2 and s.containerSalvageProgress==4 and s.materials.water==81 and not next(s.warehouse))
 local orphan=container(nil,{lost_liquid=5})
 assert(NHPotion.storeContents(s,orphan) and s.materials.lost_liquid==5 and not next(orphan.materials))
 print("Material compatibility: complete palette, stale proposals, mixed flasks and powders, capacity and NH1 rollback passed.")

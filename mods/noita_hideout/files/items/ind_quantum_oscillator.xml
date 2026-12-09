@@ -1,0 +1,10 @@
+<Entity name="量子稳定晶振" tags="noita_hideout_ind_quantum_oscillator,nh_industrial_good,item_pickup,item_physics,teleportable_NOT">
+    <Base file="mods/noita_hideout/files/items/base.xml">
+        <PhysicsImageShapeComponent image_file="mods/noita_hideout/files/items/ind_quantum_oscillator.png" />
+        <SpriteComponent image_file="mods/noita_hideout/files/items/ind_quantum_oscillator.png" offset_x="8" offset_y="8" />
+        <ItemComponent item_name="量子稳定晶振" uses_remaining="1" ui_sprite="mods/noita_hideout/files/items/ind_quantum_oscillator.png" ui_description="工业品（史诗）· 可出售换金或拆解为超金属与超陶瓷。" />
+        <UIInfoComponent name="量子稳定晶振" />
+        <AbilityComponent ui_name="量子稳定晶振" />
+    </Base>
+    <LuaComponent script_item_picked_up="mods/noita_hideout/files/bag_pickup.lua" execute_every_n_frame="-1" />
+</Entity>

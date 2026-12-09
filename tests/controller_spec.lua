@@ -675,15 +675,26 @@ for _,id in ipairs({"medical","injector","injector_lightning","injector_frost","
 end
 local first_product
 local products={
-    {recipe="medical",kind="medkit",name="Medkit",ingredients={water=100,blood=50}},
-    {recipe="injector",kind="dose",name="Fire injector",stock="resources",ingredients={active_herb=2,essence_fire=6}},
-    {recipe="grenade",kind="magic_tube",name="Cement launcher",ingredients={sand=64,slime=32}},
+    {recipe="medical",kind="medkit",name="Medkit",stock="resources",ingredients={mat_bioactive=12,mat_resin=8},inputCount=2},
+    {recipe="injector",kind="dose",name="Fire injector",stock="resources",ingredients={active_herb=2,essence_fire=6},inputCount=2},
+    {recipe="grenade",kind="magic_tube",name="Cement launcher",stock="resources",ingredients={mat_ceramic=12,mat_resin=10,mat_metal=8},inputCount=3},
 }
+do
+    local prep=state()
+    prep.resources.mat_bioactive=(prep.resources.mat_bioactive or 0)+12
+    prep.resources.mat_resin=(prep.resources.mat_resin or 0)+18
+    prep.resources.mat_ceramic=(prep.resources.mat_ceramic or 0)+12
+    prep.resources.mat_metal=(prep.resources.mat_metal or 0)+8
+    assert(NHStore.commit(prep))
+    boot()
+    inventory_open=true
+    tick()
+end
 for n,expected in ipairs(products) do
     tick(nil,"buy_upgrade",{id=expected.recipe,level=0})
     local recipe=assert(has_project(tick().recipes,expected.recipe))
     assert(recipe.unlocked and recipe.ready and recipe.category==expected_category[expected.recipe])
-    assert(recipe.name==expected.name and #recipe.inputs==2)
+    assert(recipe.name==expected.name and #recipe.inputs==expected.inputCount)
     local before=state()
     entities[player].x=900
     tick(nil,"craft",{id=expected.recipe})
@@ -743,9 +754,12 @@ do
     for _,test in ipairs({{"grenade_essence","essence_high_energy",4},{"injector","essence_fire",6}}) do
         local recipe=assert(has_project(tick().recipes,test[1]))
         assert(recipe.unlocked and not recipe.ready and recipe.reason=="Not enough workshop resources.")
-        local i=#recipe.inputs
-        assert(i==(test[1]=="injector" and 2 or 1) and recipe.inputs[i].name==NHEssences.types[test[2]].en)
-        assert(recipe.inputs[i].available==0 and recipe.inputs[i].amount==test[3])
+        local essInput
+        for _,inp in ipairs(recipe.inputs) do
+            if inp.name==NHEssences.types[test[2]].en then essInput=inp end
+        end
+        assert(#recipe.inputs==(test[1]=="injector" and 2 or 3) and essInput)
+        assert(essInput.available==0 and essInput.amount==test[3])
     end
     for expected,uses in ipairs({0,2,20}) do
         local view=stash_spell("HEAL_BULLET",uses)
@@ -1406,7 +1420,7 @@ local function testShop()
     assert(wallet.money==400 and not state().materials.water)
     tick(nil,"bank_transfer",{direction="deposit",amount=320})
     local view=tick()
-    assert(view.bankGold==320 and view.walletGold==80 and #view.shopGoods==18+5)
+    assert(view.bankGold==320 and view.walletGold==80 and #view.shopGoods==18+5+#NHMaterials.order)
     for _,offer in ipairs(NHStormProducts.offers) do
         local entry=has_project(view.shopGoods,offer.id)
         assert(entry.category=="storm_products" and entry.icon==offer.icon and entry.resourceStock==0 and not entry.ready)
@@ -1494,7 +1508,7 @@ do
     tick(nil,"shop_buy",{id="sell_crystallized_mana"})
     boot()
     local saved=state()
-    assert(#saved.warehouse==0 and saved.bankGold==1000)
+    assert(#saved.warehouse==0 and saved.bankGold==5000)
     assert(saved.resources.nh_red_mercury==48 and saved.resources.nh_crystallized_mana==47)
     assert(saved.materials.midas==20 and saved.resources.nh_elixir_of_immortality==20)
     assert(saved.resources.arcane_scrap==20 and saved.resources.container_scrap==20)
@@ -1550,26 +1564,21 @@ do
         local warehouse=has_project(view.progression.expansion,"warehouse_wand")
         local grenade=has_project(view.recipes,"grenade")
         assert(warehouse.canBuy and warehouse.costs[1].available==240 and warehouse.costs[2].available==200)
-        assert(grenade.ready and grenade.inputs[1].name==warehouse.costs[1].name and grenade.inputs[1].available==240)
+        assert(not grenade.ready and #grenade.inputs==3) -- grenade now uses mod materials, not bulk sand/slime
         assert(warehouse.costs[1].detail:find("Stock / payment",1,true)
             and warehouse.costs[1].detail:find("Surface sandstone  25 / 20",1,true))
         assert(warehouse.materialPayment.sandstone==180 and warehouse.materialPayment.sandstone_surface==20)
         local safe=has_project(view.progression.upgrade,"safe")
         assert(not safe.canBuy and not safe.materialPayment and safe.costs[2].available==250)
         assert(safe.costs[2].detail:find("Green slime  125\nYellow slime  125",1,true))
-        assert(has_project(view.recipes,"grenade").ready and has_project(view.recipes,"medical").ready)
+        assert(not has_project(view.recipes,"medical").ready) -- medical now uses mod bioactive+resin
         local mana=has_project(view.recipes,"mana")
         assert(not mana.ready and mana.inputs[1].available==0 and not mana.inputs[1].detail)
         local stable=has_project(view.recipes,"stable")
         assert(not stable.ready and stable.inputs[2].available==0 and not stable.inputs[2].detail)
         tick(nil,"buy_upgrade",{id="warehouse_wand",level=0})
         local stock=state().materials
-        assert(not stock.sandstone and stock.sandstone_surface==5 and not stock.water_fading and stock.water_temp==100)
-        grenade=has_project(tick().recipes,"grenade")
-        assert(not grenade.ready and grenade.inputs[1].available==40)
-        tick(nil,"craft",{id="medical"})
-        stock=state().materials
-        assert(not stock.blood_fading and not stock.water_temp and stock.water_swamp==500)
+        assert(not stock.sandstone and stock.sandstone_surface==5 and not stock.water_fading and stock.water_temp==100 and stock.water_swamp==500)
     end
     testBulkSupplies()
 end
@@ -1809,8 +1818,10 @@ do
     assert(bottle.missingMaterials.lost_liquid==8 and bottle.store_contents[1].unloaded)
     assert(bottle.quick_materials_fit and not bottle.materials_fit)
     local wand=live.warehouse.wand[wandSlot]
-    assert(wand.wand_salvage_ready and wand.wand_yields[1].key=="arcane_scrap" and wand.wand_yields[1].amount==6)
-    assert(wand.wand_yields[2].key==NHEssences.byAction.BOMB and wand.wand_yields[2].amount==2*NHEssences.values.BOMB)
+    local wy={}
+    for _,e in ipairs(wand.wand_yields or {}) do wy[e.key]=e.amount end
+    assert(wand.wand_salvage_ready and wy.mat_metal and wy.mat_metal>0 and wy.arcane_scrap==3)
+    assert(wy[NHEssences.byAction.BOMB]==2*NHEssences.values.BOMB)
     local cleanup={key="lost_liquid",amount=lostStock,revision=live.profile_revision}
     entities[player].x=900
     tick(nil,"purge_material",cleanup)
@@ -1827,16 +1838,16 @@ do
     local containerReq={id=bottle.id,kind="potion",slot=flaskSlot,mode="quick_incompatible_contents",
         expected=bottle.missingMaterials,revision=live.profile_revision}
     tick(nil,"salvage",containerReq)
-    assert(tick().warehouse.containers[flaskSlot] and not state().resources.container_scrap)
+    assert(tick().warehouse.containers[flaskSlot] and not state().resources.mat_ceramic)
     containerReq.revision=tick().profile_revision
     tick(nil,"salvage",containerReq)
-    assert(not tick().hasMissingContainerMaterials and state().materials.water==32 and state().resources.container_scrap==1)
+    assert(not tick().hasMissingContainerMaterials and state().materials.water==32 and state().resources.mat_ceramic==2 and state().containerSalvageProgress==1)
     local card=tick().warehouse.spell[spellSlot]
     assert(card.quickIncompatibleMode=="scrap")
     tick(nil,"salvage",{id=card.id,kind="spell",slot=spellSlot,mode="quick_incompatible",expected=issues,revision=tick().profile_revision})
     assert(not tick().hasMissingSpells and state().resources.arcane_scrap==2)
     tick(nil,"salvage",{id=wand.id,kind="wand",slot=wandSlot,mode="wand_contents",revision=tick().profile_revision})
-    assert(not tick().hasMissingWands and state().resources.arcane_scrap==8)
+    assert(not tick().hasMissingWands and state().resources.arcane_scrap==5 and state().resources.mat_metal==wy.mat_metal)
     assert(state().resources[NHEssences.byAction.BOMB]==2*NHEssences.values.BOMB)
     CellFactory_GetType,CellFactory_GetName=getType,getName
     CellFactory_GetAllLiquids,CellFactory_GetAllSands,CellFactory_GetAllGases,CellFactory_GetAllFires,CellFactory_GetAllSolids=liquids,sands,gases,fires,solids
@@ -2640,7 +2651,7 @@ local function testRemoteTerminal()
     settings,flags={},{}
     new_world()
     local saved=state()
-    saved.resources.arcane_scrap,saved.bankGold=1,100
+    saved.resources.arcane_scrap,saved.resources.mat_metal,saved.resources.mat_ceramic,saved.bankGold=1,15,15,100
     local backup={id=saved.nextItemId,slot=1,item=NHEquipment.remoteItem()}
     backup.item.remaining=1
     saved.nextItemId=saved.nextItemId+1
@@ -2650,7 +2661,7 @@ local function testRemoteTerminal()
     inventory_open=true
     local recipe=assert(has_project(tick().recipes,"remote_terminal"))
     assert(recipe.category=="equipment" and recipe.ready and recipe.inputs[1].amount==1
-        and recipe.inputs[2].amount==100 and recipe.inputs[2].available==100)
+        and recipe.inputs[#recipe.inputs].amount==100 and recipe.inputs[#recipe.inputs].available==100)
     local reserve={kind="remote_terminal",container="safe",slot=1,storedId=backup.id,remaining=1}
     tick(nil,"move_terminal",{source="safe",from=1,entity=backup.id,destination="warehouse",safeSlot=1})
     local parked=assert(tick().warehouse.equipment[1])
@@ -3314,7 +3325,8 @@ do
     local dm=EntityAddComponent2(player,"DamageModelComponent",{hp=4,max_hp=4,damage_multipliers={ice=.5,poison=1}})
     local s=state()
     s.insuranceActive,s.insuranceSerial=true,1
-    s.resources.arcane_scrap,s.bankGold=13,10
+    s.resources={mat_ceramic=53,mat_metaceramic=5,mat_bioactive=6,arcane_scrap=9}
+    s.bankGold=10
     for _,id in ipairs({"shield_frost","shield_charger"}) do
         assert(NHStore.startOrder(s,id))
         assert(NHStore.advanceProduction(s,{run=s.runSerial,orderId=s.order.id,progress=s.order.required}))
@@ -3453,7 +3465,7 @@ do
     assert(not tick().shield and #GameGetAllInventoryItems(player)==1)
     for _,kind in ipairs({"shield_fire","shield_electric","shield_storm"}) do
         local profile=state()
-        profile.resources.arcane_scrap=NHShields.types[kind].scrap
+        for k,v in pairs(NHShields.types[kind].resources) do profile.resources[k]=(profile.resources[k] or 0)+v end
         assert(NHStore.startOrder(profile,kind))
         assert(NHStore.advanceProduction(profile,{run=profile.runSerial,orderId=profile.order.id,progress=profile.order.required}))
         assert(NHStore.commit(profile))
@@ -3516,7 +3528,8 @@ do
     inventory_open=true
     local profile=state()
     EntityAddComponent2(player,"DamageModelComponent",{hp=4,max_hp=4})
-    profile.resources.arcane_scrap,profile.bankGold=20,10
+    profile.resources={mat_metal=98,mat_resin=33,mat_ceramic=25,mat_bioactive=6,mat_metametal=3,arcane_scrap=11}
+    profile.bankGold=10
     for _,id in ipairs({"scatter_revolver","marksman_rifle","ammo_rig","ammo_pack"}) do
         assert(NHStore.startOrder(profile,id))
         assert(NHStore.advanceProduction(profile,{run=profile.runSerial,orderId=profile.order.id,progress=profile.order.required}))
@@ -3691,7 +3704,10 @@ do
         inventory_open=true
         EntityAddComponent2(player,"DamageModelComponent",{hp=4,max_hp=4})
         local s=state()
-        s.resources.arcane_scrap,s.bankGold=tier[5],tier[6]
+        for _,kind in ipairs({tier[1],tier[2]}) do
+            for k,v in pairs(NHFirearms.items[kind].resources) do s.resources[k]=(s.resources[k] or 0)+v end
+        end
+        s.bankGold=tier[6]
         for _,kind in ipairs({tier[1],tier[2]}) do
             assert(NHStore.startOrder(s,kind))
             assert(NHStore.advanceProduction(s,{run=s.runSerial,orderId=s.order.id,progress=s.order.required}))
@@ -3733,7 +3749,8 @@ do
     new_world()
     inventory_open=true
     local s=state()
-    s.resources.arcane_scrap,s.bankGold=40,100
+    s.resources={mat_metal=100,mat_ceramic=100,mat_resin=100,mat_metametal=10,arcane_scrap=40}
+    s.bankGold=100
     for _,id in ipairs({"marksman_rifle","ammo_rig","ammo_mod_frost","ammo_mod_pierce"}) do
         assert(NHStore.startOrder(s,id))
         assert(NHStore.advanceProduction(s,{run=s.runSerial,orderId=s.order.id,progress=s.order.required}))
@@ -3932,7 +3949,7 @@ do
     new_world()
     inventory_open=true
     local profile=state()
-    profile.resources.arcane_scrap=12
+    for k,v in pairs(NHFirearms.items.battle_staff.resources) do profile.resources[k]=v end
     assert(NHStore.startOrder(profile,"battle_staff"))
     assert(NHStore.advanceProduction(profile,{run=profile.runSerial,orderId=profile.order.id,progress=profile.order.required}))
     assert(NHStore.commit(profile))
@@ -4002,7 +4019,7 @@ do
     new_world()
     inventory_open=true
     local profile=state()
-    profile.resources.arcane_scrap=12
+    for k,v in pairs(NHFirearms.items.hunting_bow.resources) do profile.resources[k]=v end
     assert(NHStore.startOrder(profile,"hunting_bow"))
     assert(NHStore.advanceProduction(profile,{run=profile.runSerial,orderId=profile.order.id,progress=profile.order.required}))
     assert(NHStore.commit(profile))

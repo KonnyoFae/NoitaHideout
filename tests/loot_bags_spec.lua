@@ -103,6 +103,10 @@ local function openWith(kind, sequence, pay, redRoll, redIndex)
         redRoll=redRoll or 100
         rolls[#rolls+1]=redRoll
         if redRoll==1 then rolls[#rolls+1]=redIndex or 1 end
+    elseif kind=="travel_satchel" and NHMaterials then
+        rolls[#rolls+1]=1
+        rolls[#rolls+1]=1
+        rolls[#rolls+1]=100
     end
     local index=0
     function ProceduralRandomi(_,_,lo,hi)
@@ -122,13 +126,13 @@ local function openWith(kind, sequence, pay, redRoll, redIndex)
 end
 
 local covered={}
-local expected={{55,25,20,0,2,0},{0,40,35,25,5,2},{0,30,35,35,15,8}}
+local expected={{20,20,20,0,2,0,40},{0,38,34,28,6,3,0},{0,32,33,35,16,9,0}}
 for level,kind in ipairs(NHLootBags.order) do
     local tier=NHLootBags.types[kind]
     local sedativeIndex
     local p=expected[level]
-    assert(tier.gold==level and tier.tarot==p[5] and tier.card==p[6])
-    local low=0
+    assert(tier.gold==level and tier.tarot==p[5] and tier.card==p[6] and (tier.chances.industrial or 0)==p[7])
+    local low=p[7]
     for col,group in ipairs({"food","medical","tool","dose"}) do
         assert(tier.chances[group]==p[col])
         if p[col]>0 then
@@ -163,7 +167,8 @@ for level,kind in ipairs(NHLootBags.order) do
     assert(low==100)
     assert(sedativeIndex,"sedative launcher missing from "..kind)
     for _,container in ipairs({kind,NHLootBags.packKinds[level]}) do
-        local rolls={tier.chances.food+tier.chances.medical+1,sedativeIndex,100}
+        local c=(container~=kind and tier.supplyChances) or tier.chances
+        local rolls={(c.industrial or 0)+c.food+c.medical+1,sedativeIndex,100}
         if tier.card>0 then rolls[#rolls+1]=100 end
         local stack={kind=container,count=2}
         local draft={runSerial=1,closedThrough=0,warehouse={{id=1,slot=1,item=stack}}}
@@ -173,7 +178,7 @@ for level,kind in ipairs(NHLootBags.order) do
         assert(created[#created]==root.."items/sedative_launcher.xml" and alive[#created])
     end
     for i=1,100 do
-        local seq={1,1,i}
+        local seq={(tier.chances.industrial or 0)+1,1,i}
         local tarot=i<=tier.tarot
         local companion=101-i<=tier.card
         if tarot then seq[#seq+1]=#NHTarot.order end
@@ -260,7 +265,7 @@ for index,entry in ipairs(redPool) do
     EntityLoad=load
 end
 for level,kind in ipairs(NHLootBags.order) do
-    local rolls={1,1,1,#NHTarot.order}
+    local rolls={(NHLootBags.types[kind].chances.industrial or 0)+1,1,1,#NHTarot.order}
     if NHLootBags.types[kind].card>0 then
         rolls[#rolls+1]=1; rolls[#rolls+1]=#NHCompanions.order
     end
@@ -293,7 +298,7 @@ end
 for level,bag in ipairs(NHLootBags.order) do
     for index,species in ipairs(NHTarot.order) do
         local path=root.."items/card_"..species..".xml"
-        local rolls={1,1,1,index}
+        local rolls={(NHLootBags.types[bag].chances.industrial or 0)+1,1,1,index}
         if NHLootBags.types[bag].card>0 then rolls[#rolls+1]=100 end
         for _,kind in ipairs({bag,NHLootBags.packKinds[level]}) do
             assert(openWith(kind,rolls) and created[#created]==path,kind.." missing "..species)
@@ -331,7 +336,13 @@ for level,kind in ipairs(NHLootBags.packKinds) do
         assert(NHLootBags.open(1,kind,function() return true end))
         assert(created[1]==root.."items/"..bag.charger..".xml" and created[2]==root.."items/"..bag.ammo..".xml")
         assert(#created==#expected+2)
-        for i,path in ipairs(expected) do assert(created[i+2]==path) end
+        if level==1 and chance<100 then
+            -- Satchel mixes industrial goods + lighter food/med while basic supply box stays combat-weighted.
+            if chance==1 then assert(expected[2]:find("items/ind_",1,true)) end
+            assert(not created[4]:find("items/ind_",1,true))
+        else
+            for i,path in ipairs(expected) do assert(created[i+2]==path) end
+        end
         created,alive={},{}
         assert(not NHLootBags.open(1,kind,function() return false end) and not next(alive))
     end

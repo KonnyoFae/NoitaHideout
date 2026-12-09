@@ -1,25 +1,25 @@
 local S={types={},legacyIcons={},order={},chargerOrder={},chargers={},cell=60000,charger="shield_charger"}
-local function define(kind,zh,en,cells,resist,scrap,legacySprite,effects,poly,fissionFilter)
+local function define(kind,zh,en,cells,resist,scrap,legacySprite,effects,poly,fissionFilter,resources)
     local tier=cells<=2 and 1 or cells==3 and 2 or 3
-    local d={kind=kind,zh=zh,en=en,cells=cells,resist=resist,scrap=scrap,effects=effects or {},poly=poly,
+    local d={kind=kind,zh=zh,en=en,cells=cells,resist=resist,scrap=scrap,resources=resources or {arcane_scrap=scrap},effects=effects or {},poly=poly,
         tier=tier,fissionFilter=fissionFilter or 0,
         icon="mods/noita_hideout/files/items/"..kind..".png"}
     S.legacyIcons[kind]="data/ui_gfx/perk_icons/"..legacySprite..".png"
     S.order[#S.order+1]=kind
     S.types[kind]=d
 end
-define("shield_basic","一级护盾","I · Arcane shield",2,25,3,"shield",nil,nil,0)
-define("shield_fire","二级抗火盾","II · Fire shield",3,50,6,"protection_fire",{"PROTECTION_FIRE"},nil,1)
-define("shield_electric","二级抗电盾","II · Electric shield",3,50,6,"protection_electricity",{"PROTECTION_ELECTRICITY"},nil,1)
-define("shield_storm","三级火电盾","III · Fire and lightning shield",4,75,12,"electricity",{"PROTECTION_FIRE","PROTECTION_ELECTRICITY"},true,2)
-define("shield_frost","三级冰毒盾","III · Frost and poison shield",4,75,12,"freeze_field",{"PROTECTION_FREEZE","PROTECTION_RADIOACTIVITY","PROTECTION_FOOD_POISONING"},true,2)
+define("shield_basic","一级护盾","I · Arcane shield",2,25,3,"shield",nil,nil,0,{mat_ceramic=20,arcane_scrap=2})
+define("shield_fire","二级抗火盾","II · Fire shield",3,50,6,"protection_fire",{"PROTECTION_FIRE"},nil,1,{mat_ceramic=30,mat_metaceramic=2,arcane_scrap=4})
+define("shield_electric","二级抗电盾","II · Electric shield",3,50,6,"protection_electricity",{"PROTECTION_ELECTRICITY"},nil,1,{mat_ceramic=30,mat_metaceramic=2,arcane_scrap=4})
+define("shield_storm","三级火电盾","III · Fire and lightning shield",4,75,12,"electricity",{"PROTECTION_FIRE","PROTECTION_ELECTRICITY"},true,2,{mat_ceramic=45,mat_metaceramic=5,arcane_scrap=8})
+define("shield_frost","三级冰毒盾","III · Frost and poison shield",4,75,12,"freeze_field",{"PROTECTION_FREEZE","PROTECTION_RADIOACTIVITY","PROTECTION_FOOD_POISONING"},true,2,{mat_ceramic=45,mat_metaceramic=5,arcane_scrap=8})
 function S.fissionMode(kind)
     local d=kind and S.types[kind]
     if not d or (d.fissionFilter or 0)<=0 then return "none" end
     return d.fissionFilter>=2 and "immune" or "drain"
 end
-local function charger(kind,zh,en,scrap,gold,seconds,restore,legacySprite)
-    local d={kind=kind,zh=zh,en=en,scrap=scrap,gold=gold,uses=8,castFrames=seconds*60,restore=restore,
+local function charger(kind,zh,en,scrap,gold,seconds,restore,legacySprite,resources)
+    local d={kind=kind,zh=zh,en=en,scrap=scrap,resources=resources or {arcane_scrap=scrap},gold=gold,uses=8,castFrames=seconds*60,restore=restore,
         icon="mods/noita_hideout/files/items/"..kind..".png"}
     S.legacyIcons[kind]="data/ui_gfx/perk_icons/"..legacySprite..".png"
     d.noteZh=("右键使用 %d 秒，最多修复 %d 格碎盾。每支可用 8 次。"):format(seconds,restore)
@@ -27,9 +27,9 @@ local function charger(kind,zh,en,scrap,gold,seconds,restore,legacySprite)
     S.chargerOrder[#S.chargerOrder+1]=kind
     S.chargers[kind]=d
 end
-charger(S.charger,"低级充能器","Basic charger",1,10,5,1,"extra_mana")
-charger("improved_shield_charger","进阶充能器","Improved charger",2,20,3,2,"mana_from_kills")
-charger("advanced_shield_charger","高级充能器","Advanced charger",3,20,2,4,"electricity")
+charger(S.charger,"低级充能器","Basic charger",1,10,5,1,"extra_mana",{mat_ceramic=8,mat_bioactive=6,arcane_scrap=1})
+charger("improved_shield_charger","进阶充能器","Improved charger",2,20,3,2,"mana_from_kills",{mat_ceramic=14,mat_bioactive=10,arcane_scrap=2})
+charger("advanced_shield_charger","高级充能器","Advanced charger",3,20,2,4,"electricity",{mat_ceramic=20,mat_metaceramic=1,arcane_scrap=2})
 
 function S.recipe(d)
     local item={kind=d.kind,icon=d.icon,name="$nh_hideout_"..d.kind}
@@ -44,7 +44,9 @@ function S.recipe(d)
         item.count,item.remaining=4,d.uses
         zh,en=d.noteZh,d.noteEn
     end
-    return {id=d.kind,category="equipment",zh=d.zh,en=d.en,inputs={},resources={arcane_scrap=d.scrap},
+    local res={}
+    for k,v in pairs(d.resources or {arcane_scrap=d.scrap}) do res[k]=v end
+    return {id=d.kind,category="equipment",zh=d.zh,en=d.en,inputs={},resources=res,
         count=item.count,goldCost=d.gold,durationFrames=60*d.scrap,item=item,noteZh=zh,noteEn=en}
 end
 
@@ -130,6 +132,9 @@ function S.move(s,r)
         if field=="gearBackpack" then
             local newCap=backpacks.types[r.kind].capacity
             if not backpacks.canFit(s,newCap) then return false,"Empty some backpack slots before switching to a smaller pack." end
+            if NHMaterials and not NHMaterials.canFitMaterialCap(s,r.kind) then
+                return false,"Deposit carried materials at a hideout access point before switching to a smaller pack."
+            end
             backpacks.compactForCapacity(s,newCap)
         end
         if (supply or supportCap) and stackCount>1 then
@@ -150,6 +155,9 @@ function S.move(s,r)
     else
         if r.source~="gear" or not gear or gear.id~=r.entity or gear.item.kind~=r.kind then return false,"Inventory slot changed." end
         if field=="gearBackpack" and backpacks.usedCount(s)>0 then return false,"Empty the backpack before removing it." end
+        if field=="gearBackpack" and NHMaterials and not NHMaterials.canFitMaterialCap(s,nil) then
+            return false,"Deposit carried materials at a hideout access point before removing the backpack."
+        end
         if row and (supply or supportCap) and NHStore.stackSlot(s,store,gear.item,r.safeSlot) then
             NHStore.mergeStack(row.item,gear.item)
         else

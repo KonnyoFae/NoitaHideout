@@ -295,7 +295,7 @@ do
     assert(not EntityGetIsAlive(e) and #state.warehouse==1)
     state=assert(NHStore.load())
     local stored=state.warehouse[1].item
-    assert(NHPotion.isMaterialContainer(stored) and NHStore.salvageYield(stored,"store_contents")==1)
+    assert(NHPotion.isMaterialContainer(stored) and NHStore.salvageYield(stored,"store_contents")==2)
     local ok, restored = NHTransfers.withdraw(state,player,1,"warehouse")
     assert(ok and restored~=e and EntityGetIsAlive(restored) and #state.warehouse==0)
     local record = assert(NHPotion.capture(restored))

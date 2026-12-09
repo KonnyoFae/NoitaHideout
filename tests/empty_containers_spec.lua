@@ -65,33 +65,37 @@ assert(not preview.canBuy and preview.costs[3].amount==2 and preview.costs[4].ke
 assert(preview.costs[4].amount==1 and not upgrade(2) and #s.warehouse==3)
 
 -- Dismantling shares the strict empty predicate. Recheck the current item,
--- not the right-click preview. Scrap remains separate from arcane scrap.
+-- not the right-click preview. Dual-track yields +2 ceramic/resin + 1/10 Alchemical Matrix progress.
 s.levels.salvage=1
 local victim=row("warehouse",8,flask({},"powder_stash"))
 local salvage={kind="potion",slot=8,id=victim.id}
 victim.item.materials.sand=1
-assert(not NHStore.salvage(s,salvage) and not s.resources.container_scrap)
+assert(not NHStore.salvage(s,salvage) and not s.resources.mat_resin and not s.resources.container_scrap)
 victim.item.materials.sand=nil
 assert(NHStore.salvage(s,salvage) and not NHStore.salvage(s,salvage))
-assert(s.resources.container_scrap==1 and not s.resources.arcane_scrap)
+assert(s.resources.mat_resin==2 and not s.resources.container_scrap and not s.resources.arcane_scrap and s.containerSalvageProgress==1)
+s.resources.container_scrap=1
 assert(quote().canBuy and upgrade(2) and not s.resources.container_scrap)
 assert(#s.warehouse==1 and s.warehouse[1].item.materials.water==1)
 assert(s.docks[1]==dock and s.safe[1]==safe)
 assert(NHStore.commit(s))
 s=assert(NHStore.load())
 assert(s.levels.warehouse_containers==3 and quote().costs[3].amount==3 and quote().costs[4].amount==2)
-assert(s.warehouse[1].id==loaded.id and s.warehouse[1].item.materials.water==1)
+assert(s.warehouse[1].id==loaded.id and s.warehouse[1].item.materials.water==1 and s.containerSalvageProgress==1)
 local store={kind="potion",slot=loaded.slot,id=loaded.id,mode="store_contents"}
+-- At 9/10 progress, full container_scrap blocks the 10th salvage atomically!
+s.containerSalvageProgress=9
 s.resources.container_scrap=NHStore.maxResourceAmount
-assert(not NHStore.salvage(s,store) and s.warehouse[1].item.materials.water==1)
+assert(not NHStore.salvage(s,store) and s.warehouse[1].item.materials.water==1 and s.containerSalvageProgress==9)
 s.resources.container_scrap=3
 s.warehouse[1].item.materials.slime=27
 s.materials={water=100}
 for i=1,15 do s.materials["filler_"..i]=1 end
-assert(not NHStore.salvage(s,store) and not s.materials.slime and s.materials.water==100 and s.resources.container_scrap==3)
+assert(not NHStore.salvage(s,store) and not s.materials.slime and s.materials.water==100 and s.resources.container_scrap==3 and s.containerSalvageProgress==9)
 s.materials.filler_15=nil
 assert(NHStore.salvage(s,store) and NHStore.commit(s))
 s=assert(NHStore.load())
-assert(not NHStore.salvage(s,store) and s.materials.slime==27 and s.materials.water==101 and s.resources.container_scrap==4)
+assert(not NHStore.salvage(s,store) and s.materials.slime==27 and s.materials.water==101
+    and s.resources.mat_ceramic==2 and s.resources.container_scrap==4 and s.containerSalvageProgress==nil)
 assert(#s.warehouse==0 and #s.safe==1 and #s.docks==1)
 print("Empty container eligibility, deterministic payment, stale quotes, salvage and expansion costs passed.")

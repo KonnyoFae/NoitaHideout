@@ -42,16 +42,16 @@ for _,test in ipairs(expected) do
     if test.essence then
         assert(recipe.resources[test.essence]==test.cost and NHEssences.byAction[test.spell]==test.essence)
         assert(recipe.resources[test.essence]*10<=NHEssences.values[test.spell])
+        for k,v in pairs(recipe.resources) do s.resources[k]=v end
         s.resources[test.essence]=test.cost-1
         assert(not NHStore.startOrder(s,test.id) and not s.order and s.resources[test.essence]==test.cost-1)
         s.resources[test.essence]=test.cost
     else
-        assert(not recipe.resources)
-        for material,amount in pairs(test.materials) do s.materials[material]=amount end
-        local scarce=test.id=="metal_knife" and "silver" or "sand"
-        s.materials[scarce]=s.materials[scarce]-1
+        assert(recipe.resources and recipe.resources.mat_ceramic==12 and recipe.resources.mat_resin==10 and recipe.resources.mat_metal==8)
+        for k,v in pairs(recipe.resources) do s.resources[k]=v end
+        s.resources.mat_ceramic=s.resources.mat_ceramic-1
         assert(not NHStore.startOrder(s,test.id) and not s.order)
-        s.materials[scarce]=s.materials[scarce]+1
+        s.resources.mat_ceramic=s.resources.mat_ceramic+1
     end
     assert(NHStore.startOrder(s,test.id) and not NHStore.startOrder(s,test.id))
     assert(not next(s.resources) and not next(s.materials))
@@ -105,31 +105,29 @@ end
 assert(s.bankGold==0)
 print("Throwable workshop: seven batch recipes, atomic costs, mixed metal powders, legacy deliveries and partial bundles passed.")
 for _,cost in ipairs({
-    {kind="derringer",powder=10,gold=10,rounds=4},
-    {kind="flare_gun",powder=20,resource="spice",units=10,gold=200,rounds=20},
-    {kind="sedative_launcher",powder=20,resource="herb",units=10,gold=50,rounds=20},
+    {kind="derringer",resources={mat_metal=12,mat_bioactive=6,mat_resin=6},gold=10,rounds=4},
+    {kind="flare_gun",resources={mat_metal=15,mat_bioactive=12,spice=10,arcane_scrap=1},gold=200,rounds=20},
+    {kind="sedative_launcher",resources={mat_metal=15,mat_bioactive=10,herb=10,arcane_scrap=1},gold=50,rounds=20},
 }) do
     local kind=cost.kind
     local fresh=load()
     fresh.warehouse={}
     fresh.levels.grenade=1
-    fresh.materials={gunpowder=cost.powder}
+    fresh.materials={}
     fresh.resources={}
-    if cost.resource then fresh.resources[cost.resource]=cost.units end
+    for k,v in pairs(cost.resources) do fresh.resources[k]=v end
     fresh.bankGold=cost.gold
     local function checkShortage(stock,key)
         stock[key]=stock[key]-1
         assert(not NHStore.craft(fresh,kind) and not fresh.order and #fresh.warehouse==0,kind)
         stock[key]=stock[key]+1
-        assert(fresh.materials.gunpowder==cost.powder and fresh.bankGold==cost.gold,kind)
-        if cost.resource then assert(fresh.resources[cost.resource]==cost.units,kind) end
+        assert(fresh.bankGold==cost.gold,kind)
+        for k,v in pairs(cost.resources) do assert(fresh.resources[k]==v,kind) end
     end
-    checkShortage(fresh.materials,"gunpowder")
+    for k in pairs(cost.resources) do checkShortage(fresh.resources,k) end
     checkShortage(fresh,"bankGold")
-    if cost.resource then checkShortage(fresh.resources,cost.resource) end
     for i=1,2 do
-        fresh.materials.gunpowder=cost.powder
-        if cost.resource then fresh.resources[cost.resource]=cost.units end
+        for k,v in pairs(cost.resources) do fresh.resources[k]=v end
         fresh.bankGold=cost.gold
         assert(NHStore.craft(fresh,kind))
         assert(not fresh.order and not next(fresh.materials) and not next(fresh.resources) and fresh.bankGold==0)

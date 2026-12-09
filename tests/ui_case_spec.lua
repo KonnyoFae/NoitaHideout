@@ -1067,7 +1067,7 @@ render(model,240)
 render(model,265)
 render(model,244)
 render(model)
-assert(drawn["Arcane scrap"] and drawn.Uninsured and not drawn["Gold cost"])
+assert(drawn["Arcane matter"] and drawn.Uninsured and not drawn["Gold cost"])
 reveal(model,258)
 action,param=render(model,258)
 assert(action=="shop_buy" and param.id=="rescue_policy")
@@ -1101,7 +1101,7 @@ do
         local confirm=i<=3 and 214 or 258
         if i<=3 then
             for _,out in ipairs(model.shopGoods[i].outputs) do assert(see(model,out.name.." ×20")) end
-        else assert(see(model,"500")) end
+        else assert(see(model,tostring(model.shopGoods[i].yield.gold))) end
         reveal(model,confirm)
         local cmd,req=render(model,confirm)
         assert(cmd==(i<=3 and "craft" or "shop_buy") and req.id==id)
@@ -1468,7 +1468,7 @@ pointer={x=empty_flask.x+1,y=empty_flask.y+1,right=true}
 render(model)
 pointer.right=false
 render(model)
-assert(drawn["Container scrap +1"] and drawn["Current scrap 7"])
+assert(drawn["Container scrap +1"] and drawn["In storage 7"])
 model.warehouse.containers[2].salvage_yield=nil -- refilled before confirmation
 assert(not render(model,260))
 do
@@ -2315,7 +2315,7 @@ do
             for _,v in ipairs({{1001,"safe",31,2},{1003,"warehouse",32,4}}) do
                 point(tiles[v[1]].x+1,tiles[v[1]].y+1)
                 assert(drawn[bag.zh.." ×"..v[4]])
-                assert(drawn[("必得 %d 金和一件补给"):format(10*bag.gold)])
+                assert(drawn[("必得 %d 金和一件物品"):format(10*bag.gold)])
                 assert(drawn[("食物 %d%% · 医疗 %d%%"):format(chance.food,chance.medical)])
                 assert(drawn[("工具 %d%% · 针剂 %d%%"):format(chance.tool,chance.dose)])
                 assert(drawn[("额外掉落 · 塔罗牌 %d%% · 同伴卡 %d%%"):format(bag.tarot,bag.card)])

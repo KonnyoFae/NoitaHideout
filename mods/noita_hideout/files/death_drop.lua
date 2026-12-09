@@ -29,12 +29,20 @@ function D.hasDroppableLoadout(state)
     for _, p in pairs(state.pouches or {}) do
         if p.location == "backpack" then return true end
     end
+    if NHMaterials then
+        local _, _, hasOverflow = NHMaterials.splitAtRisk(state)
+        if hasOverflow then return true end
+    end
     return false
 end
 
 -- Called inside NHStore.endRun(state, run_id) on true death / run close.
--- Clears droppable equipped gear, backpack, backpack contents, backpack/crate pouches, and ended-run crates.
+-- Clears droppable equipped gear, backpack, backpack contents, backpack/crate pouches,
+-- backpack overflow materials (safe-protected materials are preserved in Hideout storage), and ended-run crates.
 function D.clearOnEndRun(state)
+    if NHMaterials then
+        NHMaterials.clearOverflowOnEndRun(state)
+    end
     for _, field in ipairs(D.droppableGearFields) do
         state[field] = nil
     end
@@ -53,19 +61,21 @@ local function isCrateEmpty(state, crate)
         if crate.gear and crate.gear[field] ~= nil then return false end
     end
     if crate.items and #crate.items > 0 then return false end
+    if crate.materials and next(crate.materials) ~= nil then return false end
     for _, p in pairs(state.pouches or {}) do
         if p.location == "crate" and p.crateId == crate.id then return false end
     end
     return true
 end
 
--- Packs droppable gear + backpack + backpack contents into a new crate record on a commit draft.
+-- Packs droppable gear + backpack + backpack contents + overflow field materials into a new crate record on a commit draft.
 -- Returns crateId when a crate was created, or nil when the player had nothing droppable.
 function D.packRescueCrate(draft, x, y)
     if not D.hasDroppableLoadout(draft) then return nil end
     if draft.nextItemId >= NHStore.maxResourceAmount then return nil end
     local crateId = draft.nextItemId
     draft.nextItemId = crateId + 1
+    local overflowMats = NHMaterials and NHMaterials.packOverflowForRescue(draft) or nil
     local crate = {
         id = crateId,
         run = draft.runSerial,
@@ -73,6 +83,7 @@ function D.packRescueCrate(draft, x, y)
         y = math.floor((y or 0) + 0.5),
         gear = {},
         items = {},
+        materials = overflowMats,
     }
     for _, field in ipairs(D.droppableGearFields) do
         if draft[field] ~= nil then
@@ -248,6 +259,19 @@ function D.lootAll(draft, crateId)
         else remaining[#remaining + 1] = row end
     end
     crate.items = remaining
+    -- 5) Recover overflow field materials up to safeCap + newly-equipped backpackCap
+    if NHMaterials and crate.materials then
+        local leftMats = {}
+        for _, matKey in ipairs(NHMaterials.order) do
+            local qty = crate.materials[matKey]
+            if qty and qty > 0 then
+                local accepted, leftover = NHMaterials.addField(draft, matKey, qty)
+                if accepted > 0 then moved = moved + 1 end
+                if leftover > 0 then leftMats[matKey] = leftover end
+            end
+        end
+        crate.materials = next(leftMats) and leftMats or nil
+    end
     local emptied = isCrateEmpty(draft, crate)
     if emptied then draft.lostCrates[crateId] = nil end
     return moved > 0 or emptied, emptied, moved
@@ -298,6 +322,15 @@ function D.takeOne(draft, crateId, entryType, key, dest, preferredSlot)
         local targets = (dest == "safe" or dest == "backpack") and {dest} or {"backpack", "safe"}
         ok = fileRowInto(draft, crate.items[idx], targets, preferredSlot)
         if ok then table.remove(crate.items, idx) end
+    elseif entryType == "material" then
+        local qty = NHMaterials and crate.materials and crate.materials[key]
+        if not qty or qty <= 0 then return false, false end
+        local accepted, leftover = NHMaterials.addField(draft, key, qty)
+        if accepted > 0 then
+            crate.materials[key] = leftover > 0 and leftover or nil
+            if not next(crate.materials) then crate.materials = nil end
+            ok = true
+        end
     end
     if not ok then return false, false end
     local emptied = isCrateEmpty(draft, crate)
@@ -376,6 +409,9 @@ function D.validate(s, whole, validateItem, validDose)
                 if row.item.kind == "summon_card" then assert(NHCompanions.validCard(row.item), "Invalid summon card") end
                 if row.item.kind == "dose" then assert(validDose(row.item.remaining or NHStore.doseDurability, row.item.count or 1, row.item.subtype), "Invalid crate injector") end
                 validateItem(row.item)
+            end
+            if crate.materials ~= nil and NHMaterials then
+                NHMaterials.validateMap(crate.materials, whole, "lost crate materials")
             end
         end
     end

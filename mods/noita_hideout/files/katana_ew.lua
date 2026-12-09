@@ -34,6 +34,15 @@ local function accept(lane,world,boot,number)
     return peer
 end
 local function heldKatana(player)
+    if not player or player==0 or not EntityGetIsAlive(player) then return end
+    if EntityGetAllChildren then
+        for _,child in ipairs(EntityGetAllChildren(player,"nh_tactical_held") or {}) do
+            if EntityGetIsAlive(child) and EntityHasTag(child,"nh_tactical_held") then
+                local kind=K.kind(child)
+                if kind and K.types[kind] then return child,kind end
+            end
+        end
+    end
     local inv=EntityGetFirstComponentIncludingDisabled(player,"Inventory2Component")
     local weapon=inv and ComponentGetValue2(inv,"mActiveItem")
     if not weapon or weapon==0 or not EntityGetIsAlive(weapon) or EntityGetRootEntity(weapon)~=player then return end
@@ -179,10 +188,8 @@ function M.on_world_update()
     for peerId,peer in pairs(ctx.players or {}) do
         if peerId~=ctx.my_id and peer.entity then
             local player=peer.entity
-            local inv=EntityGetIsAlive(player) and EntityGetFirstComponentIncludingDisabled(player,"Inventory2Component")
-            local weapon=inv and ComponentGetValue2(inv,"mActiveItem")
-            local kind=weapon and weapon~=0 and K.kind(weapon)
-            if not peer.dc and kind then
+            local weapon,kind=heldKatana(player)
+            if not peer.dc and weapon and kind then
                 local pose=poses[peerId]
                 local c=EntityGetFirstComponentIncludingDisabled(player,"ControlsComponent")
                 local dx,dy=1,0

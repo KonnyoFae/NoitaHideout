@@ -156,9 +156,9 @@ do
         local def = NHBackpacks.types[kind]
         assert(def.capacity == expectedCaps[kind])
         assert(NHStore.category(kind) == "equipment")
-        s.resources.fiber = (s.resources.fiber or 0) + def.fiber
-        s.resources.arcane_scrap = (s.resources.arcane_scrap or 0) + def.scrap
-        s.resources.container_scrap = (s.resources.container_scrap or 0) + def.containerScrap
+        for k, v in pairs(def.resources) do
+            s.resources[k] = (s.resources[k] or 0) + v
+        end
         s.bankGold = s.bankGold + def.gold
         assert(NHStore.craft(s, kind), "Failed to craft " .. kind)
         assert(NHStore.commit(s))

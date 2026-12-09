@@ -18,9 +18,15 @@ function T.slotLimit(kind,slot,output)
     end
     return T.stackLimit
 end
+local decoyMaterials={
+    turret_pack={mat_resin=12,mat_metal=10,arcane_scrap=1},
+    rocket_turret_pack={mat_metal=16,mat_ceramic=12,arcane_scrap=1},
+    shield_turret_pack={mat_ceramic=18,mat_metaceramic=1,arcane_scrap=1},
+}
 function T.recipe(kind)
     local d=T.types[kind]
-    local resources={arcane_scrap=1}
+    local resources={}
+    for k,v in pairs(decoyMaterials[kind] or {arcane_scrap=1}) do resources[k]=v end
     if d.essence then resources[d.essence]=1 end
     return {id=kind,zh=d.zh,en=d.en,category="weapons",facility="grenade",
         durationFrames=600,inputs={},resources=resources,goldCost=200,count=4,

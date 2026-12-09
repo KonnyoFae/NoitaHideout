@@ -42,7 +42,7 @@ local function release(player)
         if record.mountSprite then ComponentSetValue2(record.mountSprite,"visible",false) end
         EntityKill(record.mount)
     end
-    if alive(record.weapon) then
+    if alive(record.weapon) and not (EntityHasTag and EntityHasTag(record.weapon,"nh_tactical_held")) then
         local sprite=EntityGetFirstComponentIncludingDisabled(record.weapon,"SpriteComponent","enabled_in_hand")
         if sprite then
             ComponentSetValue2(sprite,"visible",true)

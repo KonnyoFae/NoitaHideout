@@ -3,6 +3,7 @@ local P={}
 local function units(id,kind)
     local item=EntityGetFirstComponentIncludingDisabled(id,"ItemComponent")
     if NHStormProducts.types[kind] then return NHStormProducts.worldCount(item),item end
+    if NHIndustrialGoods and NHIndustrialGoods.types[kind] then return NHIndustrialGoods.worldCount(item),item end
     return item and ComponentGetValue2(item,"uses_remaining"),item
 end
 
@@ -36,7 +37,9 @@ end
 
 -- Withdrawals apply their plan only after the profile write succeeds.
 local function pickupPlan(state,player,kind,amount,source)
-    if not NHStormProducts.types[kind] then
+    local isStorm=NHStormProducts.types[kind]~=nil
+    local isInd=NHIndustrialGoods and NHIndustrialGoods.types[kind]~=nil
+    if not isStorm and not isInd then
         local target,total=P.stackTarget(state,player,kind,amount,source)
         if target then return function(id)
             ComponentSetValue2(target,"uses_remaining",total)
@@ -44,14 +47,17 @@ local function pickupPlan(state,player,kind,amount,source)
         end,0 end
         return
     end
-    if not amount or not NHStormProducts.count(amount) then return end
+    local limit=isStorm and NHStormProducts.stackLimit or NHIndustrialGoods.stackLimit
+    local validCount=isStorm and NHStormProducts.count or NHIndustrialGoods.count
+    local matchTag=isStorm and kind or ("noita_hideout_"..kind)
+    if not amount or not validCount(amount) then return end
     local moves,left={},amount
     for _,id in ipairs(NHTransfers.carried(player)) do
-        if id~=source and EntityHasTag(id,kind) and not EntityGetFirstComponentIncludingDisabled(id,"ItemCostComponent")
+        if id~=source and EntityHasTag(id,matchTag) and not EntityGetFirstComponentIncludingDisabled(id,"ItemCostComponent")
             and NHTransfers.available(state,player,id) then
             local n,item=units(id,kind)
-            if n and n<NHStormProducts.stackLimit then
-                local take=math.min(left,NHStormProducts.stackLimit-n)
+            if n and n<limit then
+                local take=math.min(left,limit-n)
                 moves[#moves+1]={item=item,count=n+take}
                 left=left-take
                 if left==0 then break end
@@ -96,14 +102,24 @@ local function nearestItem(player)
     local x,y=EntityGetTransform(player)
     local best,nearest
     for _,id in ipairs(EntityGetInRadius(x,y,32) or {}) do
-        local item=EntityGetRootEntity(id)==id and EntityGetFirstComponent(id,"ItemComponent")
-        if item and ComponentGetValue2(item,"is_pickable") and not ComponentGetValue2(item,"auto_pickup")
-            and ComponentGetValue2(item,"next_frame_pickable")<=GameGetFrameNum() then
-            local ix,iy=EntityGetTransform(id)
-            local d=(ix-x)^2+(iy-y)^2
-            local radius=ComponentGetValue2(item,"item_pickup_radius")
-            if d<=radius*radius and (not best or d<best or (d==best and id<nearest)) then
-                nearest,best=id,d
+        if EntityGetRootEntity(id)==id then
+            local isVital=NHVitalPickups and EntityHasTag(id,"nh_vital_pickup")
+            local item=EntityGetFirstComponent(id,"ItemComponent")
+            if isVital then
+                local ix,iy=EntityGetTransform(id)
+                local d=(ix-x)^2+(iy-y)^2
+                local radius=22
+                if d<=radius*radius and (not best or d<best or (d==best and id<nearest)) then
+                    nearest,best=id,d
+                end
+            elseif item and ComponentGetValue2(item,"is_pickable") and not ComponentGetValue2(item,"auto_pickup")
+                and ComponentGetValue2(item,"next_frame_pickable")<=GameGetFrameNum() then
+                local ix,iy=EntityGetTransform(id)
+                local d=(ix-x)^2+(iy-y)^2
+                local radius=ComponentGetValue2(item,"item_pickup_radius")
+                if d<=radius*radius and (not best or d<best or (d==best and id<nearest)) then
+                    nearest,best=id,d
+                end
             end
         end
     end
@@ -138,11 +154,34 @@ end
 -- (ground heavy support weapons auto-equip into weaponSupport and trigger Tactical Mode!);
 -- ordinary vanilla items and the 7 small tool launchers continue through the engine's quickbar.
 function P.interact(state,player,toSafe,nativeSlots)
+    local id=nearestItem(player)
+    if id and not EntityGetFirstComponentIncludingDisabled(id,"ItemCostComponent") then
+        local vitalKind=NHVitalPickups and NHVitalPickups.detectEntity(id)
+        if vitalKind then
+            if NHEWItems and NHEWItems.enabled() then
+                local ok,err,dest=NHVitalPickups.collectDirect(state,player,id,vitalKind,toSafe)
+                return true,err,ok,dest
+            end
+            local hasBackpack=NHBackpacks and NHBackpacks.capacity(state)>0
+            local primary=toSafe and "safe" or (hasBackpack and "backpack" or "safe")
+            local fallback=(not toSafe and hasBackpack) and "safe" or nil
+            local ok,err,dest=NHTransfers.pickupTo(state,player,id,primary,nil,fallback)
+            if not ok and err=="No free destination slot." then
+                local ix,iy=EntityGetTransform(id)
+                local applied,applyErr=NHVitalPickups.applyEffect(vitalKind,player,ix,iy)
+                if applied then
+                    EntityKill(id)
+                    return true,nil,true,"vital_used"
+                end
+                return true,applyErr,false,nil
+            end
+            return true,err,ok,dest
+        end
+    end
     if NHEWItems and NHEWItems.enabled() then
-        if toSafe and nearestItem(player) then return true,"Pick up this item before storing it." end
+        if toSafe and id then return true,"Pick up this item before storing it." end
         return
     end
-    local id=nearestItem(player)
     if not id or EntityGetFirstComponentIncludingDisabled(id,"ItemCostComponent") then return end
     local kind=NHNative.kind(id) or NHTransfers.item_kind(id)
     if not kind then return end

@@ -63,7 +63,7 @@ assert(s.resources.nh_elixir_of_immortality==150 and not NHStore.advanceProducti
 
 local batches={
     supply_logistics={{midas=10},{nh_elixir_of_immortality=10,grain=100,sugar=100,herb=100},0},
-    strike_logistics={{midas=20,sand=100,slime=100},{fiber=200},0},
+    strike_logistics={{midas=20},{mat_metal=20,mat_bioactive=15,fiber=200},0},
     reinforcement_logistics={{},{nh_elixir_of_immortality=20,fiber=100,spice=100},100},
     intel_logistics={{midas=10},{arcane_scrap=1,spice=100},200},
 }

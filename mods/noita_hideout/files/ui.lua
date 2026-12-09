@@ -36,6 +36,7 @@ local warehouse_tabs = {
     {id=80,key="materials",zh="物料",en="Materials",shortEn="Mats"},
     {id=82,key="essences",zh="精华",en="Essences",shortEn="Ess."},
     {id=83,key="collection",zh="藏品",en="Collection",shortEn="Cards"},
+    {id=84,key="industrial",zh="工业品",en="Industrial",shortZh="工业",shortEn="Ind."},
 }
 local workshop_folded=true
 local travelSession
@@ -78,6 +79,7 @@ local alchemy_tabs={
 }
 local shop_tabs={
     {key="storm_products",id=269,zh="产物转化",en="Storm products"},
+    {key="mod_materials",id=279,zh="材料交易",en="Mod materials"},
     {key="services",id=265,zh="服务",en="Services"},
     {key="materials",id=256,zh="物料",en="Materials"},
     {key="supplies",id=257,zh="消耗品",en="Consumables"},
@@ -247,7 +249,7 @@ local function use_source(slot)
         source.lane,source.xslot,source.yslot=slot.lane,slot.xslot,slot.yslot
     elseif (slot.key=="warehouse" or slot.key=="valuable" or slot.key=="backpack") and slot.entity then
         source.container,source.slot,source.storedId=storage_key(slot.key),slot.safeSlot,slot.entity
-        if slot.key=="warehouse" and NHRedRelics.types[slot.kind] and NHUI.shiftDown() then source.preview=true end
+        if slot.key=="warehouse" and (NHRedRelics.types[slot.kind] or (NHVitalPickups and NHVitalPickups.types[slot.kind])) and NHUI.shiftDown() then source.preview=true end
     elseif slot.key=="gear" and (NHShields.supply(slot.kind) or NHEquipment.links[slot.kind]) and slot.entity then
         source.container,source.storedId="gear",slot.entity
     elseif slot.key=="dose" and slot.pouchId then
@@ -268,8 +270,19 @@ local function hovered_inventory_slot()
     if sw~=layout.width or sh~=layout.height then return end
     local wx,wy=DEBUG_GetMouseWorld()
     local cx,cy,cw,ch=GameGetCameraBounds()
-    local mx,my=dragEngine.cursor(sw,sh,wx,wy,cx,cy,cw,ch)
-    return slot_at(layout,mx,my)
+    local mx,my,rawMx,rawMy=dragEngine.cursor(sw,sh,wx,wy,cx,cy,cw,ch)
+    -- Honor engine-verified GuiGetPreviousWidgetInfo hover from the last render frame
+    -- so mod-slot Shift+click / right-click never misses due to camera projection drift.
+    local direct=layout.directSlot
+    if direct and direct.key~="native" and direct.key~="panel" and layout.directRawX and layout.directRawY then
+        local dx,dy=rawMx-layout.directRawX,rawMy-layout.directRawY
+        if dx*dx+dy*dy<=16 then return direct end
+    end
+    local hit=slot_at(layout,mx,my)
+    if hit and hit.key~="native" then return hit end
+    local rawHit=slot_at(layout,rawMx,rawMy)
+    if rawHit and rawHit.key=="native" then return rawHit end
+    return hit
 end
 
 function NHUI.useTarget()
@@ -278,7 +291,7 @@ end
 
 local function quick_source(slot)
     return slot and not slot.dismantle and slot.entity and slot.kind and slot.kind~="other"
-        and (slot.key=="native" or slot.key=="valuable" or slot.key=="backpack" or slot.key=="warehouse" or slot.key=="docks")
+        and (slot.key=="native" or slot.key=="valuable" or slot.key=="backpack" or slot.key=="warehouse" or slot.key=="docks" or slot.key=="gear")
 end
 
 local function quick_check_pending(category,model)
@@ -369,6 +382,32 @@ local function item_details(slot,model,tr)
         if current==0 then lines[#lines+1]=tr("已耗尽，仍可全额分解","Exhausted. Dismantles for full value.") end
         return lines
     end
+    local ind=NHIndustrialGoods and NHIndustrialGoods.types[slot.kind]
+    if ind then
+        local count=slot.count or 1
+        local r=NHIndustrialGoods.rarities[ind.rarity]
+        local parts={}
+        for _,k in ipairs(NHMaterials.order) do
+            if ind.dismantle[k] then
+                local mdef=NHMaterials.types[k]
+                parts[#parts+1]=(mdef and tr(mdef.zh,mdef.en) or k).."×"..ind.dismantle[k]
+            end
+        end
+        return {
+            string.format("%s [%s] ×%d",tr(ind.zh,ind.en),tr(r.zh,r.en),count),
+            string.format(tr("出售价 %d 金（整组 %d 金）","Sell %dg (stack %dg)"),ind.sellPrice,ind.sellPrice*count),
+            tr("单件拆解：","Dismantles: ")..table.concat(parts,tr("、",", ")),
+            tr("单格上限 20 · 工业品库可出售或拆解","Stack limit 20 · Sell or dismantle in Industrial stash"),
+        }
+    end
+    local vital=NHVitalPickups and NHVitalPickups.types[slot.kind]
+    if vital then
+        return {
+            tr(vital.zh,vital.en),
+            tr(vital.noteZh,vital.noteEn),
+            string.format(tr("风险资产估值 %d 金","At-risk est. value %dg"),vital.sellValue),
+        }
+    end
     local shield=NHShields.types[slot.kind]
     if shield then
         local charge=slot.view and slot.view.charge or shield.cells*NHShields.cell
@@ -378,8 +417,14 @@ local function item_details(slot,model,tr)
     elseif backpacks.types[slot.kind] then
         local bp=backpacks.types[slot.kind]
         return {tr(bp.zh,bp.en),
-            string.format(tr("容量 %d 格（6×%d）","Capacity %d slots (6×%d)"),bp.capacity,bp.rows),
+            string.format(tr("容量 %d 格（6×%d） · 材料 +%d/类","Capacity %d slots (6×%d) · +%d/mat"),bp.capacity,bp.rows,bp.materialCap or 0),
             tr(bp.noteZh,bp.noteEn)}
+    elseif slot.kind=="field_material" then
+        local fm=model.fieldMaterials
+        local capLine=fm and string.format(tr("随身材料上限：安全箱 %d + 背包 %d = %d","Carried cap: Safe %d + Pack %d = %d"),fm.safeCap,fm.backpackCap,fm.totalCap)
+        return {string.format("%s ×%.0f",slot.name,slot.count or 1),
+            tr("遗落背包材料 · 回收后自动进入随身材料仓","Dropped field material · recovers into carried materials"),
+            capLine}
     elseif NHFirearms.rigs[slot.kind] then
         return {slot.name,string.format(tr("备弹 %d / %d","Reserve %d / %d"),(slot.view or slot).reserve or 0,NHFirearms.rigs[slot.kind].capacity)}
     elseif NHKatanas.types[slot.kind] and NHKatanas.types[slot.kind].magazine then
@@ -453,12 +498,16 @@ local function item_details(slot,model,tr)
     end
     if bag then
         local chance=bag.chances
-        return {tr(bag.zh,bag.en).." ×"..(slot.count or 1),tr("右键打开，奖励落在脚边","Right-click to open at your feet"),
-            tr("必得 %d 金和一件补给","Always drops %d gold and one supply"):format(bag.gold*10),
-            tr("食物 %d%% · 医疗 %d%%","Food %d%% · Medical %d%%"):format(chance.food,chance.medical),
-            tr("工具 %d%% · 针剂 %d%%","Tool %d%% · Injector %d%%"):format(chance.tool,chance.dose),
-            tr("额外掉落 · 塔罗牌 %d%% · 同伴卡 %d%%","Bonus drops · Tarot %d%% · Companion card %d%%"):format(bag.tarot,bag.card),
-            bag.red and tr("额外大红 %d%% · 每盒独立","Extra red relic %d%% · Independent per box"):format(bag.red) or nil}
+        local lines={tr(bag.zh,bag.en).." ×"..(slot.count or 1),tr("右键打开，奖励落在脚边","Right-click to open at your feet"),
+            tr("必得 %d 金和一件物品","Always drops %d gold and one item"):format(bag.gold*10)}
+        if chance.industrial and chance.industrial>0 then
+            lines[#lines+1]=tr("工业品 %d%% · 另附随机模组材料入仓","Industrial %d%% · Plus mod materials"):format(chance.industrial)
+        end
+        lines[#lines+1]=tr("食物 %d%% · 医疗 %d%%","Food %d%% · Medical %d%%"):format(chance.food,chance.medical)
+        lines[#lines+1]=tr("工具 %d%% · 针剂 %d%%","Tool %d%% · Injector %d%%"):format(chance.tool,chance.dose)
+        lines[#lines+1]=tr("额外掉落 · 塔罗牌 %d%% · 同伴卡 %d%%","Bonus drops · Tarot %d%% · Companion card %d%%"):format(bag.tarot,bag.card)
+        if bag.red then lines[#lines+1]=tr("额外大红 %d%% · 每盒独立","Extra red relic %d%% · Independent per box"):format(bag.red) end
+        return lines
     end
     local food=foods[slot.kind]
     if food then
@@ -964,13 +1013,15 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             if mat.key==salvage_target.key and mat.amount==salvage_target.amount and mat.unloaded then salvage=mat; break end
         end
         if not salvage then close_salvage() end
-    elseif salvage_target and (model.salvage_enabled or salvage_target.mode=="collectible" or salvage_target.mode=="spell_compat") then
+    elseif salvage_target and (model.salvage_enabled or salvage_target.mode=="collectible" or salvage_target.mode=="spell_compat" or salvage_target.mode=="industrial" or salvage_target.mode=="vital") then
         local category=model.warehouse[NHStore.category(salvage_target.kind)]
         salvage=category and category[salvage_target.slot]
         if not salvage or salvage.id~=salvage_target.id or salvage.kind~=salvage_target.kind
             or (salvage_target.mode=="spell_compat" and (not salvage.spellCompat or
                 (not salvage.id and salvage_target.revision~=(model.profile_revision or model.revision))))
             or (salvage_target.mode~="spell_compat" and not (salvage_target.mode=="collectible" and NHRedRelics.types[salvage.kind]
+                or salvage_target.mode=="industrial" and NHIndustrialGoods and NHIndustrialGoods.types[salvage.kind]
+                or salvage_target.mode=="vital" and NHVitalPickups and NHVitalPickups.types[salvage.kind]
                 or salvage_target.mode=="wand_contents" and salvage.kind=="wand" or salvage.salvage_yield))
             or ((salvage_target.mode=="store_contents")~=(salvage.store_contents~=nil))
             or (salvage_target.mode=="essence" and not salvage.essence) then close_salvage(); salvage=nil end
@@ -1013,8 +1064,14 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         local issues=salvage_target.expected
         body_height=66+12*(#issues.missing+#issues.changed+(#issues.missing>0 and 1 or 0)+(#issues.changed>0 and 1 or 0))
     elseif salvage and salvage_target.mode=="collectible" then body_height=80+12*#NHRedRelics.resourceKeys
+    elseif salvage and salvage_target.mode=="industrial" then
+        local def=NHIndustrialGoods.types[salvage.kind]
+        local nMats=0
+        for _ in pairs(def.dismantle) do nMats=nMats+1 end
+        body_height=118+12*nMats
+    elseif salvage and salvage_target.mode=="vital" then body_height=104
     elseif salvage then
-        body_height=77+(salvage.essence and 14 or 0)+(salvage.spell_uses~=nil and 13 or 0)+(per_card and 13 or 0)
+        body_height=77+(salvage.essence and 14 or 0)+(salvage.spell_uses~=nil and 13 or 0)+(per_card and 13 or 0)+(salvage.salvage_matrix_target and 13 or 0)
         if salvage.store_contents then body_height=body_height+13+12*#salvage.store_contents end
     elseif ranching then
         local pen=find_pen(model.farm,selected_pen)
@@ -1050,6 +1107,8 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         elseif foods[selected.id] then body_height=body_height+13*(1+#foods[selected.id].notesZh)
         elseif selected.note then body_height=body_height+13*(wrappedNote and #wrappedNote or 1) end
         if model.order_active and selected.unlocked==false then body_height=body_height+13 end
+    elseif shopping and selected and selected.materialTrade then
+        body_height=134
     elseif shopping and selected then
         body_height=86+(selected.scrap and 14 or 0)+(NHLivestock.species[selected.id] and 65 or 0)+13*#(forage_rows[selected.id] or {})
     elseif selected then body_height=80+12*#selected.costs
@@ -1323,6 +1382,69 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             return hover
         end
         if button(261,6,y+15,tr("取消","Cancel")) then close_salvage() end
+    elseif salvage and salvage_target.mode=="industrial" then
+        local def=NHIndustrialGoods.types[salvage.kind]
+        local r=NHIndustrialGoods.rarities[def.rarity]
+        local count=salvage.count or 1
+        label(body,tr("工业品处理","Industrial goods"),gold)
+        scroll_body("salvage/ind/"..def.id,body+13,12)
+        label(body+13,string.format("%s [%s] ×%d",tr(def.zh,def.en),tr(r.zh,r.en),count),r.color)
+        local y=body+27
+        value_row(y,tr("单件售价","Unit sell"),tostring(def.sellPrice).."g",gold)
+        y=y+12
+        if count>1 then
+            value_row(y,tr("整组售价","Stack sell"),tostring(def.sellPrice*count).."g",gold)
+            y=y+12
+        end
+        label(y,tr("拆解产出（单件 / 整组）","Dismantle yield (1 / stack)"),muted)
+        y=y+12
+        for _,matKey in ipairs(NHMaterials.order) do
+            local perUnit=def.dismantle[matKey]
+            if perUnit then
+                local mdef=NHMaterials.types[matKey]
+                local valStr=count>1 and ("+"..perUnit.." / +"..(perUnit*count)) or ("+"..perUnit)
+                value_row(y,tr(mdef.zh,mdef.en),valStr,green)
+                y=y+12
+            end
+        end
+        local function sendInd(mode,qty)
+            local req={mode=mode,kind=salvage_target.kind,slot=salvage_target.slot,id=salvage_target.id,quantity=qty}
+            if qty=="all" or count<=1 then close_salvage() end
+            dispatch("industrial_trade",req)
+        end
+        if button(7640,6,y+2,tr("出售 ×1 (+%dg)","Sell x1 (+%dg)"):format(def.sellPrice),gold) then sendInd("sell",1); return hover end
+        y=y+13
+        if count>1 then
+            if button(7641,6,y+2,tr("出售整组 ×%d (+%dg)","Sell stack x%d (+%dg)"):format(count,def.sellPrice*count),gold) then sendInd("sell","all"); return hover end
+            y=y+13
+        end
+        if button(7642,6,y+2,tr("拆解 ×1","Dismantle x1"),green) then sendInd("dismantle",1); return hover end
+        y=y+13
+        if count>1 then
+            if button(7643,6,y+2,tr("拆解整组 ×%d","Dismantle stack x%d"):format(count),green) then sendInd("dismantle","all"); return hover end
+            y=y+13
+        end
+        if button(261,6,y+2,tr("返回","Back")) then close_salvage() end
+    elseif salvage and salvage_target.mode=="vital" then
+        local def=NHVitalPickups.types[salvage.kind]
+        label(body,tr("分解藏品","Dismantle collectible"),gold)
+        scroll_body("salvage/vital/"..def.kind,body+13,12)
+        label(body+13,tr(def.zh,def.en))
+        local y=body+27
+        local cardLabel=def.cardPool=="tarot" and tr("随机塔罗牌","Random tarot card") or tr("随机同伴卡","Random companion card")
+        value_row(y,cardLabel,"+"..def.cardCount,gold)
+        y=y+12
+        value_row(y,tr("4 种通常材料（各）","4 Standard mats (each)"),"+"..def.standardAmount,green)
+        y=y+12
+        value_row(y,tr("4 种超材料（各）","4 Metamaterials (each)"),"+"..def.metaAmount,green)
+        y=y+12
+        if button(260,6,y+2,tr("确认分解","Dismantle item"),green) then
+            local req=salvage_target
+            close_salvage()
+            dispatch("salvage",req)
+            return hover
+        end
+        if button(261,6,y+15,tr("取消","Cancel")) then close_salvage() end
     elseif salvage then
         label(body,tr("拆解","Dismantle"),gold)
         scroll_body("salvage/"..salvage.kind.."/"..salvage_target.mode,body+13,12)
@@ -1374,10 +1496,21 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             value_row(y+12,tr("当前库存","In storage"),compact(stock),white,string.format("%.0f",stock))
         else
             label(y,salvage.salvage_name.." +"..amount,green)
-            label(y+12,tr("现有碎片 ","Current scrap ")..compact(stock),muted)
+            label(y+12,tr("当前库存 ","In storage ")..compact(stock),muted)
+            if salvage.salvage_matrix_target then
+                y=y+13
+                if (salvage.salvage_matrix_bonus or 0)>0 then
+                    label(y+12,tr("满 10 提纯 · 炼金基质 +1！","10/10 refined · Alchemical matrix +1!"),green)
+                else
+                    local p=salvage.salvage_matrix_progress or 0
+                    label(y+12,string.format(tr("炼金基质提纯：%d/%d → %d/%d","Matrix progress: %d/%d -> %d/%d"),
+                        p,salvage.salvage_matrix_target,p+1,salvage.salvage_matrix_target),gold)
+                end
+            end
         end
+        local matrixFits=(salvage.salvage_matrix_bonus or 0)==0 or (salvage.salvage_matrix_stock or 0)<NHStore.maxResourceAmount
         if salvage.materials_fit==false then label(y+26,tr("物料库空间不足","Material storage full"),muted)
-        elseif amount<=NHStore.maxResourceAmount-stock then
+        elseif amount<=NHStore.maxResourceAmount-stock and matrixFits then
             local confirm=salvage.store_contents and tr("存放并拆解","Store and dismantle")
                 or extract and tr("确认提取","Extract essence") or tr("确认拆解","Dismantle item")
             if button(260,6,y+26,confirm,green) then
@@ -1504,6 +1637,54 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         elseif available(selected) then
             if button(214,6,y,confirm,green) then dispatch("craft",{id=selected.id}) end
         else label(y,selected.reason or tr("材料或空位不足","Need stock or space"),muted) end
+    elseif shopping and selected and selected.materialTrade then
+        if button(240,6,body,tr("< 返回列表","< Offers")) then selected_entry=nil; return hover end
+        scroll_body(viewKey,body+13,12)
+        local tierTag=selected.isMeta and tr(" · 超材料"," · Meta") or tr(" · 通常材料"," · Standard")
+        label(body+14,selected.name..tierTag,selected.color or white,recipe_icon(610,body+14,selected.icon,12))
+        value_row(body+28,tr("藏身处库存","Hideout stock"),compact(selected.stock),selected.stock>0 and white or muted)
+        local surgeColor=selected.multiplier>1 and warning or gold
+        local buyPriceStr=selected.multiplier>1
+            and string.format("%d %s (×%.2g)",selected.unitBuy,tr("金","g"),selected.multiplier)
+            or string.format("%d %s (1.0×)",selected.unitBuy,tr("金","g"))
+        value_row(body+41,tr("当前买价","Buy unit"),buyPriceStr,surgeColor,
+            tr("基础买价为收购价 4 倍；同轮风暴大量购入触发稀缺溢价","Base buy price is 4x sell price; bulk buying surges per storm cycle"))
+        local surgeStatus=selected.tierIndex>=selected.maxTier
+            and tr("已达溢价上限 2.5× · 风暴结束重置","Max surge 2.5x · resets after storm")
+            or string.format(tr("本轮已购 %d · 距涨价余 %d（风暴后重置）","Bought %d · %d to next tier (resets after storm)"),selected.purchased,selected.nextStepRemaining)
+        label(body+54,surgeStatus,selected.multiplier>1 and warning or muted)
+        local bx=6
+        for bi,b in ipairs(selected.buyBatches or {}) do
+            local cap=string.format(tr("买×%d","+%d"),b.qty)
+            local tip=string.format(tr("购入 %s ×%d\n耗金 %d（含跨档溢价）","Buy %s x%d\nCost %dg (marginal surge)"),selected.name,b.qty,b.cost)
+            if button(7600+bi,bx,body+68,cap,b.canBuy and green or muted,tip) and b.canBuy then
+                dispatch("trade_material",{mode="buy",key=selected.key,quantity=b.qty})
+                return hover
+            end
+            bx=bx+GuiGetTextDimensions(gui,cap,scale)/scale+8
+        end
+        value_row(body+84,tr("收购单价","Sell unit"),string.format("%d %s",selected.sellPrice,tr("金","g")),green)
+        local sx=6
+        for si,s in ipairs(selected.sellBatches or {}) do
+            local cap=string.format(tr("卖×%d","-%d"),s.qty)
+            local tip=string.format(tr("出售 %s ×%d\n入账 +%d 金","Sell %s x%d\nGain +%dg"),selected.name,s.qty,s.gold)
+            if button(7610+si,sx,body+98,cap,s.canSell and gold or muted,tip) and s.canSell then
+                dispatch("trade_material",{mode="sell",key=selected.key,quantity=s.qty})
+                return hover
+            end
+            sx=sx+GuiGetTextDimensions(gui,cap,scale)/scale+8
+        end
+        if selected.stock>0 then
+            local allCap=tr("全卖","All")
+            local allTip=string.format(tr("出售全部 %d 件\n入账 +%d 金","Sell all %d\nGain +%dg"),selected.stock,selected.sellAllGold)
+            if button(7620,sx,body+98,allCap,selected.canSellAll and gold or muted,allTip) and selected.canSellAll then
+                dispatch("trade_material",{mode="sell",key=selected.key,quantity=selected.stock})
+                return hover
+            end
+        end
+        if selected.walletPaused then
+            label(body+113,selected.reason or tr("等待钱包同步。","Waiting for wallet settlement."),gold)
+        end
     elseif shopping and selected and selected.yield then
         if button(240,6,body,tr("< 返回列表","< Offers")) then selected_entry=nil; return hover end
         scroll_body(viewKey,body+13,12)
@@ -1525,7 +1706,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         local animal=NHLivestock.species[selected.id]
         if animal then destination=tr(animal.pen[1],animal.pen[2]) end
         if selected.scrap then
-            value_row(body+40,tr("奥术碎片","Arcane scrap"),tostring(selected.scrap),white)
+            value_row(body+40,tr("奥术物质","Arcane matter"),tostring(selected.scrap),white)
         else value_row(body+40,animal and tr("送往","Destination") or tr("入库","Warehouse"),destination,white) end
         if selected.scrap then
             value_row(body+53,tr("保单","Policy"),selected.insured and tr("已投保","Active") or tr("未投保","Uninsured"),gold)
@@ -1625,6 +1806,14 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             if item.planned or item.maxed or item.unlocked==false then color=muted end
             if spells and not spell_family then color=item.color or gold end
             local x=(crafting or shopping) and recipe_icon(600+i,row_y,item.icon,10) or 6
+            if item.materialTrade and item.listRight then
+                local rw=GuiGetTextDimensions(gui,item.listRight,0.85*scale)
+                local rx=left+(width-5)*scale-rw
+                if visibleDetail(row_y) then
+                    tint(item.multiplier>1 and warning or muted)
+                    GuiText(gui,rx,top+(row_y+1)*scale,item.listRight,0.85*scale)
+                end
+            end
             if button(i<=5 and 243+i or 7200+i,x,row_y,item.name,color,item.actionId and item.name,item.actionId) then
                 if spells and not spell_family then spell_family=item.id else selected_entry=item.id end
                 return hover
@@ -1754,6 +1943,337 @@ local function draw_travel_panel(v,layout,scale,sh,tr,dispatch,mx,my,panels,fres
     end
 end
 
+function NHUI._formatGold(n)
+    local s = tostring(math.max(0, math.floor((n or 0) + 0.5)))
+    local k
+    repeat
+        s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+    until k == 0
+    return s
+end
+
+-- Subtle bottom rarity accent bar on Industrial Goods & Vital Collectible slots.
+function NHUI._drawSlotRarity(i, v, cellW, cellH, scale, zBadge)
+    local c = v.view and v.view.rarityColor
+    if not c then
+        local ind = NHIndustrialGoods and NHIndustrialGoods.types[v.kind]
+        if ind then c = ind.rarityColor
+        elseif NHVitalPickups and NHVitalPickups.types[v.kind] then
+            c = NHIndustrialGoods and NHIndustrialGoods.rarities[5].color or gold
+        end
+    end
+    if c then
+        dmz.rect(gui, 54800 + i, v.x + 1, v.y + cellH - math.max(1.5, 1.5 * scale), cellW - 2, math.max(1.5, 1.5 * scale), c[1], c[2], c[3], 0.85, zBadge)
+    end
+end
+
+-- Draws the green "Sell All (+Xg)" button in the Industrial warehouse tab footer.
+function NHUI._drawIndustrialSellAll(model, leftX, sortX, footerY, scale, tr, dragActive, dispatch)
+    local summary = model.industrialSummary
+    local totalGold = summary and summary.totalGold or 0
+    local totalItems = summary and summary.totalItems or 0
+    local room = sortX - leftX - 4 * scale
+    if room < 18 * scale then return end
+    local caption = totalGold > 0
+        and tr("全卖(+%s)","Sell all(+%s)"):format(NHUI._formatGold(totalGold))
+        or tr("一键全卖","Sell all")
+    local btnScale = math.min(scale, room / math.max(1, GuiGetTextDimensions(gui, caption)))
+    tint(totalGold > 0 and green or muted)
+    if GuiButton(gui, 7082, leftX, footerY, caption, btnScale) and totalGold > 0 and not dragActive then
+        dispatch("industrial_trade", { mode = "sell_all" })
+    end
+    GuiTooltip(gui, tr("一键出售全部工业品","Sell all industrial goods"),
+        totalGold > 0
+            and tr("出售工业品库中全部 %d 件物品，共入账 +%s 金。","Sell all %d industrial goods for +%s gold."):format(totalItems, NHUI._formatGold(totalGold))
+            or tr("工业品库当前为空。","No industrial goods in storage."))
+end
+
+-- Top-right HUD live "Backpack Value" (risk-only sell value) directly below vanilla Money.
+-- Positioned at y = 51, right-aligned at sw - 10, cleanly above Ammo/Katana (y = 62).
+NHUI._bvState = { shown = 0, lastTarget = nil, popDelta = 0, popTimer = 0 }
+function NHUI._drawBackpackValue(value, sw, tr)
+    if value == nil then return end
+    local st = NHUI._bvState
+    if st.lastTarget == nil then
+        st.shown, st.lastTarget = value, value
+    elseif value ~= st.lastTarget then
+        local diff = value - st.lastTarget
+        if diff > 0 then
+            st.popDelta = (st.popTimer > 0 and st.popDelta or 0) + diff
+            st.popTimer = 95
+        end
+        st.lastTarget = value
+    end
+    if st.shown ~= value then
+        local gap = value - st.shown
+        local step = math.ceil(math.abs(gap) * 0.22)
+        if math.abs(gap) <= step then st.shown = value
+        else st.shown = st.shown + (gap > 0 and step or -step) end
+    end
+    if st.popTimer > 0 then st.popTimer = st.popTimer - 1 end
+
+    local y = 51
+    local textScale = 0.85
+    local caption = tr("背包价值 ","Pack value ") .. NHUI._formatGold(st.shown) .. "g"
+    local w = GuiGetTextDimensions(gui, caption, textScale)
+    local x = sw - 10 - w
+    GuiZSetForNextWidget(gui, -78)
+    if st.shown > 0 then
+        GuiColorSetForNextWidget(gui, 1.0, 0.86, 0.36, 0.96)
+    else
+        GuiColorSetForNextWidget(gui, 0.68, 0.72, 0.76, 0.72)
+    end
+    GuiText(gui, x, y, caption, textScale)
+
+    if st.popTimer > 0 and st.popDelta > 0 then
+        local alpha = math.min(1, st.popTimer / 25)
+        local popText = "+" .. NHUI._formatGold(st.popDelta)
+        local popW = GuiGetTextDimensions(gui, popText, 0.78)
+        GuiZSetForNextWidget(gui, -78)
+        GuiColorSetForNextWidget(gui, 0.40, 0.96, 0.56, alpha)
+        GuiText(gui, x - popW - 4, y + 0.5, popText, 0.78)
+    end
+end
+
+-- DMZ Searchable Container Panel with MW4 sequential rarity-scaled reveal animation.
+-- Docks cleanly immediately left of the Tactical Panel (zero overlap with vanilla wand editor).
+function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, my, rawMx, rawMy, fresh, source, dispatch, spriteFn, cornerFn, usesFn, detailsFn)
+    local lc = model.nearLoot
+    if not lc or not lc.slots then return nil end
+    local qw, qh = 20, 20
+    local cols, rows = lc.cols or 3, lc.rows or 2
+    local cW = cols * qw + 12
+    local cH = rows * qh + 34
+    local cX, cY
+    if model.near then
+        cX = math.max(4, ox)
+        cY = math.max(4, oy - (cH + 4) * scale)
+    else
+        cX = math.max(4, ox - (cW + 5) * scale)
+        cY = oy + math.max(0, (ph - cH) * 0.15) * scale
+    end
+    local accent = lc.accent or dmz.colors.accentCyan
+    dmz.panel(gui, 7500, cX, cY, cW * scale, cH * scale, 0.88, accent, -85)
+    GuiZSetForNextWidget(gui, -86)
+    GuiColorSetForNextWidget(gui, accent[1], accent[2], accent[3], 1)
+    local title = fit(lc.name or tr("战利品容器","Container"), (cW - 12) * scale, 0.85 * scale)
+    GuiText(gui, cX + 6 * scale, cY + 3 * scale, title, 0.85 * scale)
+
+    local scanning = lc.scan and lc.scan.scanning
+    local hasTakeable = false
+    for _, sl in ipairs(lc.slots) do
+        if sl.revealed and not sl.taken then hasTakeable = true; break end
+    end
+    GuiZSetForNextWidget(gui, -86)
+    if hasTakeable then
+        tint(green)
+        local btnLbl = tr("[一键装包]", "[Loot all]")
+        if GuiButton(gui, 7501, cX + 6 * scale, cY + 14 * scale, btnLbl, 0.82 * scale) and not fresh and not drag then
+            dispatch("loot_all_container", { cid = lc.cid })
+        end
+    else
+        tint(scanning and gold or muted)
+        local statusTxt = scanning and tr("正在搜检...", "Searching...") or (lc.remainingCount == 0 and tr("已搜空", "Empty") or tr("待搜检", "Ready"))
+        GuiText(gui, cX + 6 * scale, cY + 14 * scale, statusTxt, 0.80 * scale)
+    end
+
+    local gridTopY = cY + 27 * scale
+    local hoverTip
+    local flashes = lc.scan and lc.scan.flashes or {}
+    for i = 1, cols * rows do
+        local sl = lc.slots[i]
+        local col = (i - 1) % cols
+        local row = math.floor((i - 1) / cols)
+        local cellX = cX + (6 + col * qw) * scale
+        local cellY = gridTopY + row * qh * scale
+        GuiZSetForNextWidget(gui, -86)
+        GuiImage(gui, 7510 + i, cellX, cellY, dmz.slotSprite, (sl and sl.taken) and 0.48 or 0.92, scale)
+        local isHov = dragEngine.probePrevious(gui, cellX, cellY, qw * scale, qh * scale, mx, my, rawMx, rawMy)
+        if sl then
+            local isScanning = scanning and lc.scan.slotIndex == i
+            if isScanning then
+                -- Animated MW4 scanning progress bar (slow sweep = high rarity anticipation!)
+                local prog = lc.scan.progress or 0
+                local barW = math.max(1, (qw - 4) * scale * prog)
+                local rCol = prog > 0.65 and dmz.colors.accentGold or dmz.colors.accentCyan
+                dmz.rect(gui, 7540 + i, cellX + 2 * scale, cellY + (qh - 4) * scale, (qw - 4) * scale, 2 * scale, 0.14, 0.18, 0.24, 0.90, -87)
+                dmz.rect(gui, 7560 + i, cellX + 2 * scale, cellY + (qh - 4) * scale, barW, 2 * scale, rCol[1], rCol[2], rCol[3], 0.96, -88)
+                -- Moving scanner sweep line across cell
+                local sweepY = cellY + (2 + ((GameGetFrameNum() * 0.7) % (qh - 6))) * scale
+                dmz.rect(gui, 7580 + i, cellX + 2 * scale, sweepY, (qw - 4) * scale, math.max(1, scale), rCol[1], rCol[2], rCol[3], 0.55, -87)
+                GuiZSetForNextWidget(gui, -88)
+                GuiColorSetForNextWidget(gui, rCol[1], rCol[2], rCol[3], 0.95)
+                GuiText(gui, cellX + 6 * scale, cellY + 4 * scale, "...", 0.85 * scale)
+            elseif not sl.revealed and not sl.taken then
+                GuiZSetForNextWidget(gui, -87)
+                GuiColorSetForNextWidget(gui, 0.50, 0.58, 0.66, 0.75)
+                GuiText(gui, cellX + 7 * scale, cellY + 4 * scale, "?", 0.90 * scale)
+            elseif sl.revealed and not sl.taken then
+                local rc = sl.rarityColor or dmz.colors.accentCyan
+                dmz.rect(gui, 7540 + i, cellX + 1, cellY + (qh - 1.5) * scale, (qw - 2) * scale, math.max(1.5, 1.5 * scale), rc[1], rc[2], rc[3], 0.90, -88)
+                if sl.type == "material" then
+                    -- Overflow material remaining in container (cap full)
+                    local fakeMat = { x = cellX, y = cellY, kind = "field_material", name = sl.name, icon = sl.icon, count = sl.remaining }
+                    spriteFn(fakeMat, 7560 + i, cellX + qw * scale * 0.5, cellY + qh * scale * 0.5, 0.92, -87)
+                    cornerFn(fakeMat, 18000 + i * 32, ("x%.0f"):format(sl.remaining), true, -88)
+                    if sl.capFull then
+                        dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, dmz.colors.accentRed, 0.75, -88)
+                    end
+                    if isHov and not source then
+                        hoverTip = {
+                            string.format("%s ×%d", sl.name, sl.remaining),
+                            tr("随身材料仓已满，未能全部吸收", "Carried material cap full — overflow kept safely here"),
+                            tr("左键重试吸收", "Click to retry absorbing"),
+                        }
+                        if not fresh and not drag and InputIsMouseButtonJustDown(1) then
+                            dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
+                        end
+                    end
+                elseif sl.view then
+                    local v = sl.view
+                    local fakeSlot = {
+                        x = cellX, y = cellY, kind = v.kind, name = v.name, icon = v.icon,
+                        view = v, remaining = v.remaining, count = v.count, subtype = v.subtype, species = v.species,
+                    }
+                    spriteFn(fakeSlot, 7560 + i, cellX + qw * scale * 0.5, cellY + qh * scale * 0.5, 1, -87)
+                    local current, maximum = usesFn(fakeSlot, model.maxUses)
+                    local gBase = 18000 + i * 64
+                    if maximum then cornerFn(fakeSlot, gBase, ("%d/%d"):format(current, maximum), false, -88) end
+                    if (v.count or 1) > 1 then
+                        cornerFn(fakeSlot, gBase + 32, ("x%.0f"):format(v.count), true, -88)
+                    end
+                    if isHov and not source then
+                        dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, rc, 0.90, -88)
+                        hoverTip = detailsFn(fakeSlot, model, tr)
+                        hoverTip[#hoverTip + 1] = tr("左键收入背包 · 右键直入安全箱", "Click to Backpack · Right-click to Secure Case")
+                        if not fresh and not drag then
+                            if InputIsMouseButtonJustDown(1) then
+                                dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
+                            elseif InputIsMouseButtonJustDown(2) then
+                                dispatch("take_container_slot", { cid = lc.cid, slotIndex = i, dest = "safe" })
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        -- Brief emerald absorb flash over auto-collected material slots
+        for _, fl in ipairs(flashes) do
+            if fl.cid == lc.cid and fl.slotIndex == i then
+                local a = math.min(1, fl.ttl / 18)
+                local fc = fl.isFull and dmz.colors.accentRed or dmz.colors.accentGreen
+                dmz.rect(gui, 7590 + i, cellX + 1, cellY + 1, (qw - 2) * scale, (qh - 2) * scale, fc[1], fc[2], fc[3], 0.28 * a, -88)
+                GuiZSetForNextWidget(gui, -89)
+                GuiColorSetForNextWidget(gui, fc[1], fc[2], fc[3], a)
+                local fs = 0.62 * scale
+                local fw = GuiGetTextDimensions(gui, fl.text, fs)
+                GuiText(gui, cellX + (qw * scale - fw) * 0.5, cellY + 4 * scale - (45 - fl.ttl) * 0.08 * scale, fl.text, fs)
+            end
+        end
+    end
+    return hoverTip
+end
+
+-- Draws the always-visible compact 8x1 single-row carried materials strip between Backpack and Secure Case.
+-- Each column shows 1 mini icon + two stacked 3-digit counters (000) using crisp pixel digits:
+--   top = backpack risk (cyan), bottom = safe case protected (gold);
+--   unused leading zeros render in dim grey while active digits highlight brightly.
+function NHUI._drawFieldMaterials(model, ox, oy, curY, boxPadX, boxW, railW, contentX, scale, mx, my, tr)
+    local catalog = NHMaterials or dofile("mods/noita_hideout/files/materials_catalog.lua")
+    local fm = model.fieldMaterials
+    if not fm or not fm.entries or #fm.entries == 0 then
+        local defEntries = {}
+        for _, key in ipairs(catalog.order) do
+            local d = catalog.types[key]
+            defEntries[#defEntries + 1] = {
+                key = key, name = tr(d.zh, d.en), short = tr(d.shortZh, d.shortEn),
+                icon = d.icon, color = d.color, amount = 0, safe = 0, risk = 0, stock = 0,
+                full = false, packFull = false, safeFull = false, isMeta = d.isMeta, sellPrice = d.sellPrice,
+            }
+        end
+        fm = { safeCap = 10, backpackCap = 0, totalCap = 10, atRiskValue = 0, entries = defEntries }
+    end
+    local matInnerH = 22
+    local matBoxH = matInnerH + 4
+    local rail = model.lang == "zh" and {"材", "料"} or {"M", "T"}
+    dmz.zoneBox(gui, 5180, ox + boxPadX * scale, oy + curY * scale, boxW * scale, matBoxH * scale,
+        railW * scale, dmz.colors.lineSteel, rail, dmz.colors.hoverLight, scale, -80)
+    local stripW = boxW - railW - 5
+    local sepGap = 2
+    local colW = math.max(12, math.floor((stripW - sepGap) / 8))
+    local totalW = colW * 8 + sepGap
+    local startX = contentX + math.floor((stripW - totalW) * 0.5)
+    local matInnerY = curY + 2
+    -- Subtle vertical hairline separating the 4 standard materials (left) and 4 metamaterials (right)
+    dmz.rect(gui, 5190, ox + (startX + colW * 4 + 0.5) * scale, oy + matInnerY * scale,
+        math.max(1, 0.5 * scale), matInnerH * scale, 0.45, 0.60, 0.72, 0.42, -80)
+
+    local dimGrey = { 0.40, 0.44, 0.50 }
+    local brightCyan = { 0.36, 0.90, 1.00 }
+    local brightGold = { 1.00, 0.88, 0.46 }
+    local digitZoom = math.min(0.50, (colW - 2) / 20) * scale
+    local digitsW = 20 * digitZoom
+    local hasBackpack = (fm.backpackCap or 0) > 0
+    local function draw3Digits(baseId, rx, ry, val, activeCol, dimAlpha)
+        local clamped = math.max(0, math.min(999, math.floor(val or 0)))
+        local str = string.format("%03d", clamped)
+        local firstSig = clamped == 0 and 4 or (clamped < 10 and 3 or (clamped < 100 and 2 or 1))
+        for d = 1, 3 do
+            local active = d >= firstSig
+            local c = active and activeCol or dimGrey
+            local a = active and 1.0 or dimAlpha
+            GuiZSetForNextWidget(gui, -81)
+            GuiColorSetForNextWidget(gui, c[1], c[2], c[3], 1)
+            GuiImage(gui, baseId + d - 1, rx + (d - 1) * 7 * digitZoom, ry,
+                "mods/noita_hideout/files/slot_digits.xml", a, digitZoom, digitZoom, 0, 1, str:sub(d, d))
+        end
+    end
+
+    local hoverTip
+    for idx = 1, math.min(8, #fm.entries) do
+        local entry = fm.entries[idx]
+        local relX = startX + (idx - 1) * colW + (idx > 4 and sepGap or 0)
+        local cellX = ox + relX * scale
+        local cellY = oy + matInnerY * scale
+        local cellW = colW * scale
+        local cellH = matInnerH * scale
+        local cellHover = mx >= cellX and mx < cellX + cellW and my >= cellY and my < cellY + cellH
+        if cellHover then
+            dmz.rect(gui, 5191, cellX, cellY, cellW - 0.5 * scale, cellH, 0.78, 0.90, 0.98, 0.16, -80)
+        end
+        local iw, ih = GuiGetImageDimensions(gui, entry.icon)
+        if iw > 0 and ih > 0 then
+            local iconSize = 9 * scale
+            local iconZoom = iconSize / math.max(iw, ih)
+            GuiZSetForNextWidget(gui, -81)
+            GuiImage(gui, 7630 + idx, cellX + (cellW - iw * iconZoom) * 0.5, cellY + 0.5 * scale, entry.icon, 1, iconZoom)
+        end
+        local riskAmt = entry.risk or 0
+        local safeAmt = entry.safe or math.min(entry.amount or 0, fm.safeCap or 10)
+        local topCol = (entry.packFull and riskAmt > 0) and warning or brightCyan
+        local botCol = (entry.safeFull and safeAmt > 0) and brightGold or gold
+        local dx = cellX + (cellW - digitsW) * 0.5
+        local baseDigitId = 19200 + (idx - 1) * 64
+        draw3Digits(baseDigitId, dx, cellY + 10.5 * scale, riskAmt, topCol, hasBackpack and 0.68 or 0.40)
+        draw3Digits(baseDigitId + 32, dx, cellY + 16.5 * scale, safeAmt, botCol, 0.68)
+        if cellHover then
+            local tierStr = entry.isMeta and tr("超材料", "Metamaterial") or tr("通常材料", "Standard material")
+            local packLine = hasBackpack
+                and string.format(tr("上 · 背包（风险）：%d / %d", "Top · Backpack (at risk): %d / %d"), riskAmt, fm.backpackCap)
+                or tr("上 · 背包（风险）：0 / 0（未装备背包）", "Top · Backpack (at risk): 0 / 0 (no pack)")
+            local safeLine = string.format(tr("下 · 安全箱（保底）：%d / %d", "Bottom · Secure case (safe): %d / %d"), safeAmt, fm.safeCap or 10)
+            local sumLine = string.format(tr("随身合计：%d / %d · 藏身处库存：%d", "Carried: %d / %d · Hideout stock: %d"),
+                entry.amount or 0, fm.totalCap or 10, entry.stock or 0)
+            local riskVal = riskAmt * (entry.sellPrice or 0)
+            local tailLine = riskVal > 0
+                and string.format(tr("此项风险估值：%d 金 · 抵达存取点自动入库", "At-risk value: %d g · Auto-deposited at Hideout"), riskVal)
+                or tr("抵达任意藏身处存取点自动入库", "Auto-deposited at any Hideout access point")
+            hoverTip = { entry.name .. " · " .. tierStr, packLine, safeLine, sumLine, tailLine }
+        end
+    end
+    return matBoxH, hoverTip, fm.safeCap or 10
+end
+
 local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layout,pw,ph,popupHeight,collapsed,bottomY)
     local frame = GameGetFrameNum()
     local fresh = last_case_frame ~= frame - 1
@@ -1809,6 +2329,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             local bpBoxH = bpRows > 0 and (bpRows * qh + 4) or 16
             local bpFrameCol = bpRows > 0 and dmz.colors.accentCyan or dmz.colors.lineSteel
             local bpRail = bpRows > 0 and railChars({"背", "包"}, {"B", "P"}) or railChars({"背"}, {"B"})
+            local safeMatCap = (model.fieldMaterials and model.fieldMaterials.safeCap) or 10
             dmz.zoneBox(gui, 5140, ox + boxPadX * scale, oy + curY * scale, boxW * scale, bpBoxH * scale,
                 railW * scale, bpFrameCol, bpRail, bpFrameCol, scale, -80)
             if bpRows > 0 then
@@ -1829,17 +2350,22 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 GuiZSetForNextWidget(gui, -81)
                 tint(muted)
                 GuiText(gui, ox + (contentX + (boxW - railW - 6) * 0.5) * scale - htw * 0.5,
-                    oy + (curY + bpBoxH * 0.5) * scale - hth * 0.5, hintText, hintScale)
+                    oy + (curY + 8) * scale - hth * 0.5, hintText, hintScale)
                 if mx >= ox + boxPadX * scale and mx < ox + (boxPadX + boxW) * scale
-                    and my >= oy + curY * scale and my < oy + (curY + bpBoxH) * scale then
+                    and my >= oy + curY * scale and my < oy + (curY + 16) * scale then
                     reservedHoverTip = {
                         tr("战术背包（未装备）", "Tactical backpack (Unequipped)"),
-                        tr("在工坊「装备」页合成 1~3 级背包后，拖入右下角「背包」槽展开 12~24 格。", "Craft Tier 1-3 backpacks in Workshop > Equipment and equip in the Pack slot for 12-24 slots."),
-                        tr("模组物品拾取时优先进入背包，触发救援或死亡时连同包内物资掉落。", "Mod pickups prioritize backpack first. Dropped with contents on rescue or death."),
+                        tr("在工坊「装备」页合成 1~3 级背包后，拖入右下角「背包」槽展开 12~24 格并扩容材料上限。", "Craft Tier 1-3 backpacks in Workshop > Equipment for 12-24 slots and extra material capacity."),
+                        string.format(tr("当前安全箱保底材料额度：每类 %d 件（死亡与救援不掉落）。", "Current safe-case material quota: %d per material (never drops)."), safeMatCap),
                     }
                 end
             end
             curY = curY + bpBoxH + 3
+
+            -- 2) Between Backpack & Secure Case: Always-visible 8-material bar (4x2: single icon + dual stacked counts)
+            local matBoxH, matTip = NHUI._drawFieldMaterials(model, ox, oy, curY, boxPadX, boxW, railW, contentX, scale, mx, my, tr)
+            if matTip then reservedHoverTip = matTip end
+            curY = curY + matBoxH + 3
         end
 
         -- 2) Middle: Secure Case (6 columns x 1~2 visible rows, amber-gold hairline frame + vertical side rail)
@@ -2121,26 +2647,34 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
             GuiTooltip(gui,sortLabel,(bulk or essences) and tr("按库存量从多到少排列","Sort by amount, highest first")
                 or tr("同类物品排在一起，空格移到末尾","Group similar items and move empty slots to the end"))
-            if warehouse_tab=="containers" or warehouse_tab=="spell" or warehouse_tab=="wand" or warehouse_tab=="supplies" then
+            if warehouse_tab=="containers" or warehouse_tab=="spell" or warehouse_tab=="wand" or warehouse_tab=="supplies" or warehouse_tab=="industrial" then
                 local spellTab=warehouse_tab=="spell"
                 local wandTab=warehouse_tab=="wand"
                 local supplies=warehouse_tab=="supplies"
-                local enabled=supplies or model.salvage_enabled
+                local indTab=warehouse_tab=="industrial"
+                local enabled=supplies or indTab or model.salvage_enabled
                 if not enabled or dismantle_mode~=warehouse_tab then dismantle_mode=false end
-                local caption=(dismantle_mode and "[x] " or "[ ] ")..(supplies and tr("快售／转化","Sell / convert")
+                local caption=(dismantle_mode and "[x] " or "[ ] ")..(indTab and tr("快售","Quick sell")
+                    or supplies and tr("快售／转化","Sell / convert")
                     or wandTab and tr("快速拆解","Quick dismantle") or spellTab and tr("快速提取","Quick extract") or tr("存放并拆解","Store and dismantle"))
                 local x=left+6*scale
-                local buttonScale=math.min(scale,(sortX-x-5*scale)/GuiGetTextDimensions(gui,caption))
+                local maxQuickW=indTab and math.min((sortX-x)*0.42,GuiGetTextDimensions(gui,caption,scale)) or (sortX-x-5*scale)
+                local buttonScale=math.min(scale,maxQuickW/math.max(1,GuiGetTextDimensions(gui,caption)))
                 tint(enabled and (dismantle_mode and green or white) or muted)
                 if GuiButton(gui,7081,x,footerY,caption,buttonScale) and enabled and not drag then
                     dismantle_mode=not dismantle_mode and warehouse_tab
                     salvage_target=nil
                 end
-                GuiTooltip(gui,caption,supplies and tr("左键出售普通消耗品，或将风暴产物转为资源。按住 Shift 处理整组。","Click to sell a supply or convert a storm product to resources. Hold Shift for the stack.")
+                GuiTooltip(gui,caption,indTab and tr("左键出售单件工业品，按住 Shift 出售整组。右键可查看拆解选项。","Click to sell 1 industrial item, Shift-click for stack. Right-click to dismantle.")
+                    or supplies and tr("左键出售普通消耗品，或将风暴产物转为资源。按住 Shift 处理整组。","Click to sell a supply or convert a storm product to resources. Hold Shift for the stack.")
                     or model.salvage_enabled and (wandTab and tr("左键拆解整杖和其中的法术。","Click to dismantle the wand and its spells.")
                         or spellTab and tr("左键提取整叠法术；失效法术也会被回收。","Click to extract a stack, including incompatible spells.")
                         or tr("左键存入可用物料，丢弃未加载物料，并拆解空壳。","Click to store usable contents, discard unloaded materials and dismantle the shell."))
                     or tr("需要先建造拆解台","Build the dismantling station first"))
+                if indTab then
+                    local sellAllX=x+GuiGetTextDimensions(gui,caption,buttonScale)+4*scale
+                    NHUI._drawIndustrialSellAll(model,sellAllX,sortX,footerY,scale,tr,drag,dispatch)
+                end
                 local risk=dismantle_mode and (quick_check_pending(warehouse_tab,model) and tr("等待检查库存","Checking stored items")
                     or spellTab and model.hasMissingSpells and tr("失效法术将直接拆解","Incompatible spells will be dismantled")
                     or wandTab and model.hasMissingWands and tr("失效魔杖及法术将直接拆解","Incompatible wands and spells will be dismantled")
@@ -2289,7 +2823,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
 
     local slotBoxes={}
     local popupBoxes={}
-    local directBox
+    local directBox, directClicked
     local cursorInPopup = popupBounds and mx >= popupBounds.x and mx < popupBounds.x + popupBounds.w
         and my >= popupBounds.y and my < popupBounds.y + popupBounds.h
     for i,v in ipairs(slots) do
@@ -2302,7 +2836,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         else
             GuiImage(gui, 1000+i, v.x, v.y, dmz.slotSprite, 0.92, scale)
         end
-        local isHov, bx, by, bw, bh = dragEngine.probePrevious(gui, v.x, v.y, cellW, cellH, mx, my, rawMx, rawMy)
+        local isHov, bx, by, bw, bh, isClicked = dragEngine.probePrevious(gui, v.x, v.y, cellW, cellH, mx, my, rawMx, rawMy)
         local occluded = cursorInPopup and not v.popupSlot
         local box = {
             x=bx, y=by, w=bw, h=bh,
@@ -2317,7 +2851,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         end
         if not occluded then
             slotBoxes[#slotBoxes+1] = box
-            if isHov then directBox = box end
+            if isHov then directBox, directClicked = box, isClicked end
         end
     end
     if popupPanelBox then boxes[#boxes+1] = popupPanelBox end
@@ -2328,8 +2862,15 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
     local hovered, hoverBox
     if directBox then
         hovered, hoverBox = directBox.slot, directBox
+        boxes.directSlot, boxes.directRawX, boxes.directRawY = directBox.slot, rawMx, rawMy
     else
         hovered, hoverBox = slot_at(boxes, mx, my)
+        if not hovered or hovered.key == "native" then
+            local rawHov, rawBox = slot_at(boxes, rawMx, rawMy)
+            if rawHov and rawHov.key == "native" then
+                hovered, hoverBox = rawHov, rawBox
+            end
+        end
         if hovered and hovered.key == "native" then directBox = hoverBox end
     end
     last_inventory_layout=boxes
@@ -2345,11 +2886,17 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             local source=use_source(hovered)
             if same_use(source,prepared) then
                 if source.preview then
-                    salvage_target={id=source.storedId,kind=source.kind,slot=source.slot,mode="collectible",returnToStash=true}
+                    local mode=(NHVitalPickups and NHVitalPickups.types[source.kind]) and "vital" or "collectible"
+                    salvage_target={id=source.storedId,kind=source.kind,slot=source.slot,mode=mode,returnToStash=true}
                     workshop_folded,folded=false,true
                 else pending_use=source end
             end
         end
+    elseif hovered and not hovered.dismantle and hovered.key=="warehouse" and hovered.view
+        and NHIndustrialGoods and NHIndustrialGoods.types[hovered.kind]
+        and not fresh and not drag and InputIsMouseButtonJustDown(2) then
+        salvage_target={id=hovered.entity,kind=hovered.kind,slot=hovered.safeSlot,mode="industrial",returnToStash=true}
+        workshop_folded,folded=false,true
     elseif hovered and not hovered.dismantle and hovered.key=="warehouse" and hovered.view
         and not NHRedRelics.types[hovered.kind] and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand")
         and not fresh and not drag and InputIsMouseButtonJustDown(2) then
@@ -2365,7 +2912,12 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         workshop_folded,folded=false,true
     end
     if hovered and hovered.dismantle then
-        if warehouse_tab=="supplies" and not fresh and not drag then
+        if warehouse_tab=="industrial" and not fresh and not drag then
+            if NHIndustrialGoods and NHIndustrialGoods.types[hovered.kind] and InputIsMouseButtonJustDown(1) then
+                dispatch("industrial_trade",{mode="sell",kind=hovered.kind,slot=hovered.safeSlot,id=hovered.entity,
+                    quantity=NHUI.shiftDown() and "all" or 1})
+            end
+        elseif warehouse_tab=="supplies" and not fresh and not drag then
             local q=hovered.view.trade
             if q and InputIsMouseButtonJustDown(1) then
                 dispatch("supply_trade",{kind=hovered.kind,slot=hovered.safeSlot,id=hovered.entity,count=q.count,remaining=q.remaining,
@@ -2386,6 +2938,9 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     expected=view.spellCompat or view.missingMaterials,revision=model.profile_revision or model.revision})
             end
         end
+    elseif not fresh and not drag and model.mode=="case" and NHUI.shiftDown() and quick_source(hovered)
+        and hovered.key~="native" and (InputIsMouseButtonJustDown(1) or directClicked) and not model.quickHandled then
+        dispatch("quick_transfer", hovered)
     elseif not fresh and InputIsMouseButtonJustDown(1) and hovered and hovered.kind and hovered.kind~="reserved"
         and not (model.mode=="case" and NHUI.shiftDown() and quick_source(hovered)) then
         drag={source=hovered,gunId=model.gunId,revision=model.revision,pouchId=model.pouchId,walletId=model.walletId,chainId=model.chainId,x=mx,y=my}
@@ -2423,8 +2978,10 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             return
         end
         local storm=stormProducts.types[source.kind]
-        if (NHMedkits.capacity(source.kind) or foods[source.kind] or bags[source.kind] or guns[source.kind] or turrets[source.kind] or storm) and to_store and (not target.kind or target.kind==source.kind)
-            and (not target.kind or not storm or (target.count or 1)+(from_store and 1 or source.count or 1)<=stormProducts.stackLimit)
+        local ind=NHIndustrialGoods and NHIndustrialGoods.types[source.kind]
+        local cappedLimit=storm and stormProducts.stackLimit or (ind and NHIndustrialGoods.stackLimit)
+        if (NHMedkits.capacity(source.kind) or foods[source.kind] or bags[source.kind] or guns[source.kind] or turrets[source.kind] or storm or ind) and to_store and (not target.kind or target.kind==source.kind)
+            and (not target.kind or not cappedLimit or (target.count or 1)+(from_store and 1 or source.count or 1)<=cappedLimit)
             and (not target.kind or not guns[source.kind] or
                 gunCatalog.canCombine(guns[source.kind],source.remaining,target.remaining))
             and (not target.kind or not NHMedkits.capacity(source.kind) or NHMedkits.canCombine(source.kind,NHMedkits.charges(source),NHMedkits.charges(target)))
@@ -2448,7 +3005,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         end
         if NHFirearms.items[source.kind] and not NHFirearms.packs[source.kind] and from_store and to_store and not target.kind
             and (free_grid or warehouse_tab==NHStore.category(source.kind)) then return "move_firearm",source,target.safeSlot end
-        if (source.kind=="relic" or source.kind=="relic_chain" or source.kind=="tablet" or source.kind=="native_valuable" or NHRedRelics.types[source.kind]) and from_store and to_store and not target.kind
+        if (source.kind=="relic" or source.kind=="relic_chain" or source.kind=="tablet" or source.kind=="native_valuable" or NHRedRelics.types[source.kind] or (NHVitalPickups and NHVitalPickups.types[source.kind])) and from_store and to_store and not target.kind
             and (free_grid or warehouse_tab==NHStore.category(source.kind)) then return "move_relic",source,target.safeSlot end
         if source.kind=="summon_card" then
             local accepts=not target.kind or (target.kind=="summon_card" and NHCompanions.canStack(target,source))
@@ -2540,7 +3097,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
             if target.key~="native" then return "cancel_native",source end
         elseif target.key=="native" and not target.entity then
-            if NHTacticalWeapons.isTacticalWeapon(source.kind) then return end
+            if NHTacticalWeapons.isTacticalWeapon(source.kind) or (NHVitalPickups and NHVitalPickups.types[source.kind]) then return end
             local lane=NHFirearms.lane(source.kind)
             if target.lane~=lane then return end
             if source.key=="perk" then return "unequip_perk",target,source.perkSlot,source.entity end
@@ -2662,6 +3219,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 GuiText(gui,v.x+5*scale,v.y+3*scale,"...",scale)
             elseif v.kind then
                 local dimmed = source and dragEngine.sameSlot(source, v)
+                NHUI._drawSlotRarity(i, v, cellW, cellH, scale, zBadge)
                 sprite(v, 2000+i, v.x+qw*scale/2, v.y+qh*scale/2, dimmed and 0.32 or 1, zSprite)
             elseif v.watermark then
                 local ws = math.min(0.62 * scale, (qw - 3) * scale / math.max(1, GuiGetTextDimensions(gui, v.watermark)))
@@ -2756,6 +3314,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 end
             end
         end
+    elseif model.nearLoot then
+        crateHoverTip = NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, my, rawMx, rawMy, fresh, source, dispatch, sprite, corner_label, slot_uses, item_details)
     end
 
     local tip=stock_tip or crateHoverTip or reservedHoverTip
@@ -2763,12 +3323,14 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         if source.key~="native" then sprite(source,3000,mx,my,0.96,-91,1.08) end
         local action = resolved and resolved.action
         local st = resolved and resolved.state
-        tip={action=="reject_relic" and tr("无法装入这个遗物插槽","Cannot place in this relic socket")
-            or st=="swap" and tr("松开互换位置","Release to swap")
-            or st=="stack" and tr("松开合并堆叠","Release to stack")
-            or st=="place" and tr("松开放置","Release to place")
-            or st=="invalid" and tr("槽位不兼容","Incompatible slot")
-            or tr("拖至高亮格 · 右键取消","Drag to target · RMB cancel")}
+        if source.key~="native" or resolved or (hovered and hovered.key~="native") then
+            tip={action=="reject_relic" and tr("无法装入这个遗物插槽","Cannot place in this relic socket")
+                or st=="swap" and tr("松开互换位置","Release to swap")
+                or st=="stack" and tr("松开合并堆叠","Release to stack")
+                or st=="place" and tr("松开放置","Release to place")
+                or st=="invalid" and tr("槽位不兼容","Incompatible slot")
+                or tr("拖至高亮格 · 右键取消","Drag to target · RMB cancel")}
+        end
     elseif hovered and hovered.key=="native" and model.masteryText then
         local mastery=model.masteryText(hovered.kind)
         if mastery then hoverTips.nativeRow(mastery,hoverBox,sw,sh,scale) end
@@ -2793,6 +3355,15 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 tip[#tip+1]=hovered.view.wand_salvage_ready and tr("左键拆解整杖","Click to dismantle the entire wand")
                     or hovered.view.wand_salvage_reason or (hovered.view.wand_yields and tr("资源库存空间不足","Resource storage full"))
                     or tr("当前无法拆解","Dismantling unavailable")
+            elseif warehouse_tab=="industrial" then
+                local def=NHIndustrialGoods and NHIndustrialGoods.types[hovered.kind]
+                if def then
+                    local all=NHUI.shiftDown()
+                    local cnt=hovered.count or 1
+                    local n=all and cnt or 1
+                    tip[#tip+1]=string.format(tr("左键出售 %d 件 · +%d 金","Click to sell %d · +%dg"),n,def.sellPrice*n)
+                    if cnt>1 then tip[#tip+1]=tr("按住 Shift 出售整组","Hold Shift to sell stack") end
+                end
             elseif warehouse_tab=="supplies" then
                 local q=hovered.view.trade
                 if q then
@@ -2818,8 +3389,17 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             elseif hovered.view.quick_materials_unknown then tip[#tip+1]=tr("暂时无法检查物料","Material check unavailable")
             elseif hovered.view.quick_materials_fit==false then tip[#tip+1]=tr("物料库空间不足","Material storage full")
             elseif hovered.view.missingMaterials then tip[#tip+1]=tr("左键丢弃未加载物料，保留其余物料并拆壳","Click to discard unloaded contents, store the rest and dismantle")
-            elseif hovered.view.salvage_yield then tip[#tip+1]=tr("左键存放并拆解 · 容器碎片 +1","Click to store and dismantle · +1 container scrap")
+            elseif hovered.view.salvage_yield then
+                local mBonus=hovered.view.salvage_matrix_bonus or 0
+                local mTail=hovered.view.salvage_matrix_target and (mBonus>0 and tr(" · 炼金基质 +1！"," · +1 matrix!")
+                    or string.format(tr(" · 基质 %d/%d"," · matrix %d/%d"),(hovered.view.salvage_matrix_progress or 0)+1,hovered.view.salvage_matrix_target)) or ""
+                local prefix=hovered.view.store_contents and tr("左键存放并拆解 · ","Click to store and dismantle · ") or tr("左键拆解 · ","Click to dismantle · ")
+                tip[#tip+1]=prefix..hovered.view.salvage_name.." +"..hovered.view.salvage_yield..mTail
             else tip[#tip+1]=tr("此物品无法拆解","This item cannot be dismantled") end
+        elseif hovered.key=="warehouse" and NHIndustrialGoods and NHIndustrialGoods.types[hovered.kind] then
+            tip[#tip+1]=tr("右键打开出售／拆解面板","Right-click to sell or dismantle")
+        elseif hovered.key=="warehouse" and NHVitalPickups and NHVitalPickups.types[hovered.kind] then
+            tip[#tip+1]=tr("右键立即激活 · Shift + 右键预览分解","Right-click to activate · Shift + right-click to preview dismantling")
         elseif hovered.key=="warehouse" and NHRedRelics.types[hovered.kind] then
             tip[#tip+1]=tr("Shift + 右键预览拆解","Shift + right-click to preview dismantling")
         elseif hovered.key=="warehouse" and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand") then
@@ -3261,6 +3841,7 @@ function NHUI.draw(model, dispatch)
         if a.menu then drawModeWheel(a,sw,sh,tr) end
     end
     local shieldLabelRight=model.shield and draw_shield(model.shield,sw)
+    if model.backpackValue~=nil then NHUI._drawBackpackValue(model.backpackValue,sw,tr) end
     if model.rescue then draw_rescue(model.rescue,sw,tr,shieldLabelRight) end
     if model.fission then draw_fission(model.fission,sw,tr,shieldLabelRight) end
     if model.crateCompass and not model.open then draw_crate_compass(model.crateCompass,sw,tr,shieldLabelRight,model.fission~=nil) end
@@ -3300,8 +3881,9 @@ function NHUI.draw(model, dispatch)
             draw_surgery(model.surgery,tr,x+5,y+1,w-10,1)
             return
         end
-        if not model.near and not model.remote_linked and not model.nearCrate then return end
+        if not model.near and not model.remote_linked and not model.nearCrate and not model.nearLoot then return end
         local caption = model.nearCrate and tr("遗落战备箱 · 打开物品栏取回","Lost loadout crate · Open inventory to recover")
+            or model.nearLoot and ((model.nearLoot.name or tr("容器","Container"))..tr(" · 按 Tab 搜索"," · Press Tab to search"))
             or model.travel and model.travel.rows and tr("旅行终端 · 打开物品栏","Travel terminal · Open inventory")
             or model.landmarkName and tr(unpack(model.landmarkName))..tr(" · 打开物品栏"," · Open inventory")
             or model.remote_linked and tr("小型终端 · 打开物品栏","Small terminal · Open inventory")
@@ -3330,11 +3912,12 @@ function NHUI.draw(model, dispatch)
         local bpCap=model.backpackCapacity or 0
         local bpRows=bpCap>0 and math.min(4,math.ceil(bpCap/case_columns)) or 0
         local bpBoxH=bpRows>0 and (bpRows*qh+4) or 16
+        local matBoxH=26
         local contentW=math.max(case_columns*qw+9,61+4+3*qw+4)
         pw=10+1+4+contentW+2+8
         local hdrH=model.surgery and 15 or 12
-        -- Header(12) + Backpack(16 or rows*qh+4) + 3 + Safe6xN(rows*qh+4) + 3 + Weapons&Gear2x3(2*qh+3+4) + 4
-        ph=hdrH+bpBoxH+3+(rows*qh+4)+3+(2*qh+7)+4
+        -- Header(12) + Backpack(16 or rows*qh+4) + 3 + Materials8x1(26) + 3 + Safe6xN(rows*qh+4) + 3 + Weapons&Gear2x3(2*qh+3+4) + 4
+        ph=hdrH+bpBoxH+3+matBoxH+3+(rows*qh+4)+3+(2*qh+7)+4
     elseif model.mode=="case" then
         local rows=math.min(case_rows,math.max(1,math.ceil(model.capacity/case_columns)))
         local cols=math.min(case_columns,math.max(4,model.capacity))

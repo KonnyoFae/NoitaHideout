@@ -19,12 +19,12 @@ end
 F.staffModes=F.modeList("battle_staff")
 F.bowModes=F.modeList("hunting_bow")
 
-local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,gold)
+local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,gold,rigRes,packRes)
     local art="mods/noita_hideout/files/items/"
-    local rig={zh=zh.."弹挂",en=en.." ammo rig",icon=art..rigId..".png",capacity=capacity,scrap=rigScrap,
+    local rig={zh=zh.."弹挂",en=en.." ammo rig",icon=art..rigId..".png",capacity=capacity,scrap=rigScrap,resources=rigRes,
         noteZh=("携带 %d 点备弹。装备后每拾取累计 10 金补 10 点。"):format(capacity),
         noteEn=("Stores %d ammo points. Every 10 in nugget value adds 10 points."):format(capacity)}
-    local pack={zh=zh.."弹药盒",en=en.." ammo box",icon=art..packId..".png",refill=refill,scrap=packScrap,gold=gold,uses=8,castFrames=120,
+    local pack={zh=zh.."弹药盒",en=en.." ammo box",icon=art..packId..".png",refill=refill,scrap=packScrap,resources=packRes,gold=gold,uses=8,castFrames=120,
         noteZh=("右击使用 2 秒，向已装备的弹挂补入最多 %d 点备弹。每盒 8 次。"):format(refill),
         noteEn=("Use for 2 seconds to supply up to %d points to the equipped rig. Eight uses."):format(refill)}
     F.rigs[rigId],F.packs[packId]=rig,pack
@@ -32,9 +32,12 @@ local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,go
     table.insert(F.order,rigId)
     table.insert(F.order,packId)
 end
-ammoTier("ammo_rig","ammo_pack","基础","Basic",240,120,3,1,10)
-ammoTier("improved_ammo_rig","improved_ammo_pack","进阶","Improved",480,240,6,2,20)
-ammoTier("advanced_ammo_rig","advanced_ammo_pack","高级","Advanced",720,360,9,3,30)
+ammoTier("ammo_rig","ammo_pack","基础","Basic",240,120,3,1,10,
+    {mat_resin=18,mat_metal=18,arcane_scrap=1},{mat_metal=10,mat_bioactive=6})
+ammoTier("improved_ammo_rig","improved_ammo_pack","进阶","Improved",480,240,6,2,20,
+    {mat_resin=30,mat_metal=30,mat_metametal=2,arcane_scrap=2},{mat_metal=18,mat_bioactive=12,arcane_scrap=1})
+ammoTier("advanced_ammo_rig","advanced_ammo_pack","高级","Advanced",720,360,9,3,30,
+    {mat_resin=45,mat_metal=45,mat_metametal=5,arcane_scrap=3},{mat_metal=25,mat_bioactive=16,mat_metametal=1,arcane_scrap=1})
 
 -- Carried entities from earlier saves can retain the original placeholder paths.
 F.legacyIcons={ammo_rig="data/items_gfx/material_backbag.png",ammo_pack="data/items_gfx/pouch.png"}
@@ -45,8 +48,10 @@ function F.recipe(kind)
     if d.magazine then item.rounds,item.mode=d.magazine,1
     elseif d.capacity then item.reserve,item.pointsVersion=0,1
     else item.remaining,item.count=d.uses,4 end
+    local res={}
+    for k,v in pairs(d.resources or {arcane_scrap=d.scrap}) do res[k]=v end
     return {id=kind,zh=d.zh,en=d.en,category=d.magazine and "weapons" or "equipment",
-        inputs={},resources={arcane_scrap=d.scrap},goldCost=d.gold,
+        inputs={},resources=res,goldCost=d.gold,
         durationFrames=60*(d.uses and 4 or d.scrap),item=item,count=item.count,noteZh=d.noteZh,noteEn=d.noteEn}
 end
 function F.migratePoints(node)

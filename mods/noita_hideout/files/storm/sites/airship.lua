@@ -272,6 +272,32 @@ function M.arrive()
     end
 end
 
+function M.markClaimed(box)
+    if not box or box == 0 or not EntityGetIsAlive(box) then return false end
+    local hold=EntityHasTag(box,"nh_ship_cache") and holds[2] or holds[1]
+    local layout=EntityHasTag(box,"nh_steel_fleet_box") and steel or transport
+    local x,y=EntityGetTransform(box)
+    local g=layout.geometry
+    local index=hold==holds[2] and 2 or 1
+    if layout==steel then
+        index=nil
+        for i,slot in ipairs(g.boxes) do
+            if EntityHasTag(box,berthTag(x-slot.x,y-slot.y+g.groundY)) then index=i; break end
+        end
+        if not index then return false end
+    end
+    local point=g.boxes[index]
+    local anchor,ground=x-point.x+g.anchorX,y-point.y+g.groundY
+    local state=locations.shipState(anchor,ground)
+    if state and state<g.empty and not claimed(state,index) then
+        locations.setShip(anchor,ground,state+2^(index-1))
+    end
+    local interact=EntityGetFirstComponentIncludingDisabled(box,"InteractableComponent")
+    if interact then EntityRemoveComponent(box,interact) end
+    setBoxFrame(box,hold,"open")
+    return true
+end
+
 function M.open(player,box)
     if not EntityHasTag(player,"player_unit") then return end
     local interact=EntityGetFirstComponentIncludingDisabled(box,"InteractableComponent")

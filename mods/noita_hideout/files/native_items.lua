@@ -92,7 +92,18 @@ function NHNative.registerTranslations()
         {"nh_travel_blocked","Landing unavailable. Check the departure point.","落点不可用，请在出发处重试。"},
         {"nh_travel_ew_occupied","Cabin terrain or objects remain here. Move them or visit after a storm repair.","此处仍有舱体地形或物件，已保留现场。请移开物件或在风暴维修后再来。"},
         {"nh_travel_rescue_fallback","Mothership unavailable. Diverting to the mines entrance.","母舰暂时无法接收，救援改送矿井入口。"},
-        {"nh_storm_scan_empty","No high-value sites within 2048 px. Intel retained.","2048 像素内未发现可用的高价值地点。本次未消耗情报包。"},
+        {"nh_storm_scan_empty","No high-value facilities within 6000 px. Intel retained.","6000 像素内未发现可用的高价值设施。本次未消耗情报包。"},
+        {"nh_loot_toolbox","Industrial toolbox","工业工具箱"},
+        {"nh_loot_chem_crate","Chemical crate","化工材料箱"},
+        {"nh_loot_med_case","Medical case","医疗应急箱"},
+        {"nh_loot_elec_cabinet","Electronics cabinet","电子机柜"},
+        {"nh_loot_mil_safe","Military safe","军用保险箱"},
+        {"nh_supply_container_industrial","Industrial supply container","工业建材集装箱"},
+        {"nh_supply_container_military","Military supply container","战术军械集装箱"},
+        {"nh_supply_container_medical","Medical supply container","医疗冷链集装箱"},
+        {"nh_supply_container_arcane","Arcane supply container","奥术科研集装箱"},
+        {"nh_supply_container_classified","Classified armored container","绝密装甲集装箱"},
+        {"nh_supply_container_unlock","Press $0 to start unlock countdown","按 $0 启动集装箱解锁"},
         {"nh_hideout_relic_chain","Relic chain","遗物链"},
         {"nh_hideout_relic_chain_desc","Open in the secure case to socket relics.","放入安全箱后打开，装入遗物即可持续生效。"},
         {"nh_card_cat","Cat maiden","猫娘"},
@@ -108,6 +119,7 @@ function NHNative.registerTranslations()
         {"nh_lost_gold_case","Lost gold cache","遗落金匣"},
         {"nh_lost_gold","Recovered gold","遗落黄金"},
         {"nh_lost_loadout_crate","Lost loadout crate","遗落战备箱"},
+        {"nh_vital_pickup_hint","Press $0 to collect (uses directly if full)","按 $0 收取（满包直接使用）"},
         {"nh_companion_field","Companion damage field","同伴伤害领域"},
         {"nh_hideout_meal_grain","Grain regeneration","粮食再生"},
         {"nh_hideout_meal_sugar","Sugar regeneration","糖分快速再生"},
@@ -235,12 +247,18 @@ function NHNative.registerTranslations()
                 "右键补满护盾和弹挂，获得充能器、弹药盒及"..tableName.zh.."的普通随机奖励。"}
         else
             local c=bag.chances
+            local indLineEn=c.industrial and (" Industrial %d%% /"):format(c.industrial) or ""
+            local indLineZh=c.industrial and (" 工业品 %d%% /"):format(c.industrial) or ""
+            local matLineEn=bag.materialBurst and " Plus random mod materials." or ""
+            local matLineZh=bag.materialBurst and " 另附随机模组材料入仓。" or ""
             labels[#labels+1]={"nh_hideout_"..id.."_desc",
-                ("Right-click for %d gold and one supply. Food %d%% / medical %d%% / tool %d%% / injector %d%%. Extra tarot %d%% / companion %d%%."):format(
-                    bag.gold*10,c.food,c.medical,c.tool,c.dose,bag.tarot,bag.card)
+                ("Right-click for %d gold and one item.%s Food %d%% / medical %d%% / tool %d%% / injector %d%%. Extra tarot %d%% / companion %d%%."):format(
+                    bag.gold*10,indLineEn,c.food,c.medical,c.tool,c.dose,bag.tarot,bag.card)
+                    ..matLineEn
                     ..(bag.red and (" Each box independently has a %d%% chance for one extra red relic from the shared pool of six equally likely items, including Dragon King."):format(bag.red) or ""),
-                ("右键开启，获得 %d 金和一件补给。食物 %d%% / 医疗 %d%% / 工具 %d%% / 针剂 %d%%。额外塔罗 %d%% / 同伴卡 %d%%。"):format(
-                    bag.gold*10,c.food,c.medical,c.tool,c.dose,bag.tarot,bag.card)
+                ("右键开启，获得 %d 金和一件物品。%s食物 %d%% / 医疗 %d%% / 工具 %d%% / 针剂 %d%%。额外塔罗 %d%% / 同伴卡 %d%%。"):format(
+                    bag.gold*10,indLineZh,c.food,c.medical,c.tool,c.dose,bag.tarot,bag.card)
+                    ..matLineZh
                     ..(bag.red and ("每盒独立有 %d%% 概率额外获得一件大红，共享池六件等概率，含龙王。"):format(bag.red) or "")}
         end
     end

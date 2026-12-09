@@ -165,15 +165,32 @@ function EntitySetComponentsWithTagEnabled(id, tag, enabled)
 end
 function EntityAddComponent2(id, kind, fields)
     fields = fields or {}
+    if kind == "VariableStorageComponent" and fields.value_int == nil then fields.value_int = 0 end
+    if kind == "VariableStorageComponent" and fields.value_float == nil then fields.value_float = 0 end
+    fields._type = kind
     entities[id].comps[kind .. (fields._tags or "")] = fields
     entities[id].compList = entities[id].compList or {}
     entities[id].compList[#entities[id].compList + 1] = {kind = kind, fields = fields}
     return fields
 end
+function EntityGetAllComponents(id)
+    local out = {}
+    local e = entities[id]
+    if not e or not e.compList then return out end
+    for _, entry in ipairs(e.compList) do
+        if not entry.removed then out[#out + 1] = entry.fields end
+    end
+    return out
+end
+function ComponentGetTypeName(c) return c and c._type or "" end
+function ComponentGetTags(c) return c and c._tags or "" end
 function EntityRemoveComponent(id, c)
     if not entities[id] then return end
     for k, v in pairs(entities[id].comps) do
         if v == c then entities[id].comps[k] = nil end
+    end
+    for _, entry in ipairs(entities[id].compList or {}) do
+        if entry.fields == c then entry.removed = true end
     end
 end
 
@@ -186,7 +203,19 @@ function EntityGetFirstComponentIncludingDisabled(id, kind, tag)
         return invComp
     end
     local e = entities[id]
-    return e and e.comps[kind .. (tag or "")]
+    if not e then return nil end
+    local direct = e.comps[kind .. (tag or "")]
+    if direct then return direct end
+    if e.compList then
+        for _, entry in ipairs(e.compList) do
+            if not entry.removed and entry.kind == kind then
+                if not tag then return entry.fields end
+                local tags = entry.fields._tags or ""
+                if ("," .. tags .. ","):find("," .. tag .. ",", 1, true) then return entry.fields end
+            end
+        end
+    end
+    return nil
 end
 function EntityGetFirstComponent(id, kind, tag)
     return EntityGetFirstComponentIncludingDisabled(id, kind, tag)
@@ -211,8 +240,18 @@ function ComponentSetValue2(c, key, v, y)
         if c == invComp and key == "mActiveItem" then held = v end
     end
 end
-function ComponentObjectGetValue2(c, k, m) return c[k] and c[k][m] or 1 end
+function ComponentObjectGetValue2(c, k, m) return c[k] and c[k][m] end
 function ComponentObjectSetValue2(c, k, m, v) c[k] = c[k] or {}; c[k][m] = v end
+function ComponentObjectGetMembers(c, k) return c and c[k] or {} end
+function ComponentGetMembers(c) return c or {} end
+function EntityGetTags(id)
+    local out = {}
+    local e = entities[id]
+    if e and e.tags then for t in pairs(e.tags) do out[#out + 1] = t end end
+    return table.concat(out, ",")
+end
+function EntitySetName(id, name) if entities[id] then entities[id].name = name end end
+function EntityRefreshSprite() end
 function ComponentHasTag(c, tag) return c.tags and c.tags[tag] or false end
 function ComponentAddTag(c, tag) c.tags = c.tags or {}; c.tags[tag] = true end
 function ComponentRemoveTag(c, tag) if c.tags then c.tags[tag] = nil end end
@@ -235,6 +274,22 @@ function GameShootProjectile(shooter, sx, sy, tx, ty, proj)
     entities[proj].shotTarget = {tx, ty}
     spawnedProjectiles[#spawnedProjectiles + 1] = proj
 end
+function PhysicsBodyIDQueryBodies() return {} end
+function PhysicsBodyIDGetFromEntity() return {} end
+function RaytracePlatforms() return false end
+function RaytraceSurfaces() return false end
+function EntityGetFirstHitboxCenter(id) local e = entities[id]; return e and e.x or 0, e and e.y or 0 end
+function EntityGetInRadiusWithTag(x, y, radius, tag)
+    local out = {}
+    local r2 = (radius or 0) ^ 2
+    for id, e in pairs(entities) do
+        if e.tags and e.tags[tag] then
+            local dx, dy = (e.x or 0) - (x or 0), (e.y or 0) - (y or 0)
+            if dx * dx + dy * dy <= r2 then out[#out + 1] = id end
+        end
+    end
+    return out
+end
 
 function EntityLoad(path, x, y)
     local file = path:match("([^/]+)%.xml$") or path
@@ -252,13 +307,41 @@ function EntityLoad(path, x, y)
     elseif file == "hf_blade" or file == "hf_murasama" or file == "dragon_king" then
         EntityAddTag(next_id, "wand")
         EntityAddTag(next_id, "nh_katana")
-        local dur = file == "dragon_king" and 10 or -1
+        EntityAddTag(next_id, "noita_hideout_katana")
+        local dur = file == "dragon_king" and 90 or -1
         EntityAddComponent2(next_id, "ItemComponent", {item_name = file, ui_sprite = file .. ".png", uses_remaining = dur, is_pickable = true, next_frame_pickable = 0, item_pickup_radius = 16})
         EntityAddComponent2(next_id, "AbilityComponent", {mana = 60, use_gun_script = true})
+        EntityAddComponent2(next_id, "SpriteComponent", {_tags = "enabled_in_hand", image_file = file .. "_sprite.xml", visible = true, z_index = -1.5})
         if file ~= "dragon_king" then
             local magSize = file == "hf_murasama" and 90 or 60
             EntityAddComponent2(next_id, "VariableStorageComponent", {_tags = "nh_magazine", name = file, value_int = magSize, value_float = 1})
         end
+    elseif file == "wand_level_01" then
+        entities[next_id].tags = {wand = true, item = true}
+        EntityAddComponent2(next_id, "ItemComponent", {
+            item_name = "$item_wand", ui_sprite = "data/items_gfx/wands/wand_0001.png", ui_description = "",
+            always_use_item_name_in_ui = false, is_frozen = false, is_identified = true, uses_remaining = -1,
+            is_pickable = true, next_frame_pickable = 0, item_pickup_radius = 16, has_been_picked_by_player = true,
+        })
+        EntityAddComponent2(next_id, "AbilityComponent", {
+            ui_name = "$item_wand", sprite_file = "data/items_gfx/wands/wand_0001.png", use_gun_script = true,
+            click_to_use = true, throw_as_item = false, mana = 100, mana_max = 100, mana_charge_speed = 20,
+            stat_times_player_has_shot = 0, stat_times_player_has_edited = 0, gun_level = 1, never_reload = false,
+            item_recoil_recovery_speed = 15, item_recoil_max = 1, rotate_in_hand = true, rotate_in_hand_amount = 1,
+            rotate_hand_amount = 0.7, current_slot_durability = -1, swim_propel_amount = 0, mReloadFramesLeft = 0,
+            mNextFrameUsable = 0, mReloadNextFrameUsable = 0,
+            gun_config = {actions_per_round = 1, deck_capacity = 4, reload_time = 20, shuffle_deck_when_empty = false},
+            gunaction_config = {fire_rate_wait = 10, spread_degrees = 0, speed_multiplier = 1},
+        })
+        EntityAddComponent2(next_id, "SpriteComponent", {
+            _tags = "item,enabled_in_hand", image_file = "data/items_gfx/wands/wand_0001.png",
+            offset_x = 0, offset_y = 0, rect_animation = "", next_rect_animation = "", visible = true,
+        })
+        EntityAddComponent2(next_id, "HotspotComponent", {_tags = "shoot_pos", ox = 8, oy = 0})
+    elseif file == "katana_field" then
+        EntityAddTag(next_id, "nh_katana_field")
+        EntityAddComponent2(next_id, "VariableStorageComponent", {_tags = "nh_katana_field_clock", value_int = 0, value_float = 0, value_string = "", name = ""})
+        EntityAddComponent2(next_id, "SpriteComponent", {_tags = "nh_katana_boundary", special_scale_x = 1, special_scale_y = 1})
     elseif NHGuns and NHGuns.types[file] then
         local g = NHGuns.types[file]
         if g.muzzle then
@@ -691,6 +774,7 @@ do
     function InputIsMouseButtonJustDown(b) return b == 1 and mJustDown end
     function InputIsMouseButtonJustUp(b) return b == 1 and mJustUp end
 
+    local prevNHUI = NHUI
     local dragEngine = dofile("mods/noita_hideout/files/ui_drag.lua")
     dragEngine.resetCalibration()
     dofile("mods/noita_hideout/files/ui.lua")
@@ -762,6 +846,7 @@ do
     res = step(multiBay.x + 15, multiBay.y + 6, "release")
     assert(res and res.action == "open_container" and res.req.container == "gear" and res.req.safeSlot == 8 and res.req.entity == 701,
         "Clicking equipped firearm in Multi-role Weapon Bay must open Gun Attachments with container='gear'")
+    NHUI = prevNHUI
 end
 print("7. Live DMZ wide weapon bays (drag-to-equip, vanilla rejection, gear attachment click) passed.")
 
@@ -927,4 +1012,260 @@ do
     assert(#spawnedProjectiles == beforeShot + 1, "Tactical tool (derringer) must fire normally in Casting Mode after Tactical Mode")
 end
 print("8. 0.57.2 regressions (wheel echo dedup, 360° support rotation, zero tool bleed-through) passed.")
+
+-- 9. Wand editing regression: NEVER spam Inventory2Component.mForceRefresh = true across frames!
+-- Continuous mForceRefresh=true aborts Noita's vanilla spell-drag inside wands on the very next frame.
+do
+    boot()
+    local function make_wand(slotX)
+        local w = EntityCreateNew("vanilla_wand_" .. slotX)
+        EntityAddTag(w, "wand")
+        EntityAddComponent2(w, "ItemComponent", {item_name = "wand", ui_sprite = "wand.png", slotX = slotX, slotY = 0})
+        EntityAddComponent2(w, "AbilityComponent", {use_gun_script = true, click_to_use = true, throw_as_item = false, mNextFrameUsable = 0})
+        EntityAddChild(quick, w)
+        return w
+    end
+    local wand1 = make_wand(0)
+    local wand2 = make_wand(1)
+    held = wand1
+    local s = state()
+    s.weaponMulti = {id = s.nextItemId, item = {kind = "scatter_revolver", name = "$nh_hideout_scatter_revolver", icon = NHFirearms.items.scatter_revolver.icon, rounds = 36, mode = 1}}
+    s.nextItemId = s.nextItemId + 1
+    assert(NHStore.commit(s))
+    reloadProfile()
+
+    local refreshCount = 0
+    local origSet = ComponentSetValue2
+    ComponentSetValue2 = function(c, key, v, y)
+        if c == invComp and key == "mForceRefresh" and v == true then
+            refreshCount = refreshCount + 1
+        end
+        return origSet(c, key, v, y)
+    end
+
+    -- 9a. Casting Mode (Tactical Mode OFF): 10 frames gameplay + 10 frames Tab open -> ZERO mForceRefresh!
+    assert(not NHTactical.isActive())
+    inventory_open = false
+    for _ = 1, 10 do tick() end
+    assert(refreshCount == 0, "Casting Mode gameplay must NEVER write mForceRefresh=true (got " .. refreshCount .. ")")
+
+    inventory_open = true
+    for _ = 1, 10 do tick(nil, nil, nil, "left") end
+    assert(refreshCount == 0, "Casting Mode wand editing (Tab open) must NEVER write mForceRefresh=true (got " .. refreshCount .. ")")
+    assert(controls.mButtonDownLeftClick == true and controls.mButtonDownFire == true,
+        "Casting Mode wand editing must NOT suppress vanilla LeftClick/Fire drag state")
+    inventory_open = false
+    tick() -- Frame closes panel cleanly
+
+    -- 9b. Tactical Mode ON -> open Tab -> restore runs ONCE on frame 0, then ZERO mForceRefresh across frames 1..10!
+    tick(20) -- Enter Tactical Mode
+    assert(NHTactical.isActive())
+    refreshCount = 0
+    inventory_open = true
+    tick() -- Frame 0 of Tab opening: restores vanilla hand once
+    assert(refreshCount == 1, "Opening Tab from Tactical Mode should restore vanilla hand exactly ONCE (got " .. refreshCount .. ")")
+
+    refreshCount = 0
+    for _ = 1, 10 do tick(nil, nil, nil, "left") end
+    assert(refreshCount == 0, "Subsequent frames with Tab open in Tactical Mode must NEVER spam mForceRefresh (got " .. refreshCount .. ")")
+    assert(controls.mButtonDownLeftClick == true and controls.mButtonDownFire == true,
+        "Tactical Mode with Tab open must NOT suppress vanilla wand-spell LeftClick/Fire dragging")
+
+    -- Switching vanilla wand while Tab is open must be respected when Tab closes!
+    held = wand2
+    inventory_open = false
+    tick() -- Close Tab (panel closes on post-update)
+    tick() -- Resume Tactical Mode -> adopts wand2 as savedVanillaItem
+    assert(held == wand2, "Closing Tab must preserve the vanilla wand selected while editing wands")
+    tick(20) -- Exit Tactical Mode -> restores wand2
+    assert(not NHTactical.isActive() and held == wand2, "Exiting Tactical Mode must restore the updated vanilla wand")
+
+    ComponentSetValue2 = origSet
+end
+print("9. Wand editing regression (zero mForceRefresh spam in Casting & Tactical Mode) passed.")
+
+-- 10. Katana Tactical Mode regression: back-layer sheath pose + Zandatsu (Blade Mode) & stasis dash!
+do
+    boot()
+    EntityAddComponent2(player, "SpriteComponent", {_tags = "character", z_index = 0.6})
+    local wand = EntityCreateNew("vanilla_wand_k")
+    EntityAddTag(wand, "wand")
+    EntityAddComponent2(wand, "ItemComponent", {item_name = "wand", ui_sprite = "wand.png", slotX = 0, slotY = 0})
+    EntityAddComponent2(wand, "AbilityComponent", {use_gun_script = true, click_to_use = true, throw_as_item = false, mNextFrameUsable = 0})
+    EntityAddChild(quick, wand)
+    held = wand
+
+    local s = state()
+    s.weaponMulti = {id = s.nextItemId, item = NHKatanas.item("hf_blade")}
+    s.nextItemId = s.nextItemId + 1
+    s.gearShield = {id = s.nextItemId, item = {kind = "shield_basic", name = "$nh_hideout_shield_basic", icon = NHShields.types.shield_basic.icon, charge = 2 * NHShields.cell, repair = 0, delay = 0}}
+    s.nextItemId = s.nextItemId + 1
+    assert(NHStore.commit(s))
+    reloadProfile()
+
+    -- Enter Tactical Mode with hf_blade
+    tick(20)
+    assert(NHTactical.isActive() and NHTactical.activeBay() == "weaponMulti")
+    local blade = assert(NHTactical.activeWeapon(player))
+    assert(EntityHasTag(blade, "nh_tactical_held") and EntityHasTag(blade, "noita_hideout_katana"))
+    assert(held == wand and held ~= blade, "mActiveItem remains vanilla wand while katana is nh_tactical_held")
+
+    -- Verify katana_visual mounted the blade behind player's body (z_index > 0.6) and hid front sprite!
+    local frontSprite = assert(EntityGetFirstComponentIncludingDisabled(blade, "SpriteComponent", "enabled_in_hand"))
+    assert(frontSprite.visible == false, "Katana front SpriteComponent must stay hidden while posed on back")
+    local mounts = EntityGetAllChildren(blade, "nh_katana_mount")
+    assert(#mounts == 1, "Katana must have nh_katana_mount back-layer child")
+    local mountSprite = assert(EntityGetFirstComponentIncludingDisabled(mounts[1], "SpriteComponent"))
+    assert(mountSprite.z_index > 0.6, "Katana mount must render BEHIND player body (z_index > 0.6, got " .. tostring(mountSprite.z_index) .. ")")
+
+    -- Run the real katana_visual_tick.lua on nh_tactical_held -> must NOT kill nh_katana_mount or expose front sprite!
+    local prevUpdated = GetUpdatedEntityID
+    GetUpdatedEntityID = function() return blade end
+    dofile("mods/noita_hideout/files/katana_visual_tick.lua")
+    GetUpdatedEntityID = prevUpdated
+    assert(EntityGetIsAlive(mounts[1]), "katana_visual_tick.lua MUST NOT kill nh_katana_mount on nh_tactical_held!")
+    assert(frontSprite.visible == false, "katana_visual_tick.lua MUST NOT unhide front sprite in Tactical Mode!")
+
+    -- Opening Tab hides nh_katana_mount cleanly; closing Tab re-mounts behind back
+    inventory_open = true
+    tick()
+    assert(#(EntityGetAllChildren(blade, "nh_katana_mount") or {}) == 0, "Opening Tab must hide nh_katana_mount")
+    inventory_open = false
+    tick()
+    tick()
+    assert(#(EntityGetAllChildren(blade, "nh_katana_mount") or {}) == 1, "Closing Tab must restore nh_katana_mount")
+
+    -- Hold RMB for 36 frames (0.6s) -> Zandatsu / Blade Mode MUST activate, spend 0.5 shield cell, and stay active!
+    local katanaField = dofile("mods/noita_hideout/files/katana_field.lua")
+    local chargeBefore = state().gearShield.item.charge
+    for i = 1, 38 do
+        tick(nil, nil, nil, "right")
+    end
+    assert(model and model.katana and model.katana.plunder and model.katana.plunder > 0,
+        "Holding RMB 0.6s with hf_blade in Tactical Mode MUST activate Zandatsu / Blade Mode!")
+    assert(state().gearShield.item.charge < chargeBefore, "Blade Mode must spend half a shield cell")
+    local activeFields = EntityGetWithTag("nh_katana_field")
+    assert(#activeFields == 1 and katanaField.active(activeFields[1]), "Katana field must stay active for nh_tactical_held!")
+    -- Simulate separate-VM katana_field_tick.lua ticking on subsequent frames
+    for _ = 1, 5 do
+        tick()
+        katanaField.tick(activeFields[1])
+        assert(katanaField.active(activeFields[1]), "Blade Mode field must NOT cancel during Tactical Mode ticks!")
+    end
+    -- Right-click press exits Blade Mode cleanly
+    tick(nil, nil, nil, "right")
+    assert(not katanaField.active(activeFields[1]), "Second RMB press must exit Blade Mode")
+
+    -- Dragon King in Tactical Mode: LMB 18f short stasis + RMB 36f Blade Mode + Q exit cancels field
+    s = state()
+    s.weaponMulti = {id = s.nextItemId, item = NHKatanas.item("dragon_king")}
+    s.nextItemId = s.nextItemId + 1
+    assert(NHStore.commit(s))
+    reloadProfile()
+    tick(20) -- Enter Tactical Mode with dragon_king
+    assert(NHTactical.isActive())
+    local dk = assert(NHTactical.activeWeapon(player))
+    assert(EntityHasTag(dk, "nh_tactical_held"))
+    for _ = 1, 20 do tick(nil, nil, nil, "left") end
+    assert(model and model.katana and model.katana.stasis and model.katana.stasis > 0,
+        "Holding LMB with dragon_king in Tactical Mode must open short stasis field")
+    tick() -- release LMB -> dash & close short stasis
+    for _ = 1, 38 do tick(nil, nil, nil, "right") end
+    assert(model and model.katana and model.katana.plunder and model.katana.plunder > 0,
+        "Holding RMB with dragon_king in Tactical Mode must activate Blade Mode")
+    assert(ComponentGetValue2(EntityGetFirstComponentIncludingDisabled(dk, "ItemComponent"), "uses_remaining") == 89,
+        "Dragon King Blade Mode must spend 1 durability (90 -> 89)")
+    local dkField = assert(EntityGetWithTag("nh_katana_field")[1])
+    assert(katanaField.active(dkField))
+    tick() -- release RMB
+    tick(20) -- Q -> exit Tactical Mode must immediately terminate Blade Mode field!
+    assert(not NHTactical.isActive() and not katanaField.active(dkField),
+        "Exiting Tactical Mode must immediately deactivate katana Blade Mode field")
+end
+print("10. Katana Tactical Mode regression (back-sheath pose, visual tick guard, Zandatsu & Dragon King stasis) passed.")
+
+-- 11. End-to-end Shift+Click quick-transfer regression: vanilla wand <-> warehouse <-> backpack/safe & gear quick-unequip!
+do
+    boot()
+    inventory_open = true
+    local wand = EntityLoad("data/entities/items/wand_level_01.xml", 227, -85)
+    local wandIc = EntityGetFirstComponentIncludingDisabled(wand, "ItemComponent")
+    ComponentSetValue2(wandIc, "inventory_slot", 0, 0)
+    EntityAddChild(quick, wand)
+    held = wand
+
+    local s = state()
+    s.weaponMulti = {id = s.nextItemId, item = NHKatanas.item("hf_blade")}
+    s.nextItemId = s.nextItemId + 1
+    assert(NHStore.commit(s))
+    reloadProfile()
+    tick()
+
+    local prevQuick = NHUI.quickTarget
+    local prevShift = NHUI.shiftDown
+    local shiftOn = false
+    local quickTargetSlot = nil
+    NHUI.shiftDown = function() return shiftOn end
+    NHUI.quickTarget = function() return quickTargetSlot end
+
+    -- 11a. Shift+Click vanilla wand near hideout -> deposits into warehouse
+    local nativeWand
+    for _, slot in ipairs(model.native_slots) do
+        if slot.entity == wand then nativeWand = slot; break end
+    end
+    assert(nativeWand and nativeWand.kind == "wand")
+    quickTargetSlot = nativeWand
+    shiftOn = true
+    tick(nil, nil, nil, "left")
+    shiftOn = false
+    quickTargetSlot = nil
+    assert(not EntityGetIsAlive(wand) and #state().warehouse == 1 and state().warehouse[1].item.kind == "wand",
+        "Shift+Click vanilla wand near hideout must deposit into warehouse")
+
+    -- 11b. Shift+Click equipped hf_blade in gear bay -> unequips cleanly to warehouse!
+    tick()
+    local equippedRow = assert(state().weaponMulti)
+    quickTargetSlot = {key = "gear", entity = equippedRow.id, kind = "hf_blade", safeSlot = 8}
+    shiftOn = true
+    tick(nil, nil, nil, "left")
+    shiftOn = false
+    quickTargetSlot = nil
+    assert(state().weaponMulti == nil and #state().warehouse == 2,
+        "Shift+Click equipped tactical weapon in gear bay must unequip cleanly to warehouse")
+
+    -- 11c. Fallback quick_transfer dispatch (mod slot when PreUpdate missed) transfers wand warehouse -> native hand ONCE!
+    tick()
+    local storedWand = state().warehouse[1]
+    tick(nil, "quick_transfer", {key = "warehouse", entity = storedWand.id, kind = "wand", safeSlot = storedWand.slot})
+    assert(#state().warehouse == 1 and #(EntityGetAllChildren(quick) or {}) == 1,
+        "quick_transfer fallback dispatch must withdraw warehouse wand cleanly into empty native wand slot")
+
+    -- 11d. At a Holy Mountain / remote access station (where near_hideout returns nearby=true, at_station=true),
+    -- Shift+Click native wand MUST NOT unpack at_station=true into quick_deposit's forceDest ("Unknown container.")!
+    local stationX, stationY = 2500, 1200
+    EntitySetTransform(player, stationX, stationY)
+    local station = EntityCreateNew("remote_station")
+    EntitySetTransform(station, stationX, stationY)
+    EntityAddTag(station, "noita_hideout_mountain_storage")
+    for _ = 1, 12 do tick() end
+    local returnedWand = assert((EntityGetAllChildren(quick) or {})[1])
+    local stationWandSlot
+    for _, slot in ipairs(model.native_slots) do
+        if slot.entity == returnedWand then stationWandSlot = slot; break end
+    end
+    assert(stationWandSlot and stationWandSlot.kind == "wand" and model.at_station == true)
+    quickTargetSlot = stationWandSlot
+    shiftOn = true
+    tick(nil, nil, nil, "left")
+    shiftOn = false
+    quickTargetSlot = nil
+    assert(not EntityGetIsAlive(returnedWand) and #state().warehouse == 2,
+        "Shift+Click vanilla wand at a Holy Mountain station (at_station=true) must deposit cleanly without 'Unknown container.'!")
+
+    NHUI.quickTarget = prevQuick
+    NHUI.shiftDown = prevShift
+    inventory_open = false
+end
+print("11. Shift+Click quick-transfer regression (wand native<->warehouse, gear quick-unequip, fallback dispatch) passed.")
+
 

@@ -92,7 +92,8 @@ persist()
 
 -- Reserve the last supplies slot for a medkit. A partial injector cannot
 -- absorb a new one. A legacy full injector without a count accepts one.
-s.materials={water=100,blood=50}
+s.materials={}
+s.resources.mat_bioactive,s.resources.mat_resin=12,8
 s.levels.medical=1
 s.warehouse={}
 local slots=NHStore.warehouseCapacity(s,"supplies")
@@ -167,11 +168,11 @@ assert(#NHStormProducts.offers==2)
 for _,offer in ipairs(NHStormProducts.offers) do
     assert(not NHStore.buyGood(stock,{id=offer.id}))
     stock.resources[offer.resource]=1
-    stock.bankGold=NHStore.maxGold-499
+    stock.bankGold=NHStore.maxGold-(offer.yield.gold-1)
     assert(not NHStore.buyGood(stock,{id=offer.id}) and stock.resources[offer.resource]==1)
     stock.bankGold=0
-    assert(NHStore.buyGood(stock,{id=offer.id}) and stock.bankGold==500 and not stock.resources[offer.resource])
-    assert(not NHStore.buyGood(stock,{id=offer.id}) and stock.bankGold==500)
+    assert(NHStore.buyGood(stock,{id=offer.id}) and stock.bankGold==offer.yield.gold and not stock.resources[offer.resource])
+    assert(not NHStore.buyGood(stock,{id=offer.id}) and stock.bankGold==offer.yield.gold)
 end
 for _,row in ipairs(stock.warehouse) do assert(row.item.count==8) end
 assert(#stock.warehouse==4)

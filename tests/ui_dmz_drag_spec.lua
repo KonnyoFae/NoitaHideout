@@ -433,3 +433,88 @@ do
     NHCompanions.active = oldActive
 end
 print("Storm HUD Tab Yield & Coexistence: field/home relocation, bottomInset=0, hover detail cards passed.")
+
+-- === 5. Shift+Click Quick-Transfer Regression (No Cross-Corner Drift Pollution, DirectSlot Priority, Zero-Width Guard, Fallback) ===
+do
+    width, height = 640, 360
+    dragEngine.resetCalibration()
+    camDriftX, camDriftY, nativeHoverId = 0, 0, nil
+
+    local model = {
+        open = true, near = true, mode = "case", lang = "zh",
+        capacity = 4, revision = 1, maxUses = 3, stormInset = 30,
+        secure_loot = {
+            [1] = {id = 10, kind = "wand", name = "Wand Safe"},
+        },
+        gear = {
+            weaponMulti = {id = 55, kind = "hf_blade", name = "高频振动刀"},
+        },
+        native_slots = {
+            {key = "native", lane = "wand", col = 0, xslot = 0, yslot = 0, entity = 90, kind = "wand", parent = 2},
+            {key = "native", lane = "wand", col = 1, xslot = 1, yslot = 0, parent = 2},
+        },
+        warehouse = {
+            wand = {[1] = {id = 30, kind = "wand", name = "Wand Stash"}},
+        },
+        warehouse_capacity = {wand = 8, spell = 8, containers = 8, supplies = 8, equipment = 8, collection = 8, materials = 8},
+        docks = {}, materials = {}, essences = {},
+        progression = {expansion = {}, upgrade = {}}, recipes = {}, shopGoods = {},
+    }
+    pointer = {x = 0, y = 0}
+    render(model)
+    local s1 = assert(images[1001])
+    local multiBay = assert(images[1011])
+
+    -- 5a) Train heavy bottom-right calibration (+18, +14) by hovering bottom-right Safe[1] repeatedly,
+    -- then move cursor to top-left vanilla Wand[0] at (28, 28) -> MUST NOT shift off the wand!
+    camDriftX, camDriftY = -18, -14
+    nativeHoverId = 1001
+    for _ = 1, 8 do
+        point(model, s1.x + 10, s1.y + 10)
+    end
+    camDriftX, camDriftY, nativeHoverId = 0, 0, nil
+    pointer = {x = 28, y = 28}
+    local qtNative = NHUI.quickTarget()
+    assert(qtNative and qtNative.key == "native" and qtNative.entity == 90 and qtNative.kind == "wand",
+        "Bottom-right calibration MUST NOT pollute top-left vanilla wand Shift+Click targeting!")
+
+    -- 5b) Hovering mod slot under heavy camera drift via GuiGetPreviousWidgetInfo -> NHUI.quickTarget() honors directSlot!
+    camDriftX, camDriftY = 22, -16
+    nativeHoverId = 1001
+    point(model, s1.x + 10, s1.y + 10)
+    local qtMod = NHUI.quickTarget()
+    assert(qtMod and qtMod.key == "valuable" and qtMod.entity == 10 and qtMod.kind == "wand",
+        "NHUI.quickTarget() must honor engine-verified directSlot even under 22px camera drift!")
+
+    -- 5c) Shift+Click on mod slot when PreUpdate missed (quickHandled falsy) dispatches quick_transfer fallback;
+    -- when PreUpdate already handled (quickHandled = true), MUST NOT double-dispatch!
+    local prevKeyDown = InputIsKeyDown
+    InputIsKeyDown = function(k) return k == 225 end
+    local cmd, req = point(model, s1.x + 10, s1.y + 10, "press")
+    assert(cmd == "quick_transfer" and req and req.key == "valuable" and req.entity == 10,
+        "Mod-slot Shift+Click must dispatch quick_transfer fallback if PreUpdate did not handle it")
+    model.quickHandled = true
+    cmd = point(model, s1.x + 10, s1.y + 10, "press")
+    assert(not cmd, "draw_case must NOT double-dispatch quick_transfer when PreUpdate already handled it")
+    model.quickHandled = nil
+
+    -- 5d) Shift+Click on equipped gear bay (weaponMulti) targets gear slot cleanly!
+    nativeHoverId = 1011
+    point(model, multiBay.x + 10, multiBay.y + 6)
+    local qtGear = NHUI.quickTarget()
+    assert(qtGear and qtGear.key == "gear" and qtGear.entity == 55 and qtGear.kind == "hf_blade",
+        "NHUI.quickTarget() must support equipped gear bays for quick-unequip")
+    InputIsKeyDown = prevKeyDown
+
+    -- 5e) Zero-width GuiGetPreviousWidgetInfo (0,0,0,0) must fall back to (rx,ry,rw,rh), NEVER (0,0)!
+    local prevProbe = GuiGetPreviousWidgetInfo
+    GuiGetPreviousWidgetInfo = function() return false, false, true, 0, 0, 0, 0, 0, 0, 0, 0 end
+    local hov, bx, by, bw, bh = dragEngine.probePrevious(1, 500, 260, 20, 20, 510, 270, 510, 270)
+    GuiGetPreviousWidgetInfo = prevProbe
+    assert(hov and bx == 500 and by == 260 and bw == 20 and bh == 20,
+        "Zero-width GuiGetPreviousWidgetInfo must fall back to layout rect (500,260,20,20), not (0,0)")
+
+    camDriftX, camDriftY, nativeHoverId = 0, 0, nil
+    dragEngine.resetCalibration()
+end
+print("Shift+Click Quick-Transfer Regression: zero cross-corner drift, directSlot priority, gear unequip & zero-width guard passed.")

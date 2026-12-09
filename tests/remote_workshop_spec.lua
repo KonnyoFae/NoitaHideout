@@ -19,6 +19,7 @@ assert(recipe.item.remaining==20 and recipe.item.icon and recipe.goldCost==100)
 assert(recipe.resources.arcane_scrap==1 and recipe.durationFrames==30*60)
 
 s.resources.arcane_scrap=1
+s.resources.mat_metal,s.resources.mat_ceramic=15,15
 s.bankGold=99
 assert(not NHStore.startOrder(s,id))
 assert(s.bankGold==99 and s.resources.arcane_scrap==1 and not s.order)
@@ -61,10 +62,14 @@ print("Remote terminal workshop: costs, rejected payment, reserved equipment slo
 for tier,kind in ipairs({"data_link_2","data_link_3"}) do
     local stock=assert(NHStore.load())
     stock.warehouse={}
-    stock.resources={arcane_scrap=5,container_scrap=tier==1 and 3 or 2}
+    if tier==1 then
+        stock.resources={mat_metal=30,mat_ceramic=25,mat_metametal=2,arcane_scrap=3,container_scrap=2}
+    else
+        stock.resources={mat_metametal=4,arcane_scrap=4,container_scrap=2}
+    end
     stock.materials={}
     stock.bankGold=tier==1 and 499 or 0
-    assert(not NHStore.craft(stock,kind) and stock.resources.arcane_scrap==5)
+    assert(not NHStore.craft(stock,kind) and stock.resources.arcane_scrap==(tier==1 and 3 or 4))
     if tier==1 then stock.bankGold=500 else stock.resources.nh_philosopher_stone=1 end
     assert(NHStore.craft(stock,kind))
     local row=stock.warehouse[1]

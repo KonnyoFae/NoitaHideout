@@ -11,19 +11,33 @@ local M = {
 }
 
 local calDx, calDy = 0, 0
+local calAnchorX, calAnchorY = nil, nil
 
 function M.resetCalibration()
     calDx, calDy = 0, 0
+    calAnchorX, calAnchorY = nil, nil
 end
 
--- Compute GUI-space cursor coordinates with self-calibration against engine-verified hovers.
+-- Compute GUI-space cursor coordinates with local distance-scoped self-calibration.
+-- Calibration learned on a bottom-right mod panel fades smoothly to 0 before reaching
+-- far-away top-left vanilla inventory slots, preventing radial camera-margin inversion.
 function M.cursor(sw, sh, wx, wy, cx, cy, cw, ch)
     if not wx or not wy or not cw or cw <= 0 or not ch or ch <= 0 then
-        return 0, 0
+        return 0, 0, 0, 0
     end
     local rawX = (wx - cx) * sw / cw
     local rawY = (wy - cy) * sh / ch
-    return rawX + calDx, rawY + calDy, rawX, rawY
+    local weight = 0
+    if calAnchorX and calAnchorY and (calDx ~= 0 or calDy ~= 0) then
+        local dx, dy = rawX - calAnchorX, rawY - calAnchorY
+        local dist = math.sqrt(dx * dx + dy * dy)
+        if dist <= 80 then
+            weight = 1
+        elseif dist < 180 then
+            weight = 1 - (dist - 80) / 100
+        end
+    end
+    return rawX + calDx * weight, rawY + calDy * weight, rawX, rawY
 end
 
 -- Gently corrects camera-bounds projection drift whenever Noita's native GUI engine confirms
@@ -39,14 +53,19 @@ function M.calibrate(rawX, rawY, rx, ry, rw, rh)
     -- Clamp calibration so extreme transient frames can never skew coordinates wildly.
     calDx = math.max(-24, math.min(24, calDx))
     calDy = math.max(-24, math.min(24, calDy))
+    calAnchorX, calAnchorY = rawX, rawY
 end
 
 -- Queries Noita's native widget hit-tester if available; falls back to exact rect containment in tests.
 function M.probePrevious(gui, rx, ry, rw, rh, mx, my, rawX, rawY)
     if GuiGetPreviousWidgetInfo then
-        local clicked, rclicked, hovered, wx, wy, ww, wh = GuiGetPreviousWidgetInfo(gui)
-        local bx, by = wx or rx, wy or ry
-        local bw, bh = (ww and ww > 0) and ww or rw, (wh and wh > 0) and wh or rh
+        local clicked, rclicked, hovered, wx, wy, ww, wh, dx, dy, dw, dh = GuiGetPreviousWidgetInfo(gui)
+        local bx, by, bw, bh = rx, ry, rw, rh
+        if ww and ww > 0 and wh and wh > 0 then
+            bx, by, bw, bh = wx, wy, ww, wh
+        elseif dw and dw > 0 and dh and dh > 0 then
+            bx, by, bw, bh = dx, dy, dw, dh
+        end
         if hovered then
             M.calibrate(rawX, rawY, bx, by, bw, bh)
             return true, bx, by, bw, bh, clicked, rclicked

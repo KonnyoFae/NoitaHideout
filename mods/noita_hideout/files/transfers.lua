@@ -184,7 +184,8 @@ function NHTransfers.registerItem(kind, matches, adapter)
         and kind~="pouch" and kind~="dose" and kind~="other","Duplicate or reserved item kind")
     if adapter.warehouseCategory then
         assert(adapter.warehouseCategory=="equipment" or adapter.warehouseCategory=="supplies"
-            or adapter.warehouseCategory=="wand" or adapter.warehouseCategory=="collection","Invalid warehouse category")
+            or adapter.warehouseCategory=="wand" or adapter.warehouseCategory=="collection"
+            or adapter.warehouseCategory=="industrial","Invalid warehouse category")
         NHStore.itemCategories[kind]=adapter.warehouseCategory
     end
     customItems[kind]={matches=matches,adapter=adapter}
@@ -309,17 +310,22 @@ local function incoming(s,player,item,attached)
     return true,source
 end
 
+local function cappedStackSpec(kind,count)
+    if NHStormProducts.types[kind] then return NHStormProducts.count(count),NHStormProducts.stackLimit end
+    if NHIndustrialGoods and NHIndustrialGoods.types[kind] then return NHIndustrialGoods.count(count),NHIndustrialGoods.stackLimit end
+end
+
 -- Plan all partial stacks before changing any rows. A full destination can
 -- still accept the transfer when several stacks have enough room together.
 local function stormStorage(s,dest,item)
-    local left=NHStormProducts.count(item.count)
+    local left,limit=cappedStackSpec(item.kind,item.count)
     if not left then return end
     local fills={}
     local slot
     for index,row in ipairs(s[dest]) do
         if row.item.kind==item.kind then
             local n=row.item.count or 1
-            local take=math.min(left,NHStormProducts.stackLimit-n)
+            local take=math.min(left,limit-n)
             if take>0 then
                 fills[#fills+1]={index=index,count=n+take}
                 slot=row.slot or index
@@ -348,7 +354,7 @@ end
 
 function NHTransfers.storageSlot(s,dest,item,preferred)
     if dest=="backpack" and NHBackpacks and NHBackpacks.types[item.kind] then return end
-    if not preferred and NHStormProducts.types[item.kind] and (dest=="warehouse" or dest=="safe" or dest=="backpack") then
+    if not preferred and cappedStackSpec(item.kind,item.count) and (dest=="warehouse" or dest=="safe" or dest=="backpack") then
         return stormStorage(s,dest,item)
     end
     if item.kind=="summon_card" then return NHCompanions.cardSlot(s,dest,preferred,item,item.count) end
@@ -823,7 +829,7 @@ local function recover(draft,release)
         draft[dest][index]=target
         return true
     end
-    if NHStormProducts.types[row.item.kind] then
+    if cappedStackSpec(row.item.kind,row.item.count) then
         local _,_,putStorm=stormStorage(draft,dest,row.item)
         if not putStorm and (dest=="safe" or dest=="backpack") then
             dest="warehouse"

@@ -6,6 +6,11 @@ local depositHistory=dofile("mods/noita_hideout/files/ew_deposit_history.lua")
 NHStormProducts=dofile("mods/noita_hideout/files/storm_products.lua")
 NHStore.supplyTrade=dofile("mods/noita_hideout/files/supply_trade.lua")
 NHStore.alchemyResources=dofile("mods/noita_hideout/files/alchemy_resources.lua")
+NHMaterials=dofile("mods/noita_hideout/files/materials_catalog.lua")
+NHWandSalvage=dofile("mods/noita_hideout/files/wand_salvage.lua")
+NHIndustrialGoods=dofile("mods/noita_hideout/files/industrial_goods.lua")
+NHVitalPickups=dofile("mods/noita_hideout/files/vital_pickups.lua")
+NHLootContainers=dofile("mods/noita_hideout/files/loot_containers.lua")
 NHFirearms=dofile("mods/noita_hideout/files/firearms.lua")
 NHKatanas=dofile("mods/noita_hideout/files/katanas.lua")
 NHBackpacks=dofile("mods/noita_hideout/files/backpacks.lua")
@@ -48,6 +53,8 @@ NHStore.checkpointFrames = 60 * 60
 NHStore.maxGold = max_safe_integer
 NHStore.maxMaterialAmount = max_safe_integer
 NHStore.maxResourceAmount = max_safe_integer
+NHStore.containerSalvageStep = 10
+NHStore.containerSalvageYield = 2
 
 function NHStore.productionFrames(recipe)
     -- Pre-timer saves used the original two-minute batch when converting progress to frames.
@@ -59,7 +66,7 @@ local function fresh(profile)
     local s={
         threeTierBackpacks=true,pheromoneMagazines=20,supportAmmoExpanded=true,railgunAmmoExpanded=true,ammoPoints=true,multimodeMagazines=true,durableChargers=true, fiveDoseUses=true, medicalStacks=true, foodPortions=true, version = 1, profile = profile, revision = 0,
         runSerial = 0, closedThrough = 0, checkpoints = {},
-        nextItemId = 1, materials = {}, docks = {}, warehouse = {}, safe = {}, backpack = {}, lostCrates = {}, safeCapacity = 2, sharedSlots = true, collectionSlots=true,
+        nextItemId = 1, materials = {}, fieldMaterials = {}, docks = {}, warehouse = {}, safe = {}, backpack = {}, lostCrates = {}, safeCapacity = 2, sharedSlots = true, collectionSlots=true,
         pouches = {},
         order = false, finished = 0, levels = {}, storageBase = {}, resources = {}, farm={time=0,plots={},passive=true}, bankGold = 0, bankWalletNet = 0,
     }
@@ -145,6 +152,8 @@ NHStore.itemCategories.relic="equipment"
 NHStore.itemCategories.tablet="equipment"
 NHStore.itemCategories.native_valuable="equipment"
 for kind in pairs(NHRedRelics.types) do NHStore.itemCategories[kind]="collection" end
+for _,kind in ipairs(NHVitalPickups.order) do NHStore.itemCategories[kind]="collection" end
+for _,kind in ipairs(NHIndustrialGoods.order) do NHStore.itemCategories[kind]="industrial" end
 NHStore.itemCategories.card_wallet="equipment"
 for kind in pairs(NHEquipment.links) do NHStore.itemCategories[kind]="equipment" end
 for _,kind in ipairs(NHShields.order) do NHStore.itemCategories[kind]="equipment" end
@@ -159,7 +168,7 @@ function NHStore.category(kind)
 end
 
 local function warehouse_grids()
-    return {wand={},spell={},containers={},supplies={},equipment={},collection={}}
+    return {wand={},spell={},containers={},supplies={},equipment={},collection={},industrial={}}
 end
 
 function NHStore.organizeWarehouse(s,request)
@@ -382,6 +391,10 @@ local function validate(s)
             assert(NHTurrets.validCount(item.count or 1),"Invalid deployment stack.")
         elseif NHStormProducts.types[item.kind] then
             assert(NHStormProducts.count(item.count),"Invalid storm product stack.")
+        elseif NHIndustrialGoods.types[item.kind] then
+            assert(NHIndustrialGoods.valid(item),"Invalid industrial goods stack.")
+        elseif NHVitalPickups.types[item.kind] then
+            assert(NHVitalPickups.valid(item),"Invalid vital collectible.")
         elseif NHLootBags.types[item.kind] then
             assert(NHStore.validBandageCount(item.count or 1),"Invalid loot stack.")
         elseif NHThrowables.types[item.kind] then
@@ -447,6 +460,9 @@ local function validate(s)
     end
     NHPouches.validate(s,whole,validDose)
     NHDeathDrop.validate(s,whole,validateConsumable,validDose)
+    NHMaterials.validate(s,whole)
+    NHLootContainers.validate(s,whole)
+    assert(s.containerSalvageProgress==nil or (whole(s.containerSalvageProgress) and s.containerSalvageProgress<NHStore.containerSalvageStep),"Invalid container salvage progress")
     for _,row in ipairs(s.safe) do
         if row.item.kind=="dose" then assert(validDose(row.item.remaining or NHStore.doseDurability,row.item.count or 1,row.item.subtype),"Invalid stored injector") end
     end
@@ -684,6 +700,7 @@ local function unpack_slot(raw)
         s.rewardedThrough=nil
     end
     s.materials,s.docks=s.materials or {},s.docks or {}
+    s.fieldMaterials=s.fieldMaterials or {}
     s.backpack,s.lostCrates=s.backpack or {},s.lostCrates or {}
     if not s.threeTierBackpacks then
         NHBackpacks.migrateThreeTiers(s)
@@ -1203,6 +1220,7 @@ function NHStore.newRun(state)
     state.checkpoints = {}
     state.transit = nil
     state.issuedDoses = nil
+    state.lootContainers = nil
     return state.runSerial
 end
 
@@ -1214,6 +1232,7 @@ function NHStore.endRun(state, run_id)
     state.closedThrough = id
     NHPouches.endRun(state)
     NHDeathDrop.clearOnEndRun(state)
+    state.lootContainers = nil
     return true, "Run closed."
 end
 
@@ -1327,7 +1346,7 @@ NHStore.recipes={
         materials={void_liquid=100},count=100,durationFrames=120*60,
         noteZh="每三份原料回收两份液体。",noteEn="Three parts of ingredients yield two parts of liquid."},
     {id="medical",category="medical",facility="medical",zh=NHMedkits.types.medkit.zh,en=NHMedkits.types.medkit.en,durationFrames=medkit_frames,
-        inputs={{name="water",amount=100},{name="blood",amount=50}},item=medkit,count=4,
+        inputs={},resources={mat_bioactive=12,mat_resin=8},item=medkit,count=4,
         noteZh=NHMedkits.types.medkit.noteZh,noteEn=NHMedkits.types.medkit.noteEn},
     {id="bandage",category="medical",facility="medical",zh="绷带",en="Bandage",durationFrames=3 * 60,
         inputs={},resources={fiber=4,sugar=2},item=bandage_bundle,count=bandage_bundle.count,
@@ -1340,11 +1359,11 @@ NHStore.recipes={
     NHSurgeryKits.recipe("field_surgery_kit"),
     NHSurgeryKits.recipe("tactical_surgery_kit"),
     NHSurgeryKits.recipe("advanced_surgery_kit"),
-    NHGuns.recipe("magic_tube","grenade",{{name="sand",amount=64},{name="slime",amount=32}}),
-    NHGuns.recipe("magic_tube","grenade_essence",{},{essence_high_energy=4},4,"封堵发射器（高能精华）","Cement launcher (high-energy essence)"),
-    NHGuns.recipe("fire_tube","fire_grenade",{},{essence_fire=6},4),
-    NHGuns.recipe("frost_tube","frost_grenade",{},{essence_frost=6},4),
-    NHGuns.recipe("shock_tube","shock_grenade",{},{essence_lightning=6},4),
+    NHGuns.recipe("magic_tube","grenade",{},{mat_ceramic=12,mat_resin=10,mat_metal=8}),
+    NHGuns.recipe("magic_tube","grenade_essence",{},{mat_ceramic=20,mat_resin=16,essence_high_energy=4},4,"封堵发射器（高能精华）","Cement launcher (high-energy essence)"),
+    NHGuns.recipe("fire_tube","fire_grenade",{},{mat_ceramic=20,mat_metal=16,essence_fire=6},4),
+    NHGuns.recipe("frost_tube","frost_grenade",{},{mat_ceramic=20,mat_resin=16,essence_frost=6},4),
+    NHGuns.recipe("shock_tube","shock_grenade",{},{mat_ceramic=20,mat_metal=16,essence_lightning=6},4),
     NHGuns.recipe("flare_gun"),
     NHGuns.recipe("sedative_launcher"),
     NHGuns.recipe("derringer"),
@@ -1358,8 +1377,8 @@ for _,kind in ipairs({"pouch","card_wallet"}) do
         local isPouch=kind=="pouch"
         NHStore.recipes[#NHStore.recipes+1]={id=d.filename,category="containers",facility=isPouch and "injector" or "farmland",
             zh="空"..d.zh,en="Empty "..d.en:gsub("^%u",string.lower),durationFrames=d.workSeconds*60,
-            inputs=isPouch and {{name=d.ingredient,amount=d.amount}} or {},
-            resources=isPouch and {container_scrap=d.containerScrap} or {[d.ingredient]=d.amount,container_scrap=d.containerScrap},
+            inputs={},
+            resources={[d.ingredient]=d.amount,container_scrap=d.containerScrap},
             item=isPouch and {kind=kind,tier=d.tier,icon=d.icon,name=d.name} or NHCardWallets.empty(d.tier),
             noteZh=d.capacity.." 格，制作完成后空容器存入装备库。",
             noteEn=d.capacity.." slots. Delivered empty to equipment storage."}
@@ -1371,7 +1390,7 @@ NHStore.recipes[#NHStore.recipes+1]={id="relic_chain",category="equipment",zh="�
 for _,d in ipairs(NHFirearms.mods.order) do
     local zh,en=NHFirearms.mods.description(d)
     table.insert(NHStore.recipes,{id="ammo_mod_"..d.id,category="weapons",zh=d.zh,en=d.en,inputs={},
-        resources={arcane_scrap=2},goldCost=10,durationFrames=240,item=NHFirearms.mods.card(d),noteZh=zh,noteEn=en})
+        resources={mat_metal=10,mat_ceramic=10,arcane_scrap=1},goldCost=10,durationFrames=240,item=NHFirearms.mods.card(d),noteZh=zh,noteEn=en})
 end
 for _,kind in ipairs(NHFirearms.order) do NHStore.recipes[#NHStore.recipes+1]=NHFirearms.recipe(kind) end
 for _,kind in ipairs(NHKatanas.order) do
@@ -1382,9 +1401,9 @@ for _,kind in ipairs(NHShields.order) do NHStore.recipes[#NHStore.recipes+1]=NHS
 for _,kind in ipairs(NHShields.chargerOrder) do NHStore.recipes[#NHStore.recipes+1]=NHShields.recipe(NHShields.chargers[kind]) end
 for _,kind in ipairs(NHBackpacks.order) do NHStore.recipes[#NHStore.recipes+1]=NHBackpacks.recipe(NHBackpacks.types[kind]) end
 local linkRecipes={
-    {resources={arcane_scrap=1},goldCost=100},
-    {resources={arcane_scrap=5,container_scrap=3},goldCost=500},
-    {resources={arcane_scrap=5,container_scrap=2,nh_philosopher_stone=1}},
+    {resources={mat_metal=15,mat_ceramic=15,arcane_scrap=1},goldCost=100},
+    {resources={mat_metal=30,mat_ceramic=25,mat_metametal=2,arcane_scrap=3,container_scrap=2},goldCost=500},
+    {resources={mat_metametal=4,arcane_scrap=4,container_scrap=2,nh_philosopher_stone=1}},
 }
 for tier,kind in ipairs(NHEquipment.linkOrder) do
     local link=NHEquipment.links[kind]
@@ -1411,7 +1430,7 @@ for _,recipe in ipairs({
         inputs={{name="midas",amount=10}},resources={nh_elixir_of_immortality=10,grain=100,sugar=100,herb=100},
         resourceYield={supply_logistics=50},count=50,durationFrames=60},
     {id="strike_logistics",category="alchemy",alchemyMode="logistics",zh="轰炸资源包",en="Strike logistics pack",
-        inputs={{name="midas",amount=20},{name="sand",amount=100},{name="slime",amount=100}},resources={fiber=200},
+        inputs={{name="midas",amount=20}},resources={mat_metal=20,mat_bioactive=15,fiber=200},
         resourceYield={strike_logistics=50},count=50,durationFrames=60},
     {id="reinforcement_logistics",category="alchemy",alchemyMode="logistics",zh="增援资源包",en="Reinforcement logistics pack",
         inputs={},resources={nh_elixir_of_immortality=20,fiber=100,spice=100},goldCost=100,
@@ -1561,6 +1580,7 @@ end
 
 function NHStore.stackUnits(item)
     if NHStormProducts.types[item.kind] then return NHStormProducts.count(item.count) end
+    if NHIndustrialGoods.types[item.kind] then return NHIndustrialGoods.count(item.count) end
     if NHMedkits.capacity(item.kind) then return NHMedkits.charges(item) end
     if NHGuns.types[item.kind] then return NHGuns.rounds(item) end
     if NHLootBags.types[item.kind] or NHTurrets.types[item.kind] then return item.count or 1 end
@@ -1571,7 +1591,7 @@ function NHStore.mergeStack(target,source)
     local total=NHStore.stackUnits(target)+NHStore.stackUnits(source)
     if NHMedkits.capacity(target.kind) then NHMedkits.unpack(target,total)
     elseif NHGuns.types[target.kind] then NHGuns.unpack(target,total)
-    elseif NHLootBags.types[target.kind] or NHTurrets.types[target.kind] or NHStormProducts.types[target.kind] then target.count=total
+    elseif NHLootBags.types[target.kind] or NHTurrets.types[target.kind] or NHStormProducts.types[target.kind] or NHIndustrialGoods.types[target.kind] then target.count=total
     else NHFoods.setBites(target,total) end
 end
 
@@ -1579,7 +1599,8 @@ function NHStore.stackSlot(state,container,item,preferred)
     local gun=NHGuns.types[item.kind]
     local medical=NHMedkits.capacity(item.kind)
     if not NHStore.stackUnits(item) or (container~="warehouse" and container~="safe" and container~="backpack") then return end
-    local limit=NHStormProducts.types[item.kind] and NHStormProducts.stackLimit or 2147483647
+    local limit=NHStormProducts.types[item.kind] and NHStormProducts.stackLimit
+        or (NHIndustrialGoods.types[item.kind] and NHIndustrialGoods.stackLimit) or 2147483647
     -- A paid four-round production order may already share its reserved slot
     -- with another former full gun. Both become partial after the capacity change.
     local order=state.order and state.order.output
@@ -1608,6 +1629,60 @@ function NHStore.grantTestWallet(state)
     if state.nextItemId>=max_safe_integer then return false,"Item ID limit reached." end
     stockItem(state,slot,NHCardWallets.empty())
     return true
+end
+
+function NHStore.tradeMaterial(state,request,cycleId)
+    if type(request)~="table" then return false,"Unknown material trade." end
+    if request.mode=="buy" then
+        return NHMaterials.buy(state,request.key,request.quantity,cycleId)
+    elseif request.mode=="sell" then
+        return NHMaterials.sell(state,request.key,request.quantity)
+    end
+    return false,"Unknown material trade."
+end
+
+function NHStore.tradeIndustrial(state,request)
+    if type(request)~="table" then return false,"Invalid industrial trade." end
+    if request.mode=="sell" then
+        return NHIndustrialGoods.sell(state,request)
+    elseif request.mode=="dismantle" then
+        return NHIndustrialGoods.dismantle(state,request)
+    elseif request.mode=="sell_all" then
+        return NHIndustrialGoods.sellAll(state)
+    end
+    return false,"Invalid industrial trade."
+end
+
+local stormSellValues={
+    storm_mercury=500,
+    storm_mercury_pressure=25000,
+    storm_mana=4500,
+    storm_mana_pure=225000,
+}
+
+-- Live sell-value estimate of at-risk backpack assets ONLY:
+--   - Excess carried materials above safeCap (at P_sell: 10g standard / 200g meta)
+--   - Sellable items currently in state.backpack (industrial goods, vital pickups, storm products, supplies)
+-- Strictly excludes Secure Case items and safeCap-protected materials.
+function NHStore.backpackRiskValue(s)
+    if not s then return 0 end
+    local total=NHMaterials and NHMaterials.atRiskValue(s) or 0
+    for _,row in ipairs(s.backpack or {}) do
+        local item=row.item
+        if item then
+            if NHIndustrialGoods and NHIndustrialGoods.types[item.kind] then
+                total=total+NHIndustrialGoods.sellValue(item)
+            elseif NHVitalPickups and NHVitalPickups.types[item.kind] then
+                total=total+NHVitalPickups.sellValue(item)
+            elseif stormSellValues[item.kind] then
+                total=total+stormSellValues[item.kind]*(NHStormProducts.count(item.count) or 1)
+            elseif NHStore.supplyTrade then
+                local q=NHStore.supplyTrade.quote(item)
+                if q and q.allGold then total=total+q.allGold end
+            end
+        end
+    end
+    return total
 end
 
 -- The request names the offer. Price, quantity and destination come from the
@@ -1833,9 +1908,34 @@ function NHStore.startOrder(state,id)
     return true
 end
 
+function NHStore.containerSalvageMaterial(item)
+    if type(item)=="table" and (item.variant=="powder_stash" or tostring(item.icon or ""):find("material_pouch",1,true)) then
+        return "mat_resin"
+    end
+    return "mat_ceramic"
+end
+
+function NHStore.containerSalvageYields(state,item,mode)
+    if type(item)~="table" or item.kind~="potion" then return nil end
+    local ok
+    if mode=="store_contents" then ok=NHPotion.isMaterialContainer(item)
+    elseif mode==nil or mode=="scrap" then ok=NHPotion.isEmptyContainer(item) end
+    if not ok then return nil end
+    local matKey=NHStore.containerSalvageMaterial(item)
+    local cur=(state and state.containerSalvageProgress) or 0
+    local nextRaw=cur+1
+    local bonus=math.floor(nextRaw/NHStore.containerSalvageStep)
+    local nextProgress=nextRaw%NHStore.containerSalvageStep
+    local yields={[matKey]=NHStore.containerSalvageYield}
+    if bonus>0 then yields.container_scrap=bonus end
+    return yields,nextProgress,matKey,bonus
+end
+
 function NHStore.salvageYield(item,mode)
     if mode=="store_contents" then
-        if NHPotion.isMaterialContainer(item) then return 1,"container_scrap" end
+        if NHPotion.isMaterialContainer(item) then
+            return NHStore.containerSalvageYield,NHStore.containerSalvageMaterial(item)
+        end
         return
     end
     if mode~=nil and mode~="scrap" and mode~="essence" then return end
@@ -1853,9 +1953,14 @@ function NHStore.salvageYield(item,mode)
         return amount,"arcane_scrap"
     end
     if mode=="essence" then return end
-    -- Single-resource callers use the body value. The full quote also includes the deck.
-    if item.kind=="wand" then return 3,"arcane_scrap" end
-    if item.kind=="potion" and NHPotion.isEmptyContainer(item) then return 1,"container_scrap" end
+    -- Single-resource callers use the primary body material; full wand salvage uses wandSalvageYields.
+    if item.kind=="wand" then
+        local body=NHWandSalvage.bodyYields(item)
+        return body.mat_metal or 1,"mat_metal"
+    end
+    if item.kind=="potion" and NHPotion.isEmptyContainer(item) then
+        return NHStore.containerSalvageYield,NHStore.containerSalvageMaterial(item)
+    end
 end
 
 function NHStore.quickIncompatibleMode(item,state)
@@ -1880,7 +1985,7 @@ function NHStore.wandSalvageYields(item)
     if item.kind~="wand" then return nil,"Unsupported salvage item." end
     local cards,err=NHStore.storedWandCards(item)
     if err then return nil,err end
-    local yields={arcane_scrap=3}
+    local yields=NHWandSalvage.bodyYields(item)
     if cards==nil then return yields end
     if type(cards)~="table" then return nil,"Invalid stored wand deck." end
     for slot,card in pairs(cards) do
@@ -1927,6 +2032,22 @@ function NHStore.salvage(state,request)
         table.remove(state.warehouse,index)
         for resource,amount in pairs(yields) do state.resources[resource]=(state.resources[resource] or 0)+amount end
         return true
+    end
+    if row.item.kind=="potion" and (mode==nil or mode=="scrap" or mode=="store_contents") then
+        local yields,nextProgress,_,bonus=NHStore.containerSalvageYields(state,row.item,mode)
+        if not yields then
+            if mode~=nil and mode~="scrap" and mode~="store_contents" then return false,"Invalid salvage mode." end
+            return false,"Only empty containers can be dismantled."
+        end
+        if not NHStore.canReceiveSalvage(state,yields) then return false,"Resource storage is full." end
+        if mode=="store_contents" then
+            local ok,err=NHPotion.storeContents(state,row.item)
+            if not ok then return false,err end
+        end
+        table.remove(state.warehouse,index)
+        for resource,amount in pairs(yields) do state.resources[resource]=(state.resources[resource] or 0)+amount end
+        state.containerSalvageProgress=nextProgress>0 and nextProgress or nil
+        return true,bonus>0 and "matrix_bonus" or nil
     end
     if mode=="quick_incompatible" then
         local expected=request.expected

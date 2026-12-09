@@ -11,9 +11,10 @@ state.levels.grenade=1
 assert(NHTurrets.validCount(16) and not NHTurrets.validCount(17) and not NHTurrets.validCount(0) and not NHTurrets.validCount(1.5))
 for _,kind in ipairs(NHTurrets.order) do
     local d=NHTurrets.types[kind]
-    state.resources={arcane_scrap=1}
+    local recipe=NHTurrets.recipe(kind)
+    state.resources={}
+    for k,v in pairs(recipe.resources) do state.resources[k]=v end
     state.bankGold=199
-    if d.essence then state.resources[d.essence]=1 end
     assert(not NHStore.startOrder(state,kind))
     state.bankGold=200
     if d.essence then
@@ -31,8 +32,8 @@ for _,kind in ipairs(NHTurrets.order) do
     assert(row.item.kind==kind and row.item.count==4)
     assert(NHStore.stackSlot(state,"warehouse",{kind=kind,count=6})==row.slot)
     NHStore.mergeStack(row.item,{kind=kind,count=6})
-    state.resources={arcane_scrap=1}
-    if d.essence then state.resources[d.essence]=1 end
+    state.resources={}
+    for k,v in pairs(recipe.resources) do state.resources[k]=v end
     state.bankGold=200
     assert(NHStore.startOrder(state,kind) and state.order.output.slot==row.slot)
     assert(NHStore.commit(state))

@@ -40,9 +40,9 @@ supportStation("reinforcement","增援支援站","Reinforcement station","essenc
     {"维修无人机、机械间谍、导弹机械蟹、链炮塔","Repair drone, spy, missile crab and chaingun turret"},
     {"护盾无人机、激光无人机、机械刺客、机械僧侣、复活机器人","Shield drone, laser drone, assassin, monk and necrobot"}})
 supportStation("intel","情报支援站","Intelligence station","essence_force",{
-    {"探查、狂暴之环","Recon and berserk field"},
+    {"探查、设施雷达、狂暴之环","Recon, site radar and berserk field"},
     {"敌人雷达、活力之环、变形之环","Enemy radar, vitality and polymorph fields"},
-    {"高价值地点定位、巨大黑洞／白洞","Site locator and large black/white holes"}})
+    {"随机空投集装箱、巨大黑洞／白洞","Random supply container airdrop and large black/white holes"}})
 define("perk_pack","workshop","特质打包台","Perk packing",1,{{"slime",200},{"arcane_scrap",1}},
     {effect={"封装附近未拾取的免疫特质","Pack nearby immunity perks"}})
 define("safe","upgrade","随身安全箱","Secure case",10,{{"sand",250},{"slime",150}})
@@ -67,9 +67,9 @@ define("cat_house","production","猫窝","Cattery",3,{{"sand",150},{"water",100}
 
 local material_names={
     oil={"油","Oil"},
-    arcane_scrap={"奥术碎片","Arcane scrap"},
+    arcane_scrap={"奥术物质","Arcane matter"},
     fiber={"纤维","Fiber"},sugar={"糖分","Sugar"},
-    empty_container={"仓库空容器","Empty containers in storage"},container_scrap={"容器碎片","Container scrap"},
+    empty_container={"仓库空容器","Empty containers in storage"},container_scrap={"炼金基质","Alchemical matrix"},
 }
 local function inventory(s,key)
     if key=="arcane_scrap" or key=="container_scrap" or NHFarm.crops[key] or NHEssences.types[key] or NHStore.alchemyResources[key] then return s.resources end
@@ -155,6 +155,7 @@ end
 
 local function base_capacity(category) return category=="materials" and 16 or 48 end
 function NHStore.warehouseCapacity(s,category)
+    if category=="industrial" then return NHStore.warehouseCapacity(s,"collection")*2 end
     local base=(s.storageBase and s.storageBase[category]) or base_capacity(category)
     local step=category=="materials" and 8 or 24
     return base+step*NHStore.level(s,"warehouse_"..category)
@@ -192,6 +193,9 @@ local function description(s,entry,offset,lang)
         local is_bulk=entry.category=="materials"
         local amount=NHStore.warehouseCapacity(s,entry.category)+offset*(is_bulk and 8 or 24)
         if is_bulk then return amount..(zh and " 种物料" or " material types") end
+        if entry.category=="collection" then
+            return amount..(zh and (" 格（工业品库同步 %d 格）"):format(amount*2) or (" slots (industrial %d slots)"):format(amount*2))
+        end
         return amount..(zh and " 格" or " slots")
     end
     if entry.id=="safe" then return (NHStore.safeCapacity(s)+offset)..(zh and " 格" or " slots") end

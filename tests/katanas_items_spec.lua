@@ -125,7 +125,7 @@ dofile("mods/noita_hideout/files/native_items.lua")
 local pickup=dofile("mods/noita_hideout/files/pickup.lua")
 local s=assert(NHStore.load())
 NHStore.newRun(s)
-s.resources.arcane_scrap=36
+s.resources={mat_metal=85,mat_metametal=12,mat_metaceramic=8,arcane_scrap=18}
 for _,kind in ipairs(NHKatanas.order) do
     assert(NHStore.category(kind)==(NHKatanas.types[kind].warehouseCategory or "wand") and NHFirearms.lane(kind)=="wand")
     assert(not NHInventoryUse.supports(kind) and not NHNative.usableKind(kind))

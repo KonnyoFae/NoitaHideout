@@ -20,10 +20,11 @@ local function station_bar(id, x, y, width, height, label, fill, r, g, b)
     bars.draw(gui,id,x,y,bar,label,width,height,fill,r,g,b)
 end
 
-local function draw_sites(stations, sw, sh, chinese, left, top, width, height)
+local function draw_sites(stations, containers, sw, sh, chinese, left, top, width, height)
     local rigs = EntityGetWithTag("cycle_storm_rig") or {}
     local wells = EntityGetWithTag("cycle_storm_well") or {}
-    if #rigs == 0 and #wells == 0 then return end
+    local scs = containers and (EntityGetWithTag("nh_supply_container") or {}) or {}
+    if #rigs == 0 and #wells == 0 and #scs == 0 then return end
     local frame = GameGetFrameNum()
     for i, rig in ipairs(rigs) do
         local rx, ry = EntityGetTransform(rig)
@@ -55,40 +56,138 @@ local function draw_sites(stations, sw, sh, chinese, left, top, width, height)
             end
         end
     end
-end
-
-local bearings={
-    {"右","E"},{"右下","SE"},{"下","S"},{"左下","SW"},
-    {"左","W"},{"左上","NW"},{"上","N"},{"右上","NE"},
-}
-local site_names={ship={"飞艇","Airship"},well={"气塔","Gas tower"},rig={"油钻","Oil rig"}}
-local scan_rows,next_scan={},0
-local function draw_scan(locations,sw,y,chinese)
-    local frame=GameGetFrameNum()
-    if not locations.active(frame) then next_scan=0; return end
-    local player=(EntityGetWithTag("player_unit") or {})[1]
-    if not player then return end
-    local px,py=EntityGetTransform(player)
-    if frame>=next_scan or frame<next_scan-15 then
-        scan_rows=locations.nearby(px,py,frame)
-        next_scan=frame+15
-    end
-    local lang=chinese and 1 or 2
-    for i,site in ipairs(scan_rows) do
-        local dx,dy=site.x-px,site.y-py
-        local bearing=bearings[math.floor(math.atan2(dy,dx)*4/math.pi+0.5)%8+1][lang]
-        local distance=math.floor(math.sqrt(dx*dx+dy*dy)+0.5)
-        local name=site_names[site.kind][lang]
-        if site.count and site.count>1 then name=name.." ×"..site.count end
-        local label=string.format("%s  %s  %d px",name,bearing,distance)
-        local w,h=GuiGetTextDimensions(gui,label)
-        local ty=y-i*(h+3)
-        if not aiming_at(sw-w-14,ty-1,w+7,h+2) then
-            rect(60+i,sw-w-14,ty-1,w+7,h+2,0.06,0.09,0.13,0.88,2)
-            GuiColorSetForNextWidget(gui,1,0.84,0.49,1)
-            GuiText(gui,sw-w-10,ty,label)
+    for i, sc in ipairs(scs) do
+        local sx, sy = EntityGetTransform(sc)
+        local x = (sx - left) * sw / width
+        local y = (sy - 46 - top) * sh / height
+        if x >= -24 and x <= sw + 24 and y >= -12 and y <= sh + 12 then
+            local unlocking, fill, seconds, def = containers.unlockProgress(sc, frame)
+            if unlocking and def then
+                local label = string.format(chinese and "%s 解锁 %ds" or "%s %ds", chinese and def.shortZh or def.shortEn, seconds)
+                local tw, th = GuiGetTextDimensions(gui, label, 0.8)
+                local c = def.color or { 1, 0.8, 0.3 }
+                station_bar(240 + i * 3, math.max(tw/2 + 4, math.min(sw - tw/2 - 4, x)), math.max(th + 8, y), tw, th, label, fill, c[1], c[2], c[3])
+            end
         end
     end
+end
+
+local site_styles = {
+    ship = { zh = "飞艇", en = "Ship", steelZh = "钢铁舰队", steelEn = "Fleet", color = { 1.00, 0.84, 0.36 } },
+    well = { zh = "气塔", en = "Tower", color = { 0.38, 0.78, 1.00 } },
+    rig  = { zh = "油钻", en = "Rig",   color = { 0.96, 0.44, 0.28 } },
+}
+local dir_arrows = { ">", "v>", "v", "<v", "<", "<^", "^", "^>" }
+local scan_rows, next_scan = {}, 0
+
+-- DMZ / Helldivers style screen-edge tactical beacons & on-screen diamond lock brackets.
+local function draw_scan(locations, containers, sw, sh, left, top, cw, ch, chinese)
+    local frame = GameGetFrameNum()
+    local visible = locations.radarVisible and locations.radarVisible(frame) or (locations.active and locations.active(frame))
+    if not visible then next_scan = 0; return nil end
+    local player = (EntityGetWithTag("player_unit") or {})[1]
+    if not player then return nil end
+    local px, py = EntityGetTransform(player)
+    if frame >= next_scan or frame < next_scan - 15 then
+        scan_rows = locations.allActive and locations.allActive(px, py, frame, locations.radius) or locations.nearby(px, py, frame)
+        next_scan = frame + 15
+    end
+    if #scan_rows == 0 then return nil end
+    local isPulseOnly = not locations.active(frame)
+    local pulseAlpha = isPulseOnly and math.min(1, (locations.pulseRemaining(frame) or 0) / 90) or 1
+    local hoveredTip
+    local placed = {}
+    local maxShown = math.min(#scan_rows, 10)
+    local cx, cy = sw * 0.5, sh * 0.5
+    local marginX, marginY = 18, 18
+    for i = 1, maxShown do
+        local site = scan_rows[i]
+        local cdef = site.kind == "container" and containers and containers.structures[site.variant]
+        local st = site_styles[site.kind]
+        local col = (cdef and cdef.color) or (st and st.color) or { 1.0, 0.84, 0.40 }
+        local shortName
+        if cdef then
+            shortName = chinese and cdef.shortZh or cdef.shortEn
+        elseif site.kind == "ship" and site.layout == "steel" then
+            shortName = chinese and st.steelZh or st.steelEn
+        elseif st then
+            shortName = chinese and st.zh or st.en
+        else
+            shortName = site.kind
+        end
+        local dist = math.floor(math.sqrt(site.d or ((site.x - px)^2 + (site.y - py)^2)) + 0.5)
+        local sx = (site.x - left) * sw / cw
+        local sy = (site.y - 16 - top) * sh / ch
+        local onScreen = sx >= 18 and sx <= sw - 18 and sy >= 18 and sy <= sh - 24
+        local baseId = 500 + i * 16
+        if onScreen then
+            -- Sleek on-screen diamond bracket frame
+            local r = 7
+            rect(baseId + 1, sx - r, sy - r, 4, 1, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 2, sx - r, sy - r, 1, 4, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 3, sx + r - 3, sy - r, 4, 1, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 4, sx + r, sy - r, 1, 4, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 5, sx - r, sy + r, 4, 1, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 6, sx - r, sy + r - 3, 1, 4, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 7, sx + r - 3, sy + r, 4, 1, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            rect(baseId + 8, sx + r, sy + r - 3, 1, 4, col[1], col[2], col[3], 0.92 * pulseAlpha, -12)
+            local lbl = shortName .. " " .. dist
+            local lw, lh = GuiGetTextDimensions(gui, lbl, 0.72)
+            local lx = math.max(4, math.min(sw - lw - 4, sx - lw * 0.5))
+            local ly = math.min(sh - lh - 4, sy + r + 3)
+            rect(baseId + 9, lx - 2, ly - 1, lw + 4, lh + 2, 0.04, 0.07, 0.11, 0.78 * pulseAlpha, -11)
+            GuiZSetForNextWidget(gui, -13)
+            GuiColorSetForNextWidget(gui, col[1], col[2], col[3], pulseAlpha)
+            GuiText(gui, lx, ly, lbl, 0.72)
+        else
+            -- Clamped screen-edge tactical beacon pill
+            local dx, dy = sx - cx, sy - cy
+            if math.abs(dx) < 0.001 and math.abs(dy) < 0.001 then dy = -1 end
+            local arrowIdx = math.floor(math.atan2(dy, dx) * 4 / math.pi + 0.5) % 8 + 1
+            local arrow = dir_arrows[arrowIdx]
+            local lbl = string.format("%s %s %d", arrow, shortName, dist)
+            local lw, lh = GuiGetTextDimensions(gui, lbl, 0.72)
+            local pw, ph = lw + 8, lh + 3
+            local halfW = sw * 0.5 - marginX - pw * 0.5
+            local halfH = sh * 0.5 - marginY - ph * 0.5
+            local tx = math.abs(dx) > 0.001 and (halfW / math.abs(dx)) or math.huge
+            local ty = math.abs(dy) > 0.001 and (halfH / math.abs(dy)) or math.huge
+            local t = math.min(tx, ty)
+            local bx = math.floor(cx + dx * t - pw * 0.5)
+            local by = math.floor(cy + dy * t - ph * 0.5)
+            bx = math.max(4, math.min(sw - pw - 4, bx))
+            by = math.max(12, math.min(sh - ph - 32, by))
+            -- Gently nudge vertically if overlapping an earlier edge beacon
+            for _, p in ipairs(placed) do
+                if math.abs(bx - p.x) < pw and math.abs(by - p.y) < ph + 2 then
+                    by = math.min(sh - ph - 32, p.y + ph + 2)
+                end
+            end
+            placed[#placed + 1] = { x = bx, y = by }
+            rect(baseId + 1, bx, by, pw, ph, 0.04, 0.07, 0.11, 0.84 * pulseAlpha, -11)
+            rect(baseId + 2, bx, by, 2, ph, col[1], col[2], col[3], 0.95 * pulseAlpha, -12)
+            rect(baseId + 3, bx, by, pw, 1, col[1], col[2], col[3], 0.45 * pulseAlpha, -12)
+            GuiZSetForNextWidget(gui, -13)
+            GuiColorSetForNextWidget(gui, col[1], col[2], col[3], pulseAlpha)
+            GuiText(gui, bx + 4, by + 1, lbl, 0.72)
+            if aiming_at(bx, by, pw, ph) then
+                local lines = { (cdef and (chinese and cdef.zh or cdef.en) or shortName) .. " · " .. dist .. " px" }
+                if site.biome and site.biome ~= "" then
+                    local bName = GameTextGetTranslatedOrNot and GameTextGetTranslatedOrNot(site.biome) or site.biome
+                    lines[#lines + 1] = (chinese and "生态：" or "Biome: ") .. bName
+                end
+                if site.state == "unlocking" and site.unlockEnd then
+                    local sec = math.max(0, math.ceil((site.unlockEnd - frame) / 60))
+                    lines[#lines + 1] = (chinese and "正在解锁：" or "Unlocking: ") .. clock(sec)
+                elseif site.expires and site.expires > frame then
+                    local sec = math.ceil((site.expires - frame) / 60)
+                    lines[#lines + 1] = (chinese and "失效倒计时：" or "Expires in: ") .. clock(sec)
+                end
+                hoveredTip = lines
+            end
+        end
+    end
+    return hoveredTip
 end
 
 local icon_sizes={}
@@ -175,7 +274,7 @@ local function measure_timers(effects,fps,locale)
     return count,8+1+widest
 end
 
-return function(weather, current, elapsed, age, stations, locations, effects, inventoryOpen, yieldMode)
+return function(weather, current, elapsed, age, stations, locations, effects, inventoryOpen, yieldMode, containers)
     if not gui then
         dofile_once("data/scripts/lib/utilities.lua")
         gui = GuiCreate()
@@ -190,7 +289,7 @@ return function(weather, current, elapsed, age, stations, locations, effects, in
     mouse_x, mouse_y = (wx - left) * sw / cw, (wy - top) * sh / ch
     local language = GameTextGet("$current_language")
     local chinese = language == "完全汉化" or language:find("中文", 1, true) ~= nil
-    if stations then draw_sites(stations, sw, sh, chinese, left, top, cw, ch) end
+    if stations or containers then draw_sites(stations, containers, sw, sh, chinese, left, top, cw, ch) end
     local locale = chinese and "zh" or "en"
     local stage=weather.phases[current]
     elapsed=math.max(0,math.min(stage.frames,elapsed))
@@ -253,10 +352,10 @@ return function(weather, current, elapsed, age, stations, locations, effects, in
     local gridY=26
     local height=(rows>0 and gridY+rows*10*gridScale or 25)
     local y=sh-6-height
-    if locations then draw_scan(locations,yielded and (x+width+8) or sw,y-4,chinese) end
+    local beaconTip = locations and draw_scan(locations,containers,sw,sh,left,top,cw,ch,chinese) or nil
     local hovered=aiming_at(x-3,y-2,width+6,height+4)
     local hidePanel=hovered and not inventoryOpen
-    local tip
+    local tip=beaconTip
     if hovered then
         if wellPending and aiming_at(wellX,y,wellW*headerScale,9*headerScale) then
             tip=chinese and "雪原待落地" or "Pending · Snow"

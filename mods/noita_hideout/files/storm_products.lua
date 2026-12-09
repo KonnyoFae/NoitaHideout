@@ -6,9 +6,9 @@ local manaIcon=items.."storm_mana.png"
 M.recipes={
     {id="refine_red_mercury",category="storm_products",icon=mercuryIcon,zh="分馏红水银",en="Distill red mercury",
         inputs={},resources={nh_red_mercury=1},materials={midas=20},resourceYield={nh_elixir_of_immortality=20},count=40,durationFrames=60},
-    {id="refine_mana_arcane",category="storm_products",icon=manaIcon,zh="晶化法力制奥术碎片",en="Crystallized mana to arcane scrap",
+    {id="refine_mana_arcane",category="storm_products",icon=manaIcon,zh="晶化法力制奥术物质",en="Crystallized mana to arcane matter",
         inputs={},resources={nh_crystallized_mana=1},resourceYield={arcane_scrap=20},count=20,durationFrames=60},
-    {id="refine_mana_container",category="storm_products",icon=manaIcon,zh="晶化法力制容器碎片",en="Crystallized mana to container scrap",
+    {id="refine_mana_container",category="storm_products",icon=manaIcon,zh="晶化法力制炼金基质",en="Crystallized mana to alchemical matrix",
         inputs={},resources={nh_crystallized_mana=1},resourceYield={container_scrap=20},count=20,durationFrames=60},
 }
 
@@ -16,7 +16,7 @@ M.offers={
     {id="sell_red_mercury",category="storm_products",icon=mercuryIcon,resource="nh_red_mercury",
         zh="出售红水银",en="Sell red mercury",quantity=1,yield={gold=500}},
     {id="sell_crystallized_mana",category="storm_products",icon=manaIcon,resource="nh_crystallized_mana",
-        zh="出售晶化法力",en="Sell crystallized mana",quantity=1,yield={gold=500}},
+        zh="出售晶化法力",en="Sell crystallized mana",quantity=1,yield={gold=4500}},
 }
 
 local function define(kind, zh, en, units, oil)

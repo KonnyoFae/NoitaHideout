@@ -30,6 +30,8 @@ NHRelics.registerItems()
 NHTablets.register()
 NHNativeValuables.register()
 NHRedRelics.register()
+NHIndustrialGoods.register()
+NHVitalPickups.register()
 NHSalvageBell=dofile(files.."salvage_bell.lua")
 NHRewind=dofile(files.."rewind_watch.lua")
 NHStormProducts.register()
@@ -97,6 +99,7 @@ function OnModInit()
     end
     NHWand.registerTemplates()
     NHPotion.readTemplates()
+    NHVitalPickups.patchVanillaXmls()
 end
 
 function OnModPostInit()
@@ -140,6 +143,7 @@ local last_dose_frame = -1
 local left_down,fire_request=false,nil
 local collectible_fire_down=false
 local quick_click_player
+local quick_handled_this_tick=false
 local last_pickup_press
 local legacy_migrated=false
 local right_use
@@ -219,6 +223,18 @@ local error_translations = {
     ["Cannot store a backpack inside a backpack."] = "背包内不能再嵌套存放背包。",
     ["Empty some backpack slots before switching to a smaller pack."] = "请先腾出部分背包格，再换装更小的背包。",
     ["Empty the backpack before removing it."] = "请先清空背包内物品，再卸下背包。",
+    ["Deposit carried materials at a hideout access point before switching to a smaller pack."] = "请先前往存取点自动存入随身材料，再换装更小的背包。",
+    ["Deposit carried materials at a hideout access point before removing the backpack."] = "请先前往存取点自动存入随身材料，再卸下背包。",
+    ["Unknown material."] = "未知的材料品类。",
+    ["Unknown material trade."] = "无效的材料交易请求。",
+    ["Invalid quantity."] = "交易数量无效。",
+    ["Invalid trade quote."] = "价格校验失败，请重试。",
+    ["Price exceeds safe limit."] = "交易总额超出上限。",
+    ["Invalid industrial trade."] = "无效的工业品交易请求。",
+    ["Invalid industrial stack."] = "工业品堆叠数量无效。",
+    ["No industrial goods to sell."] = "工业品库中没有可出售的物品。",
+    ["Collection needs room for the reward cards."] = "藏品库空间不足，无法容纳分解产出的卡片。",
+    ["Carried material capacity full."] = "随身材料仓已满，请先前往存取点自动入库。",
     ["Could not pack lost loadout crate."] = "未能打包遗落战备箱。",
     ["Tactical weapons can only be equipped in tactical slots."] = "模组武器只能装在战术武器槽或模组物品栏中，按 Q 切入战术模式使用。",
     ["No tactical weapon equipped."] = "尚未在装备栏挂载模组武器。",
@@ -293,7 +309,7 @@ local error_translations = {
     ["Wallet unavailable."] = "当前钱包无法存取金币。",
     ["Gold transfer exceeds the exact integer range."] = "这笔转账超过可精确记录的金额。",
     ["Already insured."] = "已投保，一次救援后可再次购买。",
-    ["Not enough arcane scrap."] = "奥术碎片不足。",
+    ["Not enough arcane scrap."] = "奥术物质不足。",
     ["Insurance policy changed."] = "保单已变更。",
     ["Invalid wallet receipt."] = "钱包转账记录异常。",
     ["Could not record the wallet transfer."] = "钱包转账记录写入失败，将重试。",
@@ -411,9 +427,12 @@ local function surgery_feedback(result,kind)
     elseif result=="unneeded" then feedback(tr("生命已满，无需手术。","At full health with no condition to treat.")) end
 end
 
+local last_auto_deposit_rev, last_surge_reset_cycle
+
 local function invalidate()
     state, run_id, model_cache = nil, nil, nil
     bank_synced=false
+    last_auto_deposit_rev, last_surge_reset_cycle = nil, nil
     next_attempt = GameGetFrameNum() + 60
 end
 
@@ -665,6 +684,10 @@ end
 
 local function item_label(entry)
     local item = entry.item
+    local ind=NHIndustrialGoods and NHIndustrialGoods.types[item.kind]
+    if ind then return tr(ind.zh,ind.en) end
+    local vital=NHVitalPickups and NHVitalPickups.types[item.kind]
+    if vital then return tr(vital.zh,vital.en) end
     local storm=NHStormProducts.types[item.kind]
     if storm then return tr(storm.zh,storm.en) end
     local shield=NHShields.types[item.kind] or NHShields.chargers[item.kind] or NHFirearms.items[item.kind] or NHBackpacks.types[item.kind]
@@ -705,6 +728,8 @@ local function stored_view(entry)
     local potion=item.kind=="potion" and item or nil
     local wallet=item.kind=="card_wallet" and NHEquipment.get(item.kind,item.tier)
     local bp=NHBackpacks.types[item.kind]
+    local ind=NHIndustrialGoods and NHIndustrialGoods.types[item.kind]
+    local vital=NHVitalPickups and NHVitalPickups.types[item.kind]
     local equipment=NHEquipment.links[item.kind] or NHShields.types[item.kind] or NHShields.chargers[item.kind] or NHFirearms.items[item.kind] or bp
     local relics
     if item.kind=="relic_chain" then
@@ -714,22 +739,32 @@ local function stored_view(entry)
             if row then relics[#relics+1]=cell..". "..item_label(row) end
         end
     end
+    local rarityDef=ind and NHIndustrialGoods.rarities[ind.rarity] or (vital and NHIndustrialGoods.rarities[vital.rarity])
     return {id=entry.id,kind=item.kind,name=item_label(entry),potion=potion,relic=item.relic,capacity=(wallet and wallet.capacity) or (bp and bp.capacity),
         actionId=item.card and item.card.id,relics=relics,charge=item.charge,reserve=item.reserve,rounds=item.rounds,mode=item.mode,
+        rarity=rarityDef and rarityDef.tier or nil,rarityColor=rarityDef and rarityDef.color or nil,
+        sellPrice=ind and ind.sellPrice or (vital and vital.sellValue or nil),
+        vital=vital~=nil or nil,
         icon=potion and NHPotion.inventoryIcon(potion) or (item.kind=="dose" and NHInjectors.get(item.subtype).icon)
+            or (ind and ind.icon) or (vital and vital.icon)
             or (wallet and wallet.icon) or (equipment and equipment.icon) or (NHLootBags.types[item.kind] or {}).icon
             or (NHStormProducts.types[item.kind] or {}).icon or item.icon or (item.sprite and item.sprite.image_file) or NHProducts.icons[item.kind],
-        remaining=(NHRedRelics.types[item.kind] and item.remaining) or NHEquipment.linkUses(item.kind,item.remaining) or NHMedkits.remaining(item) or (NHFoods.byId[item.kind] and NHFoods.byId[item.kind].uses),count=item.count or ((item.kind=="bandage" or item.kind=="grenade") and 1 or nil),
+        remaining=(NHRedRelics.types[item.kind] and item.remaining) or (vital and 1) or NHEquipment.linkUses(item.kind,item.remaining) or NHMedkits.remaining(item) or (NHFoods.byId[item.kind] and NHFoods.byId[item.kind].uses),
+        count=item.count or ((item.kind=="bandage" or item.kind=="grenade" or ind) and 1 or nil),
         subtype=item.subtype,species=item.species,dockSlot=NHPotion.dockSlot(item)}
 end
 
 local function inventory_view(showWarehouse)
     local catalogReady=NHSpellCompat.ready()
     local materialsReady=showWarehouse and NHPotion.materialsReady() or false
+    local stormCycle=NHMaterials.currentStormCycle()
+    local walletReady=not NHEW.walletAllowed() or bank_synced
     if model_cache and model_cache.profile_revision==state.revision and model_cache.showWarehouse==showWarehouse
-        and model_cache.spellCatalogReady==catalogReady and model_cache.materialCatalogReady==materialsReady then return model_cache end
+        and model_cache.spellCatalogReady==catalogReady and model_cache.materialCatalogReady==materialsReady
+        and model_cache.stormCycle==stormCycle and model_cache.walletReady==walletReady then return model_cache end
     local model = {revision = state.revision, profile_revision=state.revision, secure_loot = {}, backpack_loot = {}, warehouse = {}}
     model.showWarehouse,model.spellCatalogReady,model.materialCatalogReady=showWarehouse,catalogReady,materialsReady
+    model.stormCycle,model.walletReady=stormCycle,walletReady
     model.workshopOutput=state.order and state.order.output
     model.affinityPoints=function(species) return NHAffinity.points(state,species) end
     model.masteryText=function(kind) return NHStore.mastery.label(state,kind,lang) end
@@ -774,10 +809,10 @@ local function inventory_view(showWarehouse)
             if yields then
                 view.wand_yields={}
                 local function addYield(key,definition)
-                    if yields[key] then view.wand_yields[#view.wand_yields+1]={key=key,name=tr(definition.zh,definition.en),
+                    if yields[key] and definition then view.wand_yields[#view.wand_yields+1]={key=key,name=tr(definition.zh,definition.en),
                         amount=yields[key],stock=state.resources[key] or 0} end
                 end
-                addYield("arcane_scrap",NHStore.alchemyResources.arcane_scrap)
+                for _,key in ipairs(NHMaterials.order) do addYield(key,NHMaterials.types[key]) end
                 for _,key in ipairs(NHEssences.order) do addYield(key,NHEssences.types[key]) end
             elseif reason then view.wand_salvage_reason=error_translations[reason] and tr(error_translations[reason],reason) or reason end
         end
@@ -804,9 +839,19 @@ local function inventory_view(showWarehouse)
             end
         end
         if amount then
+            local resDef=NHStore.alchemyResources[resource]
             view.salvage_yield=amount
-            view.salvage_name=resource=="container_scrap" and tr("容器碎片","Container scrap") or tr("奥术碎片","Arcane scrap")
+            view.salvage_resource=resource
+            view.salvage_name=resDef and tr(resDef.zh,resDef.en) or (resource=="container_scrap" and tr("炼金基质","Alchemical matrix") or tr("奥术物质","Arcane matter"))
             view.salvage_stock=state.resources[resource] or 0
+            if entry.item.kind=="potion" then
+                local prog=state.containerSalvageProgress or 0
+                local step=NHStore.containerSalvageStep or 10
+                view.salvage_matrix_progress=prog
+                view.salvage_matrix_target=step
+                view.salvage_matrix_bonus=(prog+1>=step) and 1 or 0
+                view.salvage_matrix_stock=state.resources.container_scrap or 0
+            end
         end
         if entry.item.kind=="spell" then
             local card=entry.item.card
@@ -828,6 +873,39 @@ local function inventory_view(showWarehouse)
     end
     model.capacity = NHStore.safeCapacity(state)
     model.backpackCapacity = NHBackpacks.capacity(state)
+    local fmSafeCap = NHMaterials.safeCap(state)
+    local fmPackCap = NHMaterials.backpackCap(state)
+    local fmTotalCap = fmSafeCap + fmPackCap
+    local fmEntries = {}
+    for _, key in ipairs(NHMaterials.order) do
+        local def = NHMaterials.types[key]
+        local qty = NHMaterials.fieldAmount(state, key)
+        local safeAmt = math.min(qty, fmSafeCap)
+        local packAmt = math.max(0, qty - fmSafeCap)
+        fmEntries[#fmEntries + 1] = {
+            key = key,
+            name = tr(def.zh, def.en),
+            short = tr(def.shortZh, def.shortEn),
+            icon = def.icon,
+            color = def.color,
+            amount = qty,
+            safe = safeAmt,
+            risk = packAmt,
+            stock = state.resources[key] or 0,
+            full = qty >= fmTotalCap,
+            packFull = fmPackCap > 0 and packAmt >= fmPackCap,
+            safeFull = safeAmt >= fmSafeCap,
+            isMeta = def.isMeta,
+            sellPrice = def.sellPrice,
+        }
+    end
+    model.fieldMaterials = {
+        safeCap = fmSafeCap,
+        backpackCap = fmPackCap,
+        totalCap = fmTotalCap,
+        atRiskValue = NHMaterials.atRiskValue(state),
+        entries = fmEntries,
+    }
     for _, entry in ipairs(state.safe) do
         model.secure_loot[entry.slot or 1] = stored_view(entry)
     end
@@ -860,9 +938,11 @@ local function inventory_view(showWarehouse)
         end
     end
     model.warehouse_capacity={}
-    for _,category in ipairs({"wand","spell","containers","supplies","equipment","collection","materials"}) do
+    for _,category in ipairs({"wand","spell","containers","supplies","equipment","collection","industrial","materials"}) do
         model.warehouse_capacity[category]=NHStore.warehouseCapacity(state,category)
     end
+    local indGold,indItems=NHIndustrialGoods.totalWarehouseSellValue(state)
+    model.industrialSummary={totalGold=indGold,totalItems=indItems}
     model.salvage_enabled=NHStore.level(state,"salvage")>0
     model.shopGoods={}
     local facility_names={}
@@ -924,8 +1004,8 @@ local function inventory_view(showWarehouse)
         table.sort(resources)
         for _,key in ipairs(resources) do
             local kind=NHStore.alchemyResources[key] or NHEssences.types[key] or NHFarm.crops[key] or NHLivestock.resources[key]
-            local name=key=="arcane_scrap" and tr("奥术碎片","Arcane scrap")
-                or key=="container_scrap" and tr("容器碎片","Container scrap") or tr(kind.zh,kind.en)
+            local name=key=="arcane_scrap" and tr("奥术物质","Arcane matter")
+                or key=="container_scrap" and tr("炼金基质","Alchemical matrix") or tr(kind.zh,kind.en)
             table.insert(view.inputs,{name=name,amount=recipe.resources[key],available=state.resources[key] or 0,
                 essence=NHEssences.types[key] and key})
         end
@@ -980,6 +1060,54 @@ local function inventory_view(showWarehouse)
             resourceStock=resource and (state.resources[good.resource] or 0),
             quantity=good.quantity,price=good.price,scrap=good.scrap,insured=good.insurance and state.insuranceActive,ready=ready,
             reason=not ready and ((lang=="zh" and error_translations[reason]) or reason) or nil}
+    end
+    for _,key in ipairs(NHMaterials.order) do
+        local def=NHMaterials.types[key]
+        local stock=state.resources[key] or 0
+        local q1=NHMaterials.quoteBuy(state,key,1,stormCycle)
+        local buyBatches={}
+        for _,qty in ipairs(def.buyBatches) do
+            local q=NHMaterials.quoteBuy(state,key,qty,stormCycle)
+            local canBuy=walletReady and q~=nil and state.bankGold>=q.totalGold and qty<=NHStore.maxResourceAmount-stock
+            buyBatches[#buyBatches+1]={qty=qty,cost=q and q.totalGold or 0,canBuy=canBuy}
+        end
+        local sellBatches={}
+        for _,qty in ipairs(def.sellBatches) do
+            local canSell=walletReady and stock>=qty and qty*def.sellPrice<=NHStore.maxGold-state.bankGold
+            sellBatches[#sellBatches+1]={qty=qty,gold=qty*def.sellPrice,canSell=canSell}
+        end
+        local sellAllGold=stock*def.sellPrice
+        local canSellAll=walletReady and stock>0 and sellAllGold<=NHStore.maxGold-state.bankGold
+        local surgeNote=q1.multiplier>1 and string.format(" ×%.2g",q1.multiplier) or ""
+        model.shopGoods[#model.shopGoods+1]={
+            id="mat_trade_"..key,
+            category="mod_materials",
+            materialTrade=true,
+            key=key,
+            tier=def.tier,
+            isMeta=def.isMeta,
+            name=tr(def.zh,def.en),
+            listRight=string.format("%d · %dg%s",stock,q1.unitPrice,surgeNote),
+            icon=def.icon,
+            color=def.color,
+            stock=stock,
+            sellPrice=def.sellPrice,
+            buyBase=def.buyBase,
+            unitBuy=q1.unitPrice,
+            multiplier=q1.multiplier,
+            tierIndex=q1.tier,
+            maxTier=q1.maxTier,
+            purchased=q1.purchased,
+            surgeStep=q1.surgeStep,
+            nextStepRemaining=q1.nextStepRemaining,
+            buyBatches=buyBatches,
+            sellBatches=sellBatches,
+            sellAllGold=sellAllGold,
+            canSellAll=canSellAll,
+            walletPaused=not walletReady,
+            ready=walletReady and (buyBatches[1].canBuy or stock>0),
+            reason=not walletReady and tr("等待钱包同步。","Waiting for wallet settlement.") or nil,
+        }
     end
     for _,group in ipairs({
         {"experimental","实验性","Experimental"},
@@ -1269,12 +1397,29 @@ local function use_carried(player,entity,slot)
         local _,reason=NHSurgery.start(player,entity,slot)
         surgery_feedback(reason)
     else
-        NHProducts.use(player,entity,slot,slot and inventory_aim,function(dose,subtype)
-            return commit_edit(function(draft)
-                if NHLootBags.types[kind].loot then NHTarot.refillDraft(draft) end
+        local matSummary
+        NHProducts.use(player,entity,slot,slot and inventory_aim,function(dose,subtype,matGrants)
+            local ok=commit_edit(function(draft)
+                if NHLootBags.types[kind] and NHLootBags.types[kind].loot then NHTarot.refillDraft(draft) end
+                if matGrants and NHMaterials then
+                    matSummary={}
+                    for mk,amt in pairs(matGrants) do
+                        local acc=NHMaterials.addField(draft,mk,amt)
+                        if acc>0 then matSummary[#matSummary+1]={key=mk,amount=acc} end
+                    end
+                end
                 if dose then return NHDoses.registerLoot(draft,dose,subtype) end
                 return true
             end)
+            if ok and matSummary and #matSummary>0 then
+                local parts={}
+                for _,m in ipairs(matSummary) do
+                    local md=NHMaterials.types[m.key]
+                    parts[#parts+1]=(md and tr(md.zh,md.en) or m.key).." +"..m.amount
+                end
+                feedback(tr("获得材料：","Materials gained: ")..table.concat(parts,tr("、",", ")))
+            end
+            return ok
         end)
     end
 end
@@ -1315,15 +1460,32 @@ local function use_inventory(player,source)
     elseif source.container=="card_wallet" then source.wallet=popup end
     local item=NHInventoryUse.peek(state,player,source)
     if not item then return end
-    local function pay(dose,subtype)
+    local function pay(dose,subtype,matGrants)
         if not inventory_access(player,source) then return false end
-        return commit_edit(function(draft)
-            local ok,err=NHInventoryUse.spend(draft,player,source)
-            if ok and NHLootBags.types[item.kind] and NHLootBags.types[item.kind].loot then NHTarot.refillDraft(draft) end
-            if ok and item.kind=="summon_card" and NHTarot.types[item.species] then NHTarot.refillDraft(draft) end
-            if ok and dose then return NHDoses.registerLoot(draft,dose,subtype,true) end
-            return ok,err
+        local matSummary
+        local ok=commit_edit(function(draft)
+            local spent,err=NHInventoryUse.spend(draft,player,source)
+            if spent and NHLootBags.types[item.kind] and NHLootBags.types[item.kind].loot then NHTarot.refillDraft(draft) end
+            if spent and item.kind=="summon_card" and NHTarot.types[item.species] then NHTarot.refillDraft(draft) end
+            if spent and matGrants and NHMaterials then
+                matSummary={}
+                for mk,amt in pairs(matGrants) do
+                    local acc=NHMaterials.addField(draft,mk,amt)
+                    if acc>0 then matSummary[#matSummary+1]={key=mk,amount=acc} end
+                end
+            end
+            if spent and dose then return NHDoses.registerLoot(draft,dose,subtype,true) end
+            return spent,err
         end)
+        if ok and matSummary and #matSummary>0 then
+            local parts={}
+            for _,m in ipairs(matSummary) do
+                local md=NHMaterials.types[m.key]
+                parts[#parts+1]=(md and tr(md.zh,md.en) or m.key).." +"..m.amount
+            end
+            feedback(tr("获得材料：","Materials gained: ")..table.concat(parts,tr("、",", ")))
+        end
+        return ok
     end
     if NHEquipment.links[item.kind] then
         connect_remote(player,pay)
@@ -1340,6 +1502,16 @@ local function use_inventory(player,source)
         end)
         -- A rejected commit has already reported the precise storage error.
         if paid~=false then relic_feedback(ok,reason) end
+    elseif NHVitalPickups and NHVitalPickups.types[item.kind] then
+        local paid
+        local ok,reason=NHVitalPickups.activateStored(state,player,item,function()
+            paid=pay()
+            return paid
+        end)
+        if ok then
+            local def=NHVitalPickups.types[item.kind]
+            feedback(tr("已激活：","Activated: ")..tr(def.zh,def.en))
+        elseif paid~=false and reason then report(reason) end
     elseif item.kind=="summon_card" then
         local ok=NHCompanions.summon(player,item.species,lang,pay)
         if ok and NHTarot.types[item.species] then
@@ -1407,6 +1579,25 @@ local function workshop_action(player,action,index)
             commit_edit(function(draft) return NHStore.buyGood(draft,index,now) end,
                 "转化完成，幼畜已送入设施。","Conversion complete. Youngstock delivered.")
         else commit_edit(NHStore.buyGood,"转化完成。","Conversion complete.",index) end
+    elseif action=="trade_material" and type(index)=="table" then
+        if NHEW.walletAllowed() and not bank_synced then report("Waiting for wallet settlement."); return end
+        local cycleId=NHMaterials.currentStormCycle()
+        local tradeQuote
+        local ok=commit_edit(function(draft)
+            local success,result=NHStore.tradeMaterial(draft,index,cycleId)
+            if not success then return false,result end
+            tradeQuote=result
+            return true
+        end)
+        if ok and tradeQuote then
+            local def=NHMaterials.types[index.key]
+            local mname=def and tr(def.zh,def.en) or tostring(index.key)
+            if index.mode=="buy" then
+                feedback(tr("已购入 %s ×%d（耗金 %d）。","Bought %s x%d (-%dg)."):format(mname,tradeQuote.quantity,tradeQuote.totalGold))
+            else
+                feedback(tr("已出售 %s ×%d（入账 +%d 金）。","Sold %s x%d (+%dg)."):format(mname,tradeQuote.quantity,tradeQuote.totalGold))
+            end
+        end
     elseif action=="buy_upgrade" and type(index)=="table" then
         local now=NHFarm.observe(state,GameGetFrameNum())
         commit_edit(function(draft) return NHStore.buyUpgrade(draft,index,now) end,"建设完成。","Construction complete.")
@@ -1427,21 +1618,94 @@ local function workshop_action(player,action,index)
     elseif action=="supply_trade" and type(index)=="table" then
         commit_edit(NHStore.supplyTrade.apply,index.mode=="sell" and "已出售，金币已存入存钱罐。" or "产物已计入资源库存。",
             index.mode=="sell" and "Sold. Gold deposited." or "Product added to resource stock.",index)
+    elseif action=="industrial_trade" and type(index)=="table" then
+        if index.mode~="dismantle" and NHEW.walletAllowed() and not bank_synced then report("Waiting for wallet settlement."); return end
+        local resA,resB
+        local ok=commit_edit(function(draft)
+            local success,a,b=NHStore.tradeIndustrial(draft,index)
+            if not success then return false,a end
+            resA,resB=a,b
+            return true
+        end)
+        if ok then
+            if index.mode=="sell_all" then
+                feedback(tr("已一键出售 %d 件工业品（入账 +%d 金）。","Sold all %d industrial goods (+%dg)."):format(resB or 0,resA or 0))
+            elseif index.mode=="sell" then
+                local def=NHIndustrialGoods.types[index.kind]
+                local name=def and tr(def.zh,def.en) or tostring(index.kind)
+                feedback(tr("已出售 %s ×%d（入账 +%d 金）。","Sold %s x%d (+%dg)."):format(name,resB or 1,resA or 0))
+            elseif index.mode=="dismantle" and type(resA)=="table" then
+                local parts={}
+                for _,k in ipairs(NHMaterials.order) do
+                    if resA[k] and resA[k]>0 then
+                        local mdef=NHMaterials.types[k]
+                        parts[#parts+1]=(mdef and tr(mdef.zh,mdef.en) or k).." +"..tostring(resA[k])
+                    end
+                end
+                feedback(tr("拆解完成：","Dismantled: ")..table.concat(parts,tr("、",", ")))
+            end
+        end
     elseif action=="salvage" and type(index)=="table" then
         if index.mode=="wand_contents" then
-            commit_edit(NHStore.salvage,"法杖已拆解，碎片和法术产物已入库。","Wand dismantled. Scrap and spell yields stored.",index)
+            commit_edit(NHStore.salvage,"法杖已拆解，材料与法术产物已入库。","Wand dismantled. Materials and spell yields stored.",index)
         elseif index.mode=="quick_incompatible_contents" then
-            commit_edit(NHPotion.salvageMissingContainer,"已清除失效物料，有效成分和容器碎片已入库。","Unloaded contents cleared. Remaining materials and container scrap stored.",index)
+            local matrixBonus
+            local ok=commit_edit(function(draft)
+                local success,info=NHPotion.salvageMissingContainer(draft,index)
+                if not success then return false,info end
+                matrixBonus=(info=="matrix_bonus")
+                return true
+            end)
+            if ok then
+                feedback(matrixBonus and tr("已清除失效物料并拆解容器，满 10 提纯额外析出 炼金基质 +1！","Cleared unloaded contents and dismantled container; 10/10 refined +1 alchemical matrix!")
+                    or tr("已清除失效物料，有效成分与容器材料已入库。","Unloaded contents cleared. Remaining materials and container yield stored."))
+            end
         elseif index.mode=="quick_incompatible" then
             commit_edit(NHStore.salvage,"失效法术已拆解，产物已入库。","Incompatible spell dismantled. Yield stored.",index)
         elseif index.mode=="collectible" then
             commit_edit(NHRedRelics.salvage,"分解完成，四种资源包、塔罗牌和同伴卡已入库。","Four types of logistics packs, tarot cards and companion cards stored.",index)
+        elseif index.mode=="vital" then
+            local grantedCards
+            local ok=commit_edit(function(draft)
+                local success,cards=NHVitalPickups.decompose(draft,index)
+                if not success then return false,cards end
+                grantedCards=cards
+                return true
+            end)
+            if ok then
+                local names={}
+                for _,species in ipairs(grantedCards or {}) do
+                    local cdef=NHCompanions.cardDefinition(species)
+                    names[#names+1]=cdef and tr(cdef.zh,cdef.en) or tostring(species)
+                end
+                local def=NHVitalPickups.types[index.kind]
+                feedback(tr("分解完成：获得 %s 及 4 通常各 %d + 4 超材料各 %d。",
+                    "Dismantled: got %s + %d each standard + %d each metamaterial."):format(
+                    table.concat(names,tr("、",", ")),def and def.standardAmount or 0,def and def.metaAmount or 0))
+            end
         elseif index.mode=="essence" or index.mode=="quick_essence" then
             commit_edit(NHStore.salvage,"提取完成，精华已入库。","Essence extracted and stored.",index)
-        elseif index.mode=="store_contents" then
-            commit_edit(NHStore.salvage,"物料已入库，容器已拆成碎片。","Contents stored and container dismantled.",index)
+        elseif index.mode=="store_contents" or index.kind=="potion" then
+            local matrixBonus
+            local ok=commit_edit(function(draft)
+                local success,info=NHStore.salvage(draft,index)
+                if not success then return false,info end
+                matrixBonus=(info=="matrix_bonus")
+                return true
+            end)
+            if ok then
+                local prog=state.containerSalvageProgress or 0
+                local step=NHStore.containerSalvageStep or 10
+                if matrixBonus then
+                    feedback(tr("容器已拆解，累计满 10 件额外析出 炼金基质 +1！","Container dismantled; 10/10 refined +1 alchemical matrix!"))
+                elseif index.mode=="store_contents" then
+                    feedback(tr("物料已入库，容器已拆解（炼金基质提纯 %d/%d）。","Contents stored and container dismantled (matrix %d/%d)."):format(prog,step))
+                else
+                    feedback(tr("容器已拆解（炼金基质提纯 %d/%d）。","Container dismantled (matrix %d/%d)."):format(prog,step))
+                end
+            end
         else
-            commit_edit(NHStore.salvage,"拆解完成，碎片已入库。","Item dismantled. Scrap stored.",index)
+            commit_edit(NHStore.salvage,"拆解完成，产物已入库。","Item dismantled. Yield stored.",index)
         end
     elseif action=="order" or (action=="craft" and index and index.id) then
         if commit_edit(NHStore.craft,"合成完成，成品已入库。","Craft complete. Output delivered to storage.",index and index.id) then
@@ -1467,6 +1731,8 @@ local function workshop_action(player,action,index)
     end
 end
 
+local quick_stored
+
 local function dispatch(player, action, index)
     terminalAccess.invalidateAccess()
     if not opened or not active_run() then return end
@@ -1480,6 +1746,17 @@ local function dispatch(player, action, index)
         return
     end
     if case_open or popup then
+        if action=="quick_transfer" then
+            if case_open and type(index)=="table" and index.key~="native" then
+                quick_handled_this_tick=true
+                local ok,err,dest,slot=quick_stored(player,index,(near_hideout(player)))
+                if ok then
+                    status=""
+                    if dest and err~="Item deposit queued." then NHUI.showTransfer(dest,index.kind,slot) end
+                elseif err then transfer_error(err) end
+            end
+            return
+        end
         if action=="use_inventory" then
             if type(index)=="table" then use_inventory(player,index) end
             return
@@ -1487,6 +1764,40 @@ local function dispatch(player, action, index)
         if action=="close_container" then
             popup=nil
             if not case_open then close_panel() end
+            return
+        end
+        if action=="loot_all_container" or action=="take_container_slot" then
+            if not case_open or not GameIsInventoryOpen() or type(index)~="table" or not index.cid then return end
+            local nearLoot=NHLootContainers.observe(state,player)
+            if not nearLoot or nearLoot.cid~=index.cid then
+                report(tr("距离容器过远。","Move closer to the container."))
+                return
+            end
+            if action=="loot_all_container" then
+                local moved,mats,emptied=0,{},false
+                local ok=commit_edit(function(draft)
+                    local success,a,b,c=NHLootContainers.lootAll(draft,nearLoot)
+                    if not success then return false,a end
+                    moved,mats,emptied=a,b,c
+                    return true
+                end)
+                if ok then
+                    if emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers[nearLoot.cid],nearLoot.isShip) end
+                    feedback(tr("已收取 %d 项战利品。","Collected %d loot entries."):format(moved))
+                end
+            else
+                local infoRes
+                local ok=commit_edit(function(draft)
+                    local success,res=NHLootContainers.takeSlot(draft,nearLoot,index.slotIndex,index.dest,index.destSlot)
+                    if not success then return false,res end
+                    infoRes=res
+                    return true
+                end)
+                if ok and infoRes then
+                    if infoRes.emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers[nearLoot.cid],nearLoot.isShip) end
+                    status=""
+                end
+            end
             return
         end
         if action=="loot_all_crate" or action=="take_crate_item" then
@@ -1530,7 +1841,8 @@ local function dispatch(player, action, index)
             return
         end
         if type(index)~="table" or action=="buy_upgrade" or action=="craft" or action=="salvage"
-            or action=="bank_transfer" or action=="shop_buy" or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade"
+            or action=="bank_transfer" or action=="shop_buy" or action=="trade_material" or action=="industrial_trade"
+            or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade"
             or action=="convert_spell" or action=="purge_material" then
             workshop_action(player,action,index)
             return
@@ -1652,12 +1964,13 @@ local function dispatch(player, action, index)
                     local row=at and draft[from][at]
                     if not row or row.id~=index.entity or row.item.kind~=index.kind or not NHStore.stackUnits(row.item)
                         or not index.safeSlot or (from==to and index.from==index.safeSlot) then return false,"Inventory slot changed." end
-                    if NHStormProducts.types[index.kind] then
+                    if NHStormProducts.types[index.kind] or (NHIndustrialGoods and NHIndustrialGoods.types[index.kind]) then
+                        local capLimit=NHStormProducts.types[index.kind] and NHStormProducts.stackLimit or NHIndustrialGoods.stackLimit
                         local dest=NHStore.slotIndex(draft,to,index.safeSlot,index.kind)
                         local target=dest and draft[to][dest].item
                         if target and target.kind==index.kind then
                             local n=row.item.count or 1
-                            local take=math.min(n,NHStormProducts.stackLimit-(target.count or 1))
+                            local take=math.min(n,capLimit-(target.count or 1))
                             if take==0 then return false,"Inventory slot changed." end
                             target.count=(target.count or 1)+take
                             if take==n then table.remove(draft[from],at) else row.item.count=n-take end
@@ -1686,7 +1999,7 @@ local function dispatch(player, action, index)
                     kind=index.kind
                 elseif action=="move_relic" then
                     if index.kind~="relic" and index.kind~="relic_chain" and index.kind~="tablet" and index.kind~="native_valuable"
-                        and not NHRedRelics.types[index.kind] then return end
+                        and not NHRedRelics.types[index.kind] and not (NHVitalPickups and NHVitalPickups.types[index.kind]) then return end
                     kind=index.kind
                 elseif action=="move_firearm" then
                     if not NHFirearms.items[index.kind] or NHFirearms.packs[index.kind] then return end
@@ -1932,7 +2245,7 @@ local function quick_deposit(player,source,nearby,forceDest)
     local isBp=NHBackpacks.types[kind]~=nil
     local tacBay=NHTacticalWeapons and NHTacticalWeapons.bayOf(kind)
     local dest,preferred,fallback
-    if forceDest then
+    if type(forceDest)=="string" then
         dest=forceDest
     elseif tacBay and not state[tacBay] then
         dest,preferred,fallback="gear",NHTacticalWeapons.slot(kind),hasBp and "backpack" or "safe"
@@ -1971,7 +2284,9 @@ local function quick_deposit(player,source,nearby,forceDest)
 end
 
 local function pickup_feedback(dest,kind,autoDrawBay)
-    if autoDrawBay=="weaponSupport" then
+    if dest=="vital_used" then
+        feedback(tr("背包与安全箱已满，已原地激活。","Backpack & secure case full — activated immediately."))
+    elseif autoDrawBay=="weaponSupport" then
         feedback(tr("已装备重型支援武器，自动切入战术模式。","Heavy support weapon equipped — Tactical Mode active."))
     elseif dest=="gear" and NHTacticalWeapons and NHTacticalWeapons.isTacticalWeapon(kind) then
         local _,keyName=tacticalRuntime.toggleKeyCode()
@@ -2027,10 +2342,35 @@ local function pickup_press(player,after_update)
     end
 end
 
-local function quick_stored(player,source,nearby)
+quick_stored = function(player,source,nearby)
     local src=source.key=="valuable" and "safe" or source.key
-    if src~="safe" and src~="backpack" and not nearby then return nil,"Slot unavailable." end
     local kind=source.kind
+    if src=="gear" then
+        local field=NHShields.field(kind)
+        local gear=field and state[field]
+        if not gear or gear.id~=source.entity or gear.item.kind~=kind then return nil,"Inventory slot changed." end
+        local isBp=NHBackpacks.types[kind]~=nil
+        local candidates={}
+        if nearby then candidates[#candidates+1]="warehouse" end
+        if not isBp and NHBackpacks.capacity(state)>0 then candidates[#candidates+1]="backpack" end
+        candidates[#candidates+1]="safe"
+        for _,dest in ipairs(candidates) do
+            local targetSlot=NHTransfers.storageSlot(state,dest,gear.item)
+            if targetSlot then
+                local committed=commit_edit(function(draft)
+                    return NHShields.move(draft,{source="gear",destination=dest,kind=kind,safeSlot=targetSlot,entity=gear.id})
+                end)
+                if committed then
+                    shieldRuntime.sync(state,player)
+                    tacticalRuntime.syncHeld(state,player,GameIsInventoryOpen() or opened)
+                    return true,nil,dest,targetSlot
+                end
+                return false
+            end
+        end
+        return nil,"No free destination slot."
+    end
+    if src~="safe" and src~="backpack" and not nearby then return nil,"Slot unavailable." end
     local index=NHStore.slotIndex(state,src,source.safeSlot,kind)
     local row=index and state[src][index]
     local pouch=kind=="pouch" and NHPouches.at(state,src,source.safeSlot)
@@ -2040,6 +2380,7 @@ local function quick_stored(player,source,nearby)
 
     local field=NHShields.field(kind)
     local isTactical=NHTacticalWeapons and NHTacticalWeapons.isTacticalWeapon(kind)
+    local noNative=isTactical or (NHVitalPickups and NHVitalPickups.types[kind]~=nil)
     if (src=="warehouse" or src=="backpack" or (isTactical and src=="safe")) and field and not state[field] then
         local ok=commit_edit(function(draft)
             if draft[field] then
@@ -2058,7 +2399,7 @@ local function quick_stored(player,source,nearby)
     if src=="safe" or src=="backpack" then
         if nearby then dest,preferred=quick_warehouse(row and NHPotion.dockSlot(row.item))
         elseif src=="backpack" then dest="safe"
-        elseif isTactical and NHBackpacks.capacity(state)>0 then dest="backpack" end
+        elseif noNative and NHBackpacks.capacity(state)>0 then dest="backpack" end
     elseif NHBackpacks.capacity(state)>0 and not NHBackpacks.types[kind] then
         dest="backpack"
     end
@@ -2066,7 +2407,7 @@ local function quick_stored(player,source,nearby)
     if pouch then slot=NHStore.freeSlot(state,dest,nil,kind)
     elseif (src=="safe" or src=="backpack") and nearby then slot=NHTransfers.storageSlot(state,dest,row.item,preferred) end
     if (src~="safe" and src~="backpack") or not nearby or not slot then
-        if not isTactical then
+        if not noNative then
             local stackDelivery=row and pickup.stackDelivery(state,player,row.item,src=="warehouse")
             if stackDelivery then return NHTransfers.withdraw(state,player,index,src,stackDelivery,src=="warehouse") end
             local lane=NHFirearms.lane(kind)
@@ -2080,7 +2421,7 @@ local function quick_stored(player,source,nearby)
             end
         end
         if src=="safe" then
-            if not isTactical or dest~="backpack" then return nil,"No free destination slot." end
+            if not noNative or dest~="backpack" then return nil,"No free destination slot." end
             slot=NHTransfers.storageSlot(state,dest,row.item)
             if not slot then return nil,"No free destination slot." end
         elseif src=="backpack" then
@@ -2157,6 +2498,7 @@ function OnWorldInitialized()
     case_open,popup = nil,nil
     collectible_fire_down=false
     quick_click_player=nil
+    quick_handled_this_tick=false
     last_pickup_press=nil
     legacy_migrated=false
     NHNative.resetInput()
@@ -2217,7 +2559,7 @@ local function current_player()
 end
 
 function OnWorldPreUpdate()
-    local stormRound=storm.update()
+    local stormRound=storm.update(state and state.gearLink~=nil)
     if stormRound then travel.scheduleRepair(stormRound) end
     local player = current_player()
     remoteTerminal.update()
@@ -2226,6 +2568,7 @@ function OnWorldPreUpdate()
         if migrateSupportGuns and GameGetFrameNum()%180==0 then migrateSupportGuns(player) end
         NHNative.refreshLinkArt()
         NHStormProducts.refreshLegacyItems(player)
+        NHVitalPickups.patchLiveEntities(player)
         NHKatanas.refreshLoadedCards()
         for _,kind in ipairs(NHFirearms.weaponOrder) do
             for _,id in ipairs(EntityGetWithTag("noita_hideout_"..kind) or {}) do
@@ -2276,13 +2619,15 @@ function OnWorldPreUpdate()
     local katanaInput=katanaRuntime.capture(player,menu or mouse_release or supportInput or not active_run(),tacticalCaptured)
     if player and not menu and active_run() then pickup_press(player,false) end
     local pressed=InputIsMouseButtonDown(1)
+    quick_handled_this_tick=false
     if not pressed or player~=quick_click_player then quick_click_player=nil end
     if player and inventory_open and case_open and active_run() and pressed and not left_down and NHUI.shiftDown() then
         local source=NHUI.quickTarget()
         if source then
             quick_click_player=player
+            quick_handled_this_tick=true
             local transfer=source.key=="native" and quick_deposit or quick_stored
-            local ok,err,dest,slot=transfer(player,source,near_hideout(player))
+            local ok,err,dest,slot=transfer(player,source,(near_hideout(player)))
             if ok then
                 status=""
                 if dest and err~="Item deposit queued." then NHUI.showTransfer(dest,source.kind,slot) end
@@ -2513,9 +2858,35 @@ function OnWorldPostUpdate()
     end
     if not active_run() then return end
     local nearby,at_station,landmark_name,remote_linked=near_hideout(player)
+    if nearby and NHMaterials.hasField(state) and last_auto_deposit_rev~=state.revision then
+        last_auto_deposit_rev=state.revision
+        local deposited
+        local ok=commit_edit(function(draft)
+            deposited=NHMaterials.depositFieldToHideout(draft)
+            if not deposited then return false end
+            return true
+        end)
+        if ok and deposited then
+            last_auto_deposit_rev=nil
+            local parts={}
+            for _,entry in ipairs(deposited) do
+                local def=NHMaterials.types[entry.key]
+                parts[#parts+1]=(def and tr(def.zh,def.en) or entry.key).." +"..tostring(entry.amount)
+            end
+            feedback(tr("已自动存入材料：","Auto-deposited materials: ")..table.concat(parts,tr("、",", ")))
+        end
+    elseif not nearby then
+        last_auto_deposit_rev=nil
+    end
+    local curStormCycle=NHMaterials.currentStormCycle()
+    if state.marketSurge and state.marketSurge.cycle~=curStormCycle and last_surge_reset_cycle~=curStormCycle then
+        last_surge_reset_cycle=curStormCycle
+        feedback(tr("周期风暴结束，材料市场稀缺溢价已重置。","Cycle storm ended — material market surge reset."))
+    end
     -- Discoveries made outside the hideout can unlock vanilla spells without changing its inventory.
     if case_open and (not was_case_open or (nearby and model_cache and not model_cache.near)) then model_cache=nil end
     local model = opened and inventory_view(case_open and nearby) or {}
+    model.backpackValue = NHStore.backpackRiskValue(state)
     model.stormInset = stormBox and stormBox.bottomInset or 0
     model.storageHealth = opened and NHStore.health() or nil
     model.fireSupport=not opened and fireSupport.view(state,player) or nil
@@ -2562,12 +2933,113 @@ function OnWorldPostUpdate()
                 v.entryType,v.entryKey="item",row.id
                 entries[#entries+1]=v
             end
+            if crate.materials then
+                for _,matKey in ipairs(NHMaterials.order) do
+                    local qty=crate.materials[matKey]
+                    if qty and qty>0 then
+                        local def=NHMaterials.types[matKey]
+                        entries[#entries+1]={kind="field_material",name=tr(def.zh,def.en),icon=def.icon,
+                            count=qty,matKey=matKey,isMeta=def.isMeta,entryType="material",entryKey=matKey}
+                    end
+                end
+            end
             model.nearCrate={id=crate.id,entries=entries,count=#entries}
         else
             model.nearCrate={id=nearCrateInfo.crate.id}
         end
     else
         model.nearCrate=nil
+    end
+    local nearLootInfo=NHLootContainers.observe(state,player)
+    if nearLootInfo then
+        local cdef=NHLootContainers.types[nearLootInfo.kind]
+        if opened and case_open then
+            if not (state.lootContainers and state.lootContainers[nearLootInfo.cid]) then
+                commit_edit(function(draft)
+                    NHLootContainers.ensureRecord(draft,nearLootInfo)
+                    return true
+                end)
+            end
+            local rec=state.lootContainers and state.lootContainers[nearLootInfo.cid]
+            local readySlot,scanInfo=NHLootContainers.tickScan(rec,nearLootInfo.cid)
+            if readySlot then
+                local revRes
+                local ok=commit_edit(function(draft)
+                    local success,res=NHLootContainers.commitReveal(draft,nearLootInfo,readySlot)
+                    if not success then return false end
+                    revRes=res
+                    return true
+                end)
+                if ok and revRes then
+                    rec=state.lootContainers and state.lootContainers[nearLootInfo.cid]
+                    local px,py=EntityGetTransform(player)
+                    if revRes.kind=="material" then
+                        local mdef=NHMaterials.types[revRes.matKey]
+                        local mName=mdef and tr(mdef.shortZh,mdef.shortEn) or revRes.matKey
+                        if revRes.accepted>0 then
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,"+"..mName..revRes.accepted,revRes.overflow>0)
+                            if GamePlaySound then GamePlaySound("data/audio/Desktop/event_cues.bank","event_cues/pick_item_generic/create",px,py) end
+                        else
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,tr("材料满","Full"),true)
+                        end
+                    elseif GamePlaySound then
+                        GamePlaySound("data/audio/Desktop/event_cues.bank",
+                            (revRes.rarity or 1)>=4 and "event_cues/chest/create" or "event_cues/pick_item_generic/create",px,py)
+                    end
+                    if revRes.emptied then
+                        NHLootContainers.syncEntityVisual(nearLootInfo.entity,rec,nearLootInfo.isShip)
+                    end
+                end
+            end
+            if rec then
+                local slotViews={}
+                local revealedCount,remainingCount=0,0
+                for si,sl in ipairs(rec.slots) do
+                    if sl.revealed then revealedCount=revealedCount+1 end
+                    if not sl.taken then remainingCount=remainingCount+1 end
+                    local rdef=NHIndustrialGoods.rarities[sl.rarity or 1]
+                    local sv={
+                        slotIndex=si,
+                        type=sl.type,
+                        revealed=sl.revealed,
+                        taken=sl.taken,
+                        rarity=sl.rarity or 1,
+                        rarityColor=rdef and rdef.color or {0.8,0.8,0.8},
+                    }
+                    if sl.type=="material" then
+                        local md=NHMaterials.types[sl.matKey]
+                        sv.matKey=sl.matKey
+                        sv.name=md and tr(md.zh,md.en) or sl.matKey
+                        sv.short=md and tr(md.shortZh,md.shortEn) or sl.matKey
+                        sv.icon=md and md.icon
+                        sv.amount=sl.amount
+                        sv.remaining=sl.remaining
+                        sv.capFull=sl.revealed and not sl.taken and sl.remaining>0
+                    else
+                        sv.view=stored_view({id=si,item=sl.item})
+                    end
+                    slotViews[si]=sv
+                end
+                model.nearLoot={
+                    cid=nearLootInfo.cid,
+                    kind=nearLootInfo.kind,
+                    name=tr(cdef.zh,cdef.en),
+                    accent=cdef.accent,
+                    cols=cdef.cols,
+                    rows=cdef.rows,
+                    slots=slotViews,
+                    revealedCount=revealedCount,
+                    remainingCount=remainingCount,
+                    scan=scanInfo,
+                }
+            end
+        else
+            NHLootContainers.resetScan()
+            model.nearLoot={cid=nearLootInfo.cid,name=tr(cdef.zh,cdef.en)}
+        end
+    else
+        NHLootContainers.resetScan()
+        model.nearLoot=nil
     end
     model.crateCompass=not opened and #crateCompass>0 and crateCompass or nil
     if opened and nearby then
@@ -2620,6 +3092,8 @@ function OnWorldPostUpdate()
 
     if case_open and NHPerks.enabled then NHPerks.view(state,player,model) end
     model.debug = opened and ModSettingGet("noita_hideout.developer_tools") == true
+    model.quickHandled = quick_handled_this_tick
+    quick_handled_this_tick = false
     NHUI.draw(model, function(action, index)
         -- Ignore transfers on the frame that opens the panel.
         if was_open and opened and (not case_open or was_case_open) then dispatch(player, action, index) end

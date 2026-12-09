@@ -539,7 +539,11 @@ function M.update(state,player,commit,enabled,ammo)
         c.attack,c.charge=nil,nil
         c.release=input.heldAtEquip
         guard(player,0)
-        visual.pose(player,c.weapon,c.kind,frame)
+        if EntityHasTag(c.weapon,"nh_tactical_held") then
+            visual.reset(player)
+        else
+            visual.pose(player,c.weapon,c.kind,frame)
+        end
         return
     end
     if ammo and (ammo.selecting or ammo.interrupt) then

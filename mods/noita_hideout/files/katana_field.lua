@@ -43,12 +43,26 @@ local function hostileProjectile(player,shot)
     return knownHerd(shotHerd) and knownHerd(playerHerd) and GetHerdRelation(playerHerd,shotHerd)<40
 end
 local function held(player)
+    if player and player~=0 and EntityGetIsAlive(player) and EntityGetAllChildren then
+        for _,child in ipairs(EntityGetAllChildren(player,"nh_tactical_held") or {}) do
+            if EntityGetIsAlive(child) and EntityHasTag(child,"nh_tactical_held") then
+                return child
+            end
+        end
+    end
     local inventory=component(player,"Inventory2Component")
     return inventory and ComponentGetValue2(inventory,"mActiveItem")
 end
 local function wielding(player,weapon)
-    return weapon and weapon~=0 and EntityGetIsAlive(weapon) and held(player)==weapon
-        and EntityHasTag(weapon,"noita_hideout_katana") and EntityGetRootEntity(weapon)==player
+    if not weapon or weapon==0 or not EntityGetIsAlive(weapon)
+        or not EntityHasTag(weapon,"noita_hideout_katana") or EntityGetRootEntity(weapon)~=player then
+        return false
+    end
+    if EntityHasTag(weapon,"nh_tactical_held") then
+        return EntityGetParent(weapon)==player
+    end
+    local inventory=component(player,"Inventory2Component")
+    return inventory and ComponentGetValue2(inventory,"mActiveItem")==weapon
 end
 local function number(value,lo,hi)
     return type(value)=="number" and value==value and value>=lo and value<=hi
@@ -105,8 +119,7 @@ function M.activate(player,options,pay)
     if not player or player==0 or not EntityGetIsAlive(player) or not EntityHasTag(player,"player_unit")
         or not dofile_once(files.."ew.lua").localBody(player) then return nil,"Item unavailable." end
     local weapon=options.weapon or held(player)
-    if not weapon or weapon==0 or not EntityGetIsAlive(weapon) or held(player)~=weapon
-        or not EntityHasTag(weapon,"noita_hideout_katana") or EntityGetRootEntity(weapon)~=player then return nil,"Item unavailable." end
+    if not wielding(player,weapon) then return nil,"Item unavailable." end
     for _,existing in ipairs(EntityGetWithTag(tag) or {}) do
         local caster,_,remote=owner(existing)
         if caster==player and not remote and M.active(existing) then return nil,"Field already active." end

@@ -11,7 +11,7 @@ for _,entry in ipairs(NHStore.recipes) do
     recipes[entry.id]=entry
 end
 local recipe=assert(recipes.medical)
-assert(recipe.category=="medical" and recipe.facility=="medical" and not recipe.resources)
+assert(recipe.category=="medical" and recipe.facility=="medical" and recipe.resources.mat_bioactive==12 and recipe.resources.mat_resin==8 and #recipe.inputs==0)
 assert(recipe.item.kind=="medkit" and recipe.item.remaining==8 and recipe.item.count==4)
 assert(not recipes.medkit_essence)
 local healingCost={medkit=0}
@@ -34,24 +34,24 @@ assert(not NHStore.startOrder(s,recipe.id) and not s.order)
 s.levels.medical=1
 local ok,reason=NHStore.startOrder(s,"medkit_essence")
 assert(not ok and reason=="Unknown recipe." and not s.order and s.resources.essence_healing==175)
-s.materials={water=100,blood=49}
+s.resources.mat_bioactive,s.resources.mat_resin=12,7
 local started,reason=NHStore.startOrder(s,recipe.id)
-assert(not started and reason=="Not enough bulk ingredients." and not s.order)
-assert(s.materials.water==100 and s.materials.blood==49 and s.resources.essence_healing==175)
+assert(not started and reason=="Not enough workshop resources." and not s.order)
+assert(s.resources.mat_bioactive==12 and s.resources.mat_resin==7 and s.resources.essence_healing==175)
 
-s.materials.blood=50
+s.resources.mat_resin=8
 assert(NHStore.commit(s))
 for slot=1,NHStore.warehouseCapacity(s,"supplies") do
     s.warehouse[slot]={slot=slot,id=s.nextItemId,item={kind="medkit",remaining=3}}
     s.nextItemId=s.nextItemId+1
 end
 started,reason=NHStore.startOrder(s,recipe.id)
-assert(not started and reason=="Product storage is full." and s.materials.water==100 and s.materials.blood==50)
+assert(not started and reason=="Product storage is full." and s.resources.mat_bioactive==12 and s.resources.mat_resin==8)
 
 s=assert(NHStore.load())
 local stale=assert(NHStore.load())
 assert(NHStore.startOrder(s,recipe.id) and NHStore.commit(s))
-assert(not s.materials.water and not s.materials.blood and s.resources.essence_healing==175)
+assert(not s.resources.mat_bioactive and not s.resources.mat_resin and s.resources.essence_healing==175)
 assert(not NHStore.freeSlot(s,"warehouse",s.order.output.slot,"medkit"))
 assert(NHStore.startOrder(stale,recipe.id) and not NHStore.commit(stale))
 s=assert(NHStore.load())
@@ -112,7 +112,7 @@ for _,example in ipairs({
     local entry,original=recipes[example.id],recipes[example.base]
     assert(entry.category==example.category and entry.facility==original.facility and entry.item.kind==original.item.kind and entry.item.count==4 and original.item.count==1 and original.item.remaining==6 and entry.item.remaining==6)
     assert(entry.resources[example.key]==example.cost and #entry.inputs==0)
-    s.resources[example.key]=example.cost
+    for k,v in pairs(entry.resources) do s.resources[k]=v end
     local ok,reason=NHStore.startOrder(s,entry.id)
     assert(not ok and reason=="Facility is locked." and s.resources[example.key]==example.cost)
     s.levels[entry.facility]=1
@@ -122,14 +122,13 @@ for _,example in ipairs({
     ok,reason=NHStore.startOrder(s,entry.id)
     assert(not ok and reason=="Not enough workshop resources." and not s.order)
     s.resources[example.key]=example.cost
-    for _,part in ipairs(original.inputs) do s.materials[part.name]=part.amount end
     assert(NHStore.startOrder(s,entry.id) and not s.resources[example.key])
     assert(s.materials[example.key]==example.cost)
     assert(not NHStore.startOrder(s,entry.id))
     deliver()
     local item=s.warehouse[#s.warehouse].item
     assert(item.kind==example.kind and NHStore.category(item.kind)=="supplies")
-    for _,part in ipairs(original.inputs) do assert(s.materials[part.name]==part.amount) end
+    for k,v in pairs(original.resources or {}) do s.resources[k]=(s.resources[k] or 0)+v end
     assert(NHStore.startOrder(s,original.id))
     deliver()
     assert(s.warehouse[#s.warehouse].item.kind==example.kind)

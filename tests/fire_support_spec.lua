@@ -975,8 +975,8 @@ do
     end
     state.levels.intel=3
     for _,trial in ipairs({
-        {2,"berserk_field",true,28,5},{4,"regeneration_field",false,28,12},{5,"polymorph_field",true,28,10},
-        {7,"black_hole_big",true,150,20},{8,"white_hole_big",true,150,20}
+        {3,"berserk_field",true,28,5},{5,"regeneration_field",false,28,12},{6,"polymorph_field",true,28,10},
+        {8,"black_hole_big",true,150,20},{9,"white_hole_big",true,150,20}
     }) do
         local index,project,targeted,radius,cost=unpack(trial)
         local expectedFrames=support.responseFrames(state.gearLink.item.kind,project)
@@ -1052,6 +1052,7 @@ dofile("mods/noita_hideout/files/potion.lua")
 local profile=assert(NHStore.load())
 NHStore.newRun(profile)
 profile.resources.arcane_scrap,profile.bankGold=2,100
+profile.resources.mat_metal,profile.resources.mat_ceramic=15,15
 profile.resources.nh_philosopher_stone,profile.resources.strike_logistics=1,3
 profile.resources.essence_high_energy=100
 profile.resources.container_scrap=4
@@ -1077,7 +1078,7 @@ local tariffs={
     {"resupply","supply_logistics",{{1,5},{1,3},{2,6},{2,12},{3,18},{3,28},{3,30},{3,28}}},
     {"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28},{3,30},{3,36},{3,42},{3,34}}},
     {"reinforcement","reinforcement_logistics",{{1,4},{1,5},{1,5},{2,10},{2,9},{2,14},{2,10},{3,20},{3,24},{3,22},{3,21},{3,30},{3,18}}},
-    {"intel","intel_logistics",{{1,1},{1,5},{2,6},{2,12},{2,10},{3,15},{3,20},{3,20}}},
+    {"intel","intel_logistics",{{1,1},{1,4},{1,5},{2,6},{2,12},{2,10},{3,18},{3,20},{3,20}}},
 }
 for category,tariff in ipairs(tariffs) do
     local station,resource,entries=unpack(tariff)

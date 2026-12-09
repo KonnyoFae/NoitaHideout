@@ -2,31 +2,33 @@
 -- plus auto-pickup routing classification, capacity-safe migration, and legacy 4-tier save upgrade.
 local B = {order = {}, types = {}}
 
-local function define(kind, tier, capacity, zh, en, fiber, scrap, containerScrap, gold, seconds)
+local function define(kind, tier, capacity, materialCap, zh, en, resources, gold, seconds)
     local rows = math.ceil(capacity / 6)
     local d = {
         kind = kind,
         tier = tier,
         capacity = capacity,
+        materialCap = materialCap,
         rows = rows,
         zh = zh,
         en = en,
         icon = "mods/noita_hideout/files/items/" .. kind .. ".png",
-        fiber = fiber,
-        scrap = scrap,
-        containerScrap = containerScrap,
+        resources = resources,
+        fiber = resources.fiber or 0,
+        scrap = resources.arcane_scrap or 0,
+        containerScrap = resources.container_scrap or 0,
         gold = gold,
         seconds = seconds,
-        noteZh = ("装备于战术装备区，在安全箱上方展开 %d 格（6×%d）背包物品栏。触发救援或死亡时连同包内物资掉落。"):format(capacity, rows),
-        noteEn = ("Equip in tactical gear to unlock %d slots (6×%d) above the secure case. Dropped with contents on rescue or death."):format(capacity, rows),
+        noteZh = ("装备于战术装备区，展开 %d 格（6×%d）背包栏并额外提供每种材料 +%d 随身容量。救援或死亡时连同包内物资与超额材料掉落。"):format(capacity, rows, materialCap),
+        noteEn = ("Equip in tactical gear for %d slots (6×%d) and +%d carried capacity per material. Dropped with contents and overflow materials on rescue or death."):format(capacity, rows, materialCap),
     }
     B.order[#B.order + 1] = kind
     B.types[kind] = d
 end
 
-define("backpack_1", 1, 12, "一级战术背包",   "I · Tactical backpack",      12,  3, 2,  80, 12)
-define("backpack_2", 2, 18, "二级突击背包",   "II · Assault rucksack",      20,  6, 3, 180, 20)
-define("backpack_3", 3, 24, "三级重型行军包", "III · Heavy expedition pack", 30, 10, 4, 360, 30)
+define("backpack_1", 1, 12, 100, "一级战术背包",   "I · Tactical backpack",      {mat_resin = 20, mat_metal = 15, fiber = 12, container_scrap = 1},                      80, 12)
+define("backpack_2", 2, 18, 300, "二级突击背包",   "II · Assault rucksack",      {mat_resin = 35, mat_ceramic = 25, fiber = 20, container_scrap = 2, mat_metaceramic = 1}, 180, 20)
+define("backpack_3", 3, 24, 900, "三级重型行军包", "III · Heavy expedition pack", {mat_resin = 50, mat_ceramic = 40, fiber = 30, container_scrap = 4, mat_metaceramic = 3}, 360, 30)
 
 local legacyMap = {
     backpack_1 = "backpack_1", -- former 6-slot upgrades cleanly to 12-slot Tier 1
@@ -75,7 +77,8 @@ function B.migrateThreeTiers(s)
 end
 
 function B.recipe(d)
-    local resources = {fiber = d.fiber, arcane_scrap = d.scrap, container_scrap = d.containerScrap}
+    local resources = {}
+    for k, v in pairs(d.resources or {}) do resources[k] = v end
     local item = {kind = d.kind, icon = d.icon, name = "$nh_hideout_" .. d.kind}
     return {
         id = d.kind,
