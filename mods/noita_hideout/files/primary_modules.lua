@@ -48,7 +48,7 @@ end
 -- Strips energy from any EnergyShieldComponent carried by `target` (or its children).
 function M.stripShields(target, amount)
     if not alive(target) or not amount or amount <= 0 then return 0 end
-    local drained = 0
+    local drained, broke = 0, false
     local function hitEntity(ent)
         local shield = EntityGetFirstComponentIncludingDisabled and EntityGetFirstComponentIncludingDisabled(ent, "EnergyShieldComponent")
         if shield then
@@ -57,12 +57,20 @@ function M.stripShields(target, amount)
                 local nextE = math.max(0, energy - amount)
                 ComponentSetValue2(shield, "energy", nextE)
                 drained = drained + (energy - nextE)
+                if nextE <= 0.001 then broke = true end
             end
         end
     end
     hitEntity(target)
     for _, child in ipairs(EntityGetAllChildren and (EntityGetAllChildren(target) or {}) or {}) do
         if alive(child) then hitEntity(child) end
+    end
+    if drained > 0 then
+        local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+        if fb and fb.emitHit then
+            local tx, ty = targetCenter(target)
+            fb.emitHit(broke and "shield_break" or "shield", tx, ty)
+        end
     end
     return drained
 end
@@ -265,6 +273,8 @@ end
 -- === 2. All 8 Slot A Payload On-Hit Applications (Zero Self-Damage!) ===
 function M.applySlotAOnHit(target, owner, slotA, dmgEngine, opts)
     if not slotA or not isHostileTarget(owner, target) then return false end
+    local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+    if fb and fb.watch then fb.watch(target) end
     opts = opts or {}
     local scale = opts.scale or 1.0
     local tx, ty = targetCenter(target)
@@ -447,6 +457,11 @@ function M.spawnSplitChildren(proj, x, y, vx, vy, kind, slotA, isGrenade, owner,
                 pellets = 2,
                 pierce = 0,
             })
+            local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+            if fb and fb.tagProjectile then
+                local parentSrc = fb.readProjectileSource and fb.readProjectileSource(proj)
+                fb.tagProjectile(child, parentSrc or kind)
+            end
         end
     end
     emitSparks("spark_white", x, y, 6, 75)
@@ -619,6 +634,10 @@ function M.fireUnderbarrel(player, kind, st, build, spawnX, spawnY, dx, dy, rank
             pellets = 1,
             pierce = 0,
         })
+        local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+        if fb and fb.tagProjectile then
+            fb.tagProjectile(proj, fb.primarySource(kind, build, "榴", "GL"))
+        end
         if GamePlaySound and not st.suppressed then
             GamePlaySound("data/audio/Desktop/projectiles.bank", "projectiles/rocket_tiny/create", spawnX, spawnY)
         end
@@ -640,6 +659,10 @@ function M.fireUnderbarrel(player, kind, st, build, spawnX, spawnY, dx, dy, rank
         if vel then ComponentSetValue2(vel, "mVelocity", vx, vy) end
         local meff = dofile_once(root .. "mastery_effects.lua")
         if meff and meff.remember then meff.remember(dart, masteryFactor) end
+        local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+        if fb and fb.tagProjectile then
+            fb.tagProjectile(dart, fb.primarySource(kind, build, "镖", "DRT"))
+        end
         if GamePlaySound then
             GamePlaySound("data/audio/Desktop/projectiles.bank", "projectiles/bullet_smg_enemy/create", spawnX, spawnY)
         end
@@ -671,6 +694,10 @@ function M.fireUnderbarrel(player, kind, st, build, spawnX, spawnY, dx, dy, rank
         end
         local meff = dofile_once(root .. "mastery_effects.lua")
         if meff and meff.remember then meff.remember(drone, masteryFactor) end
+        local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+        if fb and fb.tagProjectile then
+            fb.tagProjectile(drone, fb.primarySource(kind, build, "机", "DRN"))
+        end
         if GamePlaySound then
             GamePlaySound("data/audio/Desktop/projectiles.bank", "projectiles/rocket_tiny/create", spawnX, spawnY)
         end

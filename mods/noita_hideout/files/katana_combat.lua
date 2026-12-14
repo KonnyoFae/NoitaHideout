@@ -185,6 +185,19 @@ local function strike(player,id,a,nx,ny,shape,oldBlade,newBlade,body,mp)
                 ComponentSetValue2(link,"mEntityThatShot",id)
             end
         end
+        if enemy then
+            local fb = NHCombatFeedback or (dofile_once or dofile)(root.."combat_feedback.lua")
+            if fb and fb.watch then fb.watch(id) end
+            if fb and fb.rememberTargetSource then
+                local kdef = NHKatanas and NHKatanas.types and NHKatanas.types[a.kind]
+                fb.rememberTargetSource(id, {
+                    kind = a.kind or "katana",
+                    zh = (kdef and kdef.zh) or "太刀",
+                    en = (kdef and kdef.en) or "Katana",
+                    color = "50f0a0",
+                })
+            end
+        end
         if enemy and a.plunder then dofile_once(root.."katana_rewards.lua").mark(id,player,a.token,a.rank) end
         if enemy and a.kind=="dragon_king" and a.slaying==true then
             slayingHit(player,id,dm,a,nx,ny,x,y)

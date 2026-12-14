@@ -843,7 +843,7 @@ function M.migrateLegacyCarried(state, player)
 end
 
 -- Builds compact HUD view model for tactical_hud.lua & ui.lua
-function M.view(state, player, ammoView, katanaView)
+function M.view(state, player, ammoView, katanaView, mobilityView)
     local _, keyName = M.toggleKeyCode()
     local slots = {}
     for idx, bayField in ipairs(TW.bays) do
@@ -905,6 +905,16 @@ function M.view(state, player, ammoView, katanaView)
     end
     local activeRow = active and bay and state and state[bay] or nil
     local activeKind = activeRow and activeRow.item and activeRow.item.kind or nil
+    local quickSlots = 8
+    if alive(player) and EntityGetFirstComponentIncludingDisabled then
+        local inv = EntityGetFirstComponentIncludingDisabled(player, "Inventory2Component")
+        local qs = inv and tonumber(ComponentGetValue2(inv, "quick_inventory_slots"))
+        if qs and qs >= 4 and qs <= 16 then quickSlots = math.min(qs, 10) end
+    end
+    local rigRow = state and state.gearRig or nil
+    local rigDef = rigRow and NHFirearms and NHFirearms.rigs and NHFirearms.rigs[rigRow.item.kind] or nil
+    local packRow = state and state.gearAmmo or nil
+    local packUses = packRow and (packRow.item.remaining or packRow.item.count) or 0
     return {
         active = active == true,
         bay = active and bay or nil,
@@ -912,6 +922,7 @@ function M.view(state, player, ammoView, katanaView)
         family = TW.family(activeKind),
         keyName = keyName,
         hasWeapons = TW.hasAnyEquipped(state),
+        quickSlots = quickSlots,
         bloom = shooter.bloom(),
         slots = slots,
         ammo = ammoView,
@@ -919,7 +930,10 @@ function M.view(state, player, ammoView, katanaView)
         katana = katanaView,
         supportRemaining = activeKind and TW.isSupportWeapon(activeKind) and activeRow.item.remaining or nil,
         supportCapacity = activeKind and TW.isSupportWeapon(activeKind) and NHGuns.types[activeKind].capacity or nil,
-        reserve = state and state.gearRig and state.gearRig.item.reserve or 0,
+        reserve = rigRow and rigRow.item.reserve or 0,
+        rigMax = rigDef and rigDef.capacity or nil,
+        ammoPackUses = packUses,
+        mobility = mobilityView,
     }
 end
 

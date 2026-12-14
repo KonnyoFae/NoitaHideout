@@ -2469,51 +2469,222 @@ function NHUI._drawIndustrialSellAll(model, leftX, sortX, footerY, scale, tr, dr
             or tr("工业品库当前为空。","No industrial goods in storage."))
 end
 
--- Top-right HUD live "Backpack Value" (risk-only sell value) directly below vanilla Money.
--- Positioned at y = 51, right-aligned at sw - 10, cleanly above Ammo/Katana (y = 62).
+-- Bottom-Right Extraction & Logistics Strip docked directly ABOVE the Storm Cycle Timer bar.
+-- Consolidates Backpack slot occupancy, Risk-only Backpack Value (with rolling animation & green +delta pop),
+-- and Insurance policy status (with hover tooltip) in one cohesive bottom-right panel matching the Storm bar.
 NHUI._bvState = { shown = 0, lastTarget = nil, popDelta = 0, popTimer = 0 }
-function NHUI._drawBackpackValue(value, sw, tr)
-    if value == nil then return end
+function NHUI._drawExtractionStrip(model, sw, sh, tr)
+    local hasValue = model.backpackValue ~= nil
+    local hasSlots = model.backpackSlots ~= nil
+    local hasRescue = model.rescue ~= nil
+    if not hasValue and not hasSlots and not hasRescue then
+        return model.stormInset or 0
+    end
+
+    -- 1) Update rolling Backpack Value & green pickup pop state
     local st = NHUI._bvState
-    if st.lastTarget == nil then
-        st.shown, st.lastTarget = value, value
-    elseif value ~= st.lastTarget then
-        local diff = value - st.lastTarget
-        if diff > 0 then
-            st.popDelta = (st.popTimer > 0 and st.popDelta or 0) + diff
-            st.popTimer = 95
+    if hasValue then
+        local value = model.backpackValue
+        if st.lastTarget == nil then
+            st.shown, st.lastTarget = value, value
+        elseif value ~= st.lastTarget then
+            local diff = value - st.lastTarget
+            if diff > 0 then
+                st.popDelta = (st.popTimer > 0 and st.popDelta or 0) + diff
+                st.popTimer = 95
+            end
+            st.lastTarget = value
         end
-        st.lastTarget = value
+        if st.shown ~= value then
+            local gap = value - st.shown
+            local step = math.ceil(math.abs(gap) * 0.22)
+            if math.abs(gap) <= step then st.shown = value
+            else st.shown = st.shown + (gap > 0 and step or -step) end
+        end
+        if st.popTimer > 0 then st.popTimer = st.popTimer - 1 end
     end
-    if st.shown ~= value then
-        local gap = value - st.shown
-        local step = math.ceil(math.abs(gap) * 0.22)
-        if math.abs(gap) <= step then st.shown = value
-        else st.shown = st.shown + (gap > 0 and step or -step) end
-    end
-    if st.popTimer > 0 then st.popTimer = st.popTimer - 1 end
 
-    local y = 51
-    local textScale = 0.85
-    local caption = tr("背包价值 ","Pack value ") .. NHUI._formatGold(st.shown) .. "g"
-    local w = GuiGetTextDimensions(gui, caption, textScale)
-    local x = sw - 10 - w
-    GuiZSetForNextWidget(gui, -78)
-    if st.shown > 0 then
-        GuiColorSetForNextWidget(gui, 1.0, 0.86, 0.36, 0.96)
+    -- 2) Anchor cleanly right above Storm Cycle Timer bar (tracks Storm bar even when yielded left on Tab!)
+    local sb = model.stormBox
+    local stormInset = model.stormInset or 0
+    local stripH = 12
+    local boxW, boxX, stripY
+    if sb and (sb.width or 0) > 40 and (sb.y or 0) > stripH + 6 then
+        boxW = sb.width
+        boxX = sb.x
+        stripY = sb.y - stripH - 2
+    elseif model.open then
+        -- When Tab is open without an active storm box, dock bottom-left clear of right-side DMZ panel
+        boxW = math.min(sw - 16, 206)
+        boxX = 8
+        stripY = sh - stripH - 6
     else
-        GuiColorSetForNextWidget(gui, 0.68, 0.72, 0.76, 0.72)
+        boxW = math.min(sw - 16, 206)
+        boxX = sw - boxW - 5
+        local baseInset = stormInset > 0 and (stormInset + 2) or 6
+        stripY = sh - baseInset - stripH
     end
-    GuiText(gui, x, y, caption, textScale)
 
-    if st.popTimer > 0 and st.popDelta > 0 then
+    -- Assemble 3 cleanly separated roles: Left (Backpack Slots) | Center (Backpack Value) | Right (Insurance)
+    local isZh = tr("zh", "en") == "zh"
+    local scale = isZh and 1.0 or 0.76
+    local function realW(txt)
+        local ws = GuiGetTextDimensions(gui, txt, scale)
+        if isZh then
+            local wf = GuiGetTextDimensions(gui, txt, 1)
+            if wf > ws then return wf end
+        end
+        return ws
+    end
+
+    local leftSeg, midSeg, rightSeg
+    if hasSlots then
+        local bs = model.backpackSlots
+        if bs.equipped and (bs.capacity or 0) > 0 then
+            local used = bs.used or 0
+            local cap = bs.capacity
+            local full = used >= cap
+            local near = used >= math.max(1, cap - 2)
+            leftSeg = {
+                text = tr("背包 %d/%d", "Pack %d/%d"):format(used, cap),
+                col = full and { 1.0, 0.36, 0.32 } or near and { 1.0, 0.78, 0.30 } or { 0.44, 0.88, 1.0 },
+            }
+        else
+            leftSeg = {
+                text = tr("无背包", "No pack"),
+                col = { 0.58, 0.64, 0.70 },
+            }
+        end
+        leftSeg.w = realW(leftSeg.text)
+    end
+    if hasValue then
+        midSeg = {
+            kind = "value",
+            text = tr("背包价值 ", "Pack value ") .. NHUI._formatGold(st.shown) .. "g",
+            col = st.shown > 0 and { 1.0, 0.86, 0.36 } or { 0.66, 0.72, 0.78 },
+        }
+        midSeg.w = realW(midSeg.text)
+    end
+    if hasRescue then
+        local r = model.rescue
+        local rText = tr("保险 ", "Ins ") .. (r.insured and tr("已投保", "Active") or tr("未投保", "Off"))
+        if r.species then
+            rText = rText .. tr(" · 保金 ", " - Keep ") .. string.format("%.0f", r.kept or 0)
+        end
+        local species = r.species and NHCompanions and NHCompanions.species and NHCompanions.species[r.species]
+        local detail = tr("同行：", "Companion: ") .. (species and tr(species.zh, species.en) or tr("无", "None"))
+            .. "\n" .. tr("本次保金：", "Gold kept: ") .. string.format("%.0f", r.kept or 0)
+            .. "\n" .. tr("保金上限：", "Gold limit: ") .. string.format("%.0f", r.limit or 0)
+        rightSeg = {
+            kind = "rescue",
+            text = rText,
+            col = r.insured and { 0.42, 0.94, 0.58 } or { 0.58, 0.64, 0.70 },
+            tipTitle = rText,
+            tipBody = detail,
+        }
+        rightSeg.w = realW(rightSeg.text)
+    end
+
+    -- Guarantee zero overlap at true 1.0x CJK rendered widths:
+    -- Left flush to left border, Right flush to right border, Middle strictly centered between them!
+    local padX = 6
+    local minGap = 10
+    local wL = leftSeg and leftSeg.w or 0
+    local wM = midSeg and midSeg.w or 0
+    local wR = rightSeg and rightSeg.w or 0
+    local countSegs = (leftSeg and 1 or 0) + (midSeg and 1 or 0) + (rightSeg and 1 or 0)
+    local reqW = padX * 2 + wL + wM + wR + math.max(0, countSegs - 1) * minGap
+    local finalW = math.max(boxW, math.min(sw - 12, math.ceil(reqW)))
+    local finalX
+    if (sb and sb.yielded) or (model.open and not sb) then
+        finalX = math.max(4, math.min(sw - finalW - 4, boxX))
+    else
+        finalX = math.max(4, (boxX + boxW) - finalW)
+    end
+
+    local pixel = "data/ui_gfx/1px_white.png"
+    local z = -9010
+    -- Translucent dark slate bar matching storm/hud.lua styling
+    GuiZSetForNextWidget(gui, z + 1)
+    GuiColorSetForNextWidget(gui, 0.05, 0.08, 0.12, 1)
+    GuiImage(gui, 5780, finalX, stripY, pixel, 0.84, finalW, stripH)
+    GuiZSetForNextWidget(gui, z)
+    GuiColorSetForNextWidget(gui, 0.34, 0.50, 0.64, 1)
+    GuiImage(gui, 5781, finalX, stripY, pixel, 0.62, finalW, 1)
+    GuiZSetForNextWidget(gui, z)
+    GuiColorSetForNextWidget(gui, 0.94, 0.78, 0.36, 1)
+    GuiImage(gui, 5782, finalX, stripY, pixel, 0.85, 2, stripH)
+
+    local leftBound = finalX + padX
+    local rightBound = finalX + finalW - padX
+    local midStart = leftBound
+    local midEnd = rightBound
+
+    -- 1) Left segment: flush left against inner border
+    if leftSeg then
+        GuiZSetForNextWidget(gui, z - 1)
+        GuiColorSetForNextWidget(gui, leftSeg.col[1], leftSeg.col[2], leftSeg.col[3], 0.98)
+        GuiText(gui, leftBound, stripY + 1, leftSeg.text, scale)
+        midStart = leftBound + leftSeg.w + 4
+    end
+
+    -- 2) Right segment: flush right against inner border
+    if rightSeg then
+        local rx = math.max(midStart + (midSeg and (midSeg.w + 4) or 0), rightBound - rightSeg.w)
+        GuiZSetForNextWidget(gui, z - 1)
+        GuiColorSetForNextWidget(gui, rightSeg.col[1], rightSeg.col[2], rightSeg.col[3], 0.98)
+        GuiText(gui, rx, stripY + 1, rightSeg.text, scale)
+        if rightSeg.tipTitle and rightSeg.tipBody then
+            GuiTooltip(gui, rightSeg.tipTitle, rightSeg.tipBody)
+        end
+        midEnd = rx - 4
+    end
+
+    -- 3) Center segment: strictly centered in the clean open span between Left and Right
+    local valueX = math.floor(finalX + finalW * 0.5)
+    if midSeg then
+        local idealCenter = math.floor(finalX + (finalW - midSeg.w) * 0.5 + 0.5)
+        local mx = math.max(midStart, math.min(midEnd - midSeg.w, idealCenter))
+        if midEnd - midStart < midSeg.w then
+            mx = math.floor(midStart + (midEnd - midStart - midSeg.w) * 0.5 + 0.5)
+        end
+        valueX = mx
+        GuiZSetForNextWidget(gui, z - 1)
+        GuiColorSetForNextWidget(gui, midSeg.col[1], midSeg.col[2], midSeg.col[3], 0.98)
+        GuiText(gui, mx, stripY + 1, midSeg.text, scale)
+        -- Subtle vertical dividers when generous breathing room exists
+        if leftSeg and (mx - (leftBound + leftSeg.w)) >= 10 then
+            local dx = math.floor((leftBound + leftSeg.w + mx) * 0.5)
+            GuiZSetForNextWidget(gui, z - 1)
+            GuiColorSetForNextWidget(gui, 0.42, 0.50, 0.58, 1)
+            GuiImage(gui, 5785, dx, stripY + 3, pixel, 0.50, 1, stripH - 6)
+        end
+        if rightSeg and (midEnd + 4 - (mx + midSeg.w)) >= 10 then
+            local dx = math.floor((mx + midSeg.w + midEnd + 4) * 0.5)
+            GuiZSetForNextWidget(gui, z - 1)
+            GuiColorSetForNextWidget(gui, 0.42, 0.50, 0.58, 1)
+            GuiImage(gui, 5786, dx, stripY + 3, pixel, 0.50, 1, stripH - 6)
+        end
+    end
+
+    -- Floating green "+4,600" loot value pop cleanly above the centered Backpack Value segment
+    if hasValue and st.popTimer > 0 and st.popDelta > 0 then
         local alpha = math.min(1, st.popTimer / 25)
         local popText = "+" .. NHUI._formatGold(st.popDelta)
-        local popW = GuiGetTextDimensions(gui, popText, 0.78)
-        GuiZSetForNextWidget(gui, -78)
+        local popScale = isZh and 1.0 or 0.74
+        local popW = realW(popText)
+        local px = math.max(4, math.min(sw - popW - 4, valueX))
+        GuiZSetForNextWidget(gui, z - 2)
         GuiColorSetForNextWidget(gui, 0.40, 0.96, 0.56, alpha)
-        GuiText(gui, x - popW - 4, y + 0.5, popText, 0.78)
+        GuiText(gui, px, stripY - 10, popText, popScale)
     end
+
+    return sh - stripY + 2
+end
+
+-- Backwards-compatible wrapper for direct callers
+function NHUI._drawBackpackValue(value, sw, tr, shieldLabelRight)
+    return NHUI._drawExtractionStrip({ backpackValue = value, open = false }, sw, 360, tr)
 end
 
 -- DMZ Searchable Container Panel with MW4 sequential rarity-scaled reveal animation.
@@ -4015,7 +4186,7 @@ local function shield_points(n)
     return (("%.1f"):format(n):gsub("%.0$",""))
 end
 
-local function draw_shield(shield,screenWidth)
+local function draw_shield(shield,screenWidth,shFb)
     if not shield.maxHp or shield.maxHp<=0 then return end
     local right=screenWidth+(tonumber(MagicNumbersGetValue("UI_BARS2_OFFSET_X")) or -40)-1
     local y=(tonumber(MagicNumbersGetValue("UI_BARS_POS_Y")) or 20)+1
@@ -4031,15 +4202,40 @@ local function draw_shield(shield,screenWidth)
     local maxWidth=math.floor((right-4)/shield.cells)
     local cellWidth=math.max(2,math.min(math.max(3,math.floor(20*(tonumber(MagicNumbersGetValue("UI_BARS_SCALE")) or 1)+0.5)),maxWidth))
     local pixel="data/ui_gfx/1px_white.png"
+    local ghostCharge=shFb and shFb.ghost and shFb.ghost.charge or nil
+    local ghostAlpha=shFb and shFb.ghost and shFb.ghost.alpha or 0
+    local barEv=shFb and shFb.bar or nil
+    local barHitFlash=barEv and (barEv.kind=="hit" or barEv.kind=="cell_break") and barEv.age<5
+    local barBreakAlert=barEv and barEv.kind=="full_break" and ((math.floor(barEv.age/6)%2)==0)
+    local barSweepWave=barEv and (barEv.kind=="full_charge" or barEv.kind=="cell_full") and barEv.progress or nil
+    local frameNow=GameGetFrameNum()
     GuiZSet(gui,-9010)
     for i=1,shield.cells do
         local edge=right-(i-1)*cellWidth
         local span=cellWidth-(i==shield.cells and 0 or 1)
         local filled=math.min(1,math.max(0,shield.charge/NHShields.cell-i+1))
+        -- Smooth bright cyan-white drain ghost segment trailing behind lost shield charge
+        if ghostCharge and ghostCharge>shield.charge then
+            local gFill=math.min(1,math.max(0,ghostCharge/NHShields.cell-i+1))
+            if gFill>filled then
+                local gw=math.max(1,math.floor(span*gFill+0.5))
+                local fw=filled>0 and math.max(1,math.floor(span*filled+0.5)) or 0
+                local segW=gw-fw
+                if segW>0 then
+                    GuiZSetForNextWidget(gui,-9010)
+                    GuiColorSetForNextWidget(gui,0.72,0.95,1,1)
+                    GuiImage(gui,5740+i,edge-gw,y,pixel,ghostAlpha,segW,height)
+                end
+            end
+        end
         if filled>0 then
             local w=math.max(1,math.floor(span*filled+0.5))
-            GuiColorSetForNextWidget(gui,0.24,0.48,1,1)
-            GuiImage(gui,5710+i,edge-w,y,pixel,0.82,w,height)
+            if barHitFlash then
+                GuiColorSetForNextWidget(gui,0.68,0.94,1,1)
+            else
+                GuiColorSetForNextWidget(gui,0.24,0.48,1,1)
+            end
+            GuiImage(gui,5710+i,edge-w,y,pixel,barHitFlash and 0.96 or 0.82,w,height)
             -- Clip diagonal bands to the current fill, leaving broken cells clear.
             GuiIdPushString(gui,"shield_stripes_"..i)
             local stripe=0
@@ -4059,9 +4255,26 @@ local function draw_shield(shield,screenWidth)
             GuiZSetForNextWidget(gui,-9012)
             GuiColorSetForNextWidget(gui,0.76,0.82,1,1)
             GuiImage(gui,5720+i,edge-w,y,pixel,0.92,w,1)
+            -- Active recharge traveling cyan glow bar on the refilling cell
+            if shield.recharging and i==live and filled<1 then
+                local pulseX=edge-w+math.floor(((frameNow%24)/24)*math.max(1,w-2))
+                GuiZSetForNextWidget(gui,-9013)
+                GuiColorSetForNextWidget(gui,0.68,0.98,1,1)
+                GuiImage(gui,5750+i,pulseX,y,pixel,0.88,math.min(3,w),height)
+            end
         end
-        GuiColorSetForNextWidget(gui,0.64,0.91,1,1)
-        GuiImage(gui,5700+i,edge-span,y+height-1,pixel,0.55,span,1)
+        -- Full-break crimson alert rail OR cell-break flash OR standard cyan bottom rail
+        local cellBrokeFlash=barEv and barEv.kind=="cell_break" and barEv.brokenCell==i and barEv.age<10
+        if barBreakAlert or cellBrokeFlash then
+            GuiColorSetForNextWidget(gui,1,0.30,0.28,1)
+            GuiImage(gui,5700+i,edge-span,y+height-1,pixel,0.95,span,1)
+            GuiZSetForNextWidget(gui,-9012)
+            GuiColorSetForNextWidget(gui,1,0.34,0.30,1)
+            GuiImage(gui,5760+i,edge-span,y,pixel,0.65,span,1)
+        else
+            GuiColorSetForNextWidget(gui,0.64,0.91,1,1)
+            GuiImage(gui,5700+i,edge-span,y+height-1,pixel,0.55,span,1)
+        end
         if i==live+1 and shield.repair>0 then
             local w=math.max(1,math.floor(span*shield.repair/360))
             GuiZSetForNextWidget(gui,-9011)
@@ -4069,7 +4282,21 @@ local function draw_shield(shield,screenWidth)
             GuiImage(gui,5730+i,edge-w,y+height-1,pixel,0.85,w,1)
         end
     end
-    GuiColorSetForNextWidget(gui,0.82,0.9,1,1)
+    -- Right-to-left bright white-cyan completion wave across the whole shield bar on cell/full recharge
+    if barSweepWave then
+        local totalW=shield.cells*cellWidth
+        local waveW=math.max(4,math.floor(totalW*0.24))
+        local wx=right-math.floor(barSweepWave*(totalW+waveW))
+        local leftBound=right-totalW
+        local c0=math.max(leftBound,wx)
+        local c1=math.min(right,wx+waveW)
+        if c1>c0 then
+            GuiZSetForNextWidget(gui,-9014)
+            GuiColorSetForNextWidget(gui,0.86,0.98,1,1)
+            GuiImage(gui,5770,c0,y,pixel,0.85*(1-barSweepWave*0.5),c1-c0,height)
+        end
+    end
+    GuiColorSetForNextWidget(gui,barBreakAlert and 1 or 0.82,barBreakAlert and 0.42 or 0.9,barBreakAlert and 0.38 or 1,1)
     GuiText(gui,math.max(2,right-labelW),math.max(0,y-labelH-3),label)
     GuiZSet(gui,-80)
     return right-shield.cells*cellWidth-3
@@ -4105,24 +4332,6 @@ local function draw_notices(sw,sh,extraLift)
         GuiText(gui,x,y,text,0.8)
         GuiTooltip(gui,n.text,"")
     end
-    GuiZSet(gui,-80)
-end
-local function draw_rescue(r,sw,tr,shieldLabelRight)
-    local line=tr("保险 ","Insurance ")..(r.insured and tr("已投保","Active") or tr("未投保","None"))
-    if r.species then line=line..tr(" · 保金 "," · Keep ")..string.format("%.0f",r.kept or 0) end
-    -- Keep insurance left of the shield track and clear of vanilla money.
-    local right=shieldLabelRight or sw+(tonumber(MagicNumbersGetValue("UI_BARS2_OFFSET_X")) or -40)-44
-    local y=(tonumber(MagicNumbersGetValue("UI_BARS_POS_Y")) or 20)+24
-    local scale=math.min(0.8,math.max(0.4,(right-5)/GuiGetTextDimensions(gui,line)))
-    local w=GuiGetTextDimensions(gui,line,scale)
-    GuiZSet(gui,-9010)
-    tint(r.insured and green or muted)
-    GuiText(gui,right-w,y,line,scale)
-    local species=r.species and NHCompanions.species[r.species]
-    local detail=tr("同行：","Companion: ")..(species and tr(species.zh,species.en) or tr("无","None"))
-        .."\n"..tr("本次保金：","Gold kept: ")..string.format("%.0f",r.kept or 0)
-        .."\n"..tr("保金上限：","Gold limit: ")..string.format("%.0f",r.limit or 0)
-    GuiTooltip(gui,line,detail)
     GuiZSet(gui,-80)
 end
 local function draw_fission(f,sw,tr,shieldLabelRight)
@@ -4330,92 +4539,100 @@ function NHUI.draw(model, dispatch)
     if model.fireSupport then draw_fire_support(gui,model.fireSupport,sw,sh,tr) end
     if model.reticlePlayer then
         if model.tactical and model.tactical.active then
-            tacticalHud.drawReticle(gui,model.reticlePlayer,model.tactical,model.ammo,model.katana,model.fireSupport,sw,sh,tr)
+            tacticalHud.drawReticle(gui,model.reticlePlayer,model.tactical,model.ammo,model.katana,model.fireSupport,sw,sh,tr,model.combatFeedback)
         else
             drawReticleAmmo(gui,model.reticlePlayer,model.ammo,model.fireSupport,sw,sh,model.tactical)
         end
     end
     if model.travel and not model.travel.rows and not model.open then drawTravel(gui,model.travel,sw,sh,tr) end
+    local tacticalBarActive = not model.open and model.tactical and model.tactical.active
     if model.katana and not model.open then
-        drawKatana(model.katana,model.ammo,sw,tr)
+        if not tacticalBarActive then drawKatana(model.katana,model.ammo,sw,tr) end
         if model.ammo and model.ammo.menu then drawModeWheel(model.ammo,sw,sh,tr) end
     end
     if model.ammo and not model.ammo.katana then
         local a=model.ammo
-        if a.primary then
-            local p=a.primary
-            local gunLabel=NHPrimaryWeapons and NHPrimaryWeapons.displayName(p.kind,p.build,model.lang) or tostring(a.kind or "")
-            local status=p.stabilizerDry and tr("制退燃料耗尽","Stabilizer dry")
-                or p.stabilizer and tr("主动制退","Stabilizer")
-                or p.overclock and tr("过载爆发","Overclock")
-                or a.powered and tr("堆芯供弹","Reactor feed")
-                or p.hover and tr("ADS 悬停","ADS Hover")
-                or ((p.adsChargeRatio or 0)>=0.999) and tr("稳瞄蓄满","Charged")
-                or p.sustained and tr("压制锁定","Braced")
-                or p.ads and tr("ADS 瞄准","ADS")
-                or string.format(tr("1:%g 换算","1:%g ratio"),p.ammoRatio or 1)
-            local line=("%s  %d/%d  %s"):format(gunLabel,a.rounds or 0,a.max or 0,status)
-            tint(p.stabilizerDry and warning or p.overclock and gold or p.stabilizer and green or white)
-            GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
-            local hint
-            if a.loading then
-                hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
-            elseif not p.slotC then
-                hint=tr("[右键] 瞄准/悬停","[RMB] ADS/Hover")
-            elseif p.slotC=="tactical_overclock" then
-                hint=tr("[按住右键] 过载射速","[Hold RMB] Overclock")
-            elseif p.slotC=="tactical_stabilizer" then
-                hint=tr("[按住右键] 耗油稳枪","[Hold RMB] Stabilizer")
-            else
-                local modC=NHPrimaryWeapons and NHPrimaryWeapons.modules.slotC[p.slotC]
-                local modLabel=modC and tr(modC.tagZh,modC.tagEn) or tr("下挂","UB")
-                if (p.tacticalCd or 0)>0 then
-                    hint=tr("[%s] 冷却 %.1fs","[%s] CD %.1fs"):format(modLabel,p.tacticalCd/60)
-                else
-                    hint=tr("[右键] %s就绪","[RMB] %s Ready"):format(modLabel)
-                end
-            end
-            if not a.loading and not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
-            hint=hint..tr("  备弹 ","  Reserve ")..(a.reserve or 0)
-            tint(gold)
-            GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
-        elseif a.modes and a.modes[a.index] then
+        if a.modes and a.modes[a.index] then
             if a.mimicTarget then drawMimicTarget(a.mimicTarget,sw,sh,tr) end
-            local mode=a.modes[a.index]
-            local status
-            if a.powered then
-                status=tr("堆芯供弹","Reactor feed")
-            elseif mode.costs then
-                local level=a.charge or 0
-                status=tr("蓄力 %d/%d · %d 点","Draw %d/%d · %d ammo"):format(level,#mode.costs-1,mode.costs[level+1])
-                if mode.spells then status=tr(unpack(mode.spells[level+1])).." · "..status end
-            elseif mode.cost==0 then
-                status=a.charge and tr("蓄力 %d/3","Charge %d/3"):format(a.charge) or tr("无需弹药","No ammo needed")
-            else status=tr("可射 %d 次","%d shots"):format(math.floor(a.rounds/mode.cost)) end
-            local line=("%s  %d/%d  ·  %s"):format(tr(mode.zh,mode.en),a.rounds,a.max,status)
-            tint(white)
-            GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
-            local hint=("[%s] %s"):format(a.keyName,tr("模式","Mode"))
-            if a.loading then hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
-            elseif not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
-            hint=hint..tr("  备弹 ","  Reserve ")..a.reserve
-            tint(gold)
-            GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
             if a.menu then drawModeWheel(a,sw,sh,tr) end
         end
+        if not tacticalBarActive then
+            if a.primary then
+                local p=a.primary
+                local gunLabel=NHPrimaryWeapons and NHPrimaryWeapons.displayName(p.kind,p.build,model.lang) or tostring(a.kind or "")
+                local status=p.stabilizerDry and tr("制退燃料耗尽","Stabilizer dry")
+                    or p.stabilizer and tr("主动制退","Stabilizer")
+                    or p.overclock and tr("过载爆发","Overclock")
+                    or a.powered and tr("堆芯供弹","Reactor feed")
+                    or p.hover and tr("ADS 悬停","ADS Hover")
+                    or ((p.adsChargeRatio or 0)>=0.999) and tr("稳瞄蓄满","Charged")
+                    or p.sustained and tr("压制锁定","Braced")
+                    or p.ads and tr("ADS 瞄准","ADS")
+                    or string.format(tr("1:%g 换算","1:%g ratio"),p.ammoRatio or 1)
+                local line=("%s  %d/%d  %s"):format(gunLabel,a.rounds or 0,a.max or 0,status)
+                tint(p.stabilizerDry and warning or p.overclock and gold or p.stabilizer and green or white)
+                GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
+                local hint
+                if a.loading then
+                    hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
+                elseif not p.slotC then
+                    hint=tr("[右键] 瞄准/悬停","[RMB] ADS/Hover")
+                elseif p.slotC=="tactical_overclock" then
+                    hint=tr("[按住右键] 过载射速","[Hold RMB] Overclock")
+                elseif p.slotC=="tactical_stabilizer" then
+                    hint=tr("[按住右键] 耗油稳枪","[Hold RMB] Stabilizer")
+                else
+                    local modC=NHPrimaryWeapons and NHPrimaryWeapons.modules.slotC[p.slotC]
+                    local modLabel=modC and tr(modC.tagZh,modC.tagEn) or tr("下挂","UB")
+                    if (p.tacticalCd or 0)>0 then
+                        hint=tr("[%s] 冷却 %.1fs","[%s] CD %.1fs"):format(modLabel,p.tacticalCd/60)
+                    else
+                        hint=tr("[右键] %s就绪","[RMB] %s Ready"):format(modLabel)
+                    end
+                end
+                if not a.loading and not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
+                hint=hint..tr("  备弹 ","  Reserve ")..(a.reserve or 0)
+                tint(gold)
+                GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
+            elseif a.modes and a.modes[a.index] then
+                local mode=a.modes[a.index]
+                local status
+                if a.powered then
+                    status=tr("堆芯供弹","Reactor feed")
+                elseif mode.costs then
+                    local level=a.charge or 0
+                    status=tr("蓄力 %d/%d · %d 点","Draw %d/%d · %d ammo"):format(level,#mode.costs-1,mode.costs[level+1])
+                    if mode.spells then status=tr(unpack(mode.spells[level+1])).." · "..status end
+                elseif mode.cost==0 then
+                    status=a.charge and tr("蓄力 %d/3","Charge %d/3"):format(a.charge) or tr("无需弹药","No ammo needed")
+                else status=tr("可射 %d 次","%d shots"):format(math.floor(a.rounds/mode.cost)) end
+                local line=("%s  %d/%d  ·  %s"):format(tr(mode.zh,mode.en),a.rounds,a.max,status)
+                tint(white)
+                GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
+                local hint=("[%s] %s"):format(a.keyName,tr("模式","Mode"))
+                if a.loading then hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
+                elseif not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
+                hint=hint..tr("  备弹 ","  Reserve ")..a.reserve
+                tint(gold)
+                GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
+            end
+        end
     end
-    local shieldLabelRight=model.shield and draw_shield(model.shield,sw)
-    if model.backpackValue~=nil then NHUI._drawBackpackValue(model.backpackValue,sw,tr) end
-    if model.rescue then draw_rescue(model.rescue,sw,tr,shieldLabelRight) end
+    if model.shieldFeedback and NHShieldFeedback and NHShieldFeedback.drawOverlay then
+        NHShieldFeedback.drawOverlay(gui,model.shieldFeedback,sw,sh)
+    end
+    local shieldLabelRight=model.shield and draw_shield(model.shield,sw,model.shieldFeedback)
+    local rightBottomInset=NHUI._drawExtractionStrip(model,sw,sh,tr)
     if model.fission then draw_fission(model.fission,sw,tr,shieldLabelRight) end
     if model.crateCompass and not model.open then draw_crate_compass(model.crateCompass,sw,tr,shieldLabelRight,model.fission~=nil) end
     if model.deployment and not model.open then draw_deployment(model.deployment,sw,sh) end
-    local tacticalBarActive = not model.open and model.tactical and model.tactical.active
     if tacticalBarActive then
         tacticalHud.drawWeaponBar(gui,model.tactical,model.ammo,model.katana,sw,sh,tr,model.stormInset)
     end
-    local noticeLift = tacticalBarActive and ((model.stormInset and model.stormInset > 0 and model.stormInset or 0) + 14) or 0
-    draw_notices(sw,sh,noticeLift)
+    if model.combatFeedback then
+        tacticalHud.drawCombatFeedback(gui,model.reticlePlayer,model.combatFeedback,sw,sh,tr,rightBottomInset,tacticalBarActive,model.open)
+    end
+    draw_notices(sw,sh,0)
     if model.ewDeposit then
         local pending=model.ewDeposit
         local label=pending.canCancel and tr("正在入库","Deposit pending")

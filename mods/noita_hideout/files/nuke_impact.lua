@@ -167,6 +167,8 @@ function M.detonate(x, y, owner, spec, enemyFactor)
                     falloff = 1.0 - 0.60 * ratio
                 end
                 drainShields(target, shieldDrain)
+                local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+                if fb and fb.watch then fb.watch(target) end
                 if fireDmg > 0 then
                     EntityInflictDamage(target, fireDmg * falloff, "DAMAGE_FIRE", "$nh_hideout_nuke_thermal", "NONE", 0, 0, attacker)
                 end
@@ -194,6 +196,8 @@ function M.detonate(x, y, owner, spec, enemyFactor)
                 local ratio = math.min(1, (dist - radRadius * 0.45) / math.max(1, radRadius * 0.55))
                 falloff = 1.0 - 0.50 * ratio
             end
+            local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+            if fb and fb.watch then fb.watch(target) end
             if spec.radType == "fission" then
                 effects.fission(target, owner, radLoad * falloff, {neutral = neutral})
                 if radBase > 0 and EntityGetIsAlive(target) then

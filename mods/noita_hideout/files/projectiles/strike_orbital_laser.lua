@@ -120,6 +120,8 @@ if age%6==0 and envelope>0.15 then
                             hh=(ComponentGetValue2(box,"aabb_max_y")-ComponentGetValue2(box,"aabb_min_y"))*0.5
                         end
                         if ex and inBeam(ex,ey,hw,hh) then
+                            local fb=NHCombatFeedback or (dofile_once or dofile)(root.."combat_feedback.lua")
+                            if fb and fb.watch then fb.watch(target) end
                             EntityInflictDamage(target,0.8*enemyFactor,"DAMAGE_SLICE",msg,"NONE",0,0,shooter,ex,ey)
                             EntityInflictDamage(target,0.6*enemyFactor,"DAMAGE_FIRE",msg,"NONE",0,0,shooter,ex,ey)
                             EntityInflictDamage(target,0.6*enemyFactor,"DAMAGE_DRILL",msg,"NONE",0,0,shooter,ex,ey)

@@ -72,6 +72,10 @@ function S.poseFirearm(player, gun, kind, poseOpts)
     local baseAngle = math.atan2(dy, dx)
     local pitchRad = poseOpts and poseOpts.pitchRad or 0
     local kickPx = poseOpts and poseOpts.kickPx or 0
+    if not poseOpts and NHTacticalMobility and NHTacticalMobility.weaponPosePitchRad and not (NHPrimaryWeapons and NHPrimaryWeapons.chassis[kind]) then
+        pitchRad = NHTacticalMobility.weaponPosePitchRad(dx)
+        kickPx = (NHTacticalMobility.sprintPose and NHTacticalMobility.sprintPose() or 0) * 1.4
+    end
     local angle = baseAngle + pitchRad
     local pdx, pdy = math.cos(angle), math.sin(angle)
     local gx = hx - pdx * kickPx
@@ -252,6 +256,8 @@ function S.updateHeld(ctx)
             GameShootProjectile(player, spawnX, spawnY, spawnX + vx, spawnY + vy, proj)
             local shot = EntityGetFirstComponentIncludingDisabled(proj, "ProjectileComponent")
             local vel = EntityGetFirstComponentIncludingDisabled(proj, "VelocityComponent")
+            local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+            if fb and fb.tagProjectile then fb.tagProjectile(proj, kind) end
             if shot then
                 ComponentSetValue2(shot, "mWhoShot", player)
                 ComponentSetValue2(shot, "mShooterHerdId", herd)

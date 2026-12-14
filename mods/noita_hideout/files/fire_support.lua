@@ -848,6 +848,8 @@ local function launchRound(player,path,spec,strike,targetId)
     local enemyFactor=strike and strike.enemyFactor or 1
     if strike then
         local payloadId=spec.payloadId or strike.project
+        local fb = NHCombatFeedback or (dofile_once or dofile)("mods/noita_hideout/files/combat_feedback.lua")
+        if fb and fb.tagProjectile then fb.tagProjectile(id, payloadId) end
         ComponentSetValue2(shot,"friendly_fire",false)
         ComponentSetValue2(shot,"explosion_dont_damage_shooter",true)
         if spec.direct then

@@ -554,14 +554,31 @@ do
     NHPerks = { enabled = false, panelSpace = function() return 0 end, draw = function() end }
     dofile(root .. "ui.lua")
 
-    -- Test HUD Backpack Value render at y = 51 + animated jump & green +delta pop
+    -- Test Bottom-Right Extraction Strip (Backpack Slots + Backpack Value + Insurance docked above Storm bar) + green +delta pop
     NHUI._bvState = { shown = 0, lastTarget = nil, popDelta = 0, popTimer = 0 }
-    NHUI.draw({ open = false, lang = "zh", backpackValue = 0 }, function() end)
-    local foundZero
+    NHUI.draw({
+        open = false, lang = "zh",
+        backpackSlots = { used = 8, capacity = 24, equipped = true },
+        backpackValue = 0,
+        rescue = { insured = true, kept = 0, limit = 100 },
+        stormInset = 32,
+        stormBox = { x = 420, y = 328, width = 212, height = 28, yielded = false },
+    }, function() end)
+    local foundSlots, foundZero, foundRescue
     for _, t in ipairs(texts) do
-        if t.text:find("背包价值", 1, true) and t.y == 51 then foundZero = t end
+        if t.text == "背包 8/24" then foundSlots = t end
+        if t.text == "背包价值 0g" then foundZero = t end
+        if t.text:find("保险", 1, true) then foundRescue = t end
     end
-    assert(foundZero and foundZero.text == "背包价值 0g", "Expected '背包价值 0g' at y=51")
+    assert(foundSlots and foundZero and foundRescue, "Expected backpack slots, value, and insurance grouped in Extraction Strip")
+    assert(foundZero.y == foundRescue.y and foundSlots.y == foundZero.y and foundZero.y < 328,
+        "Expected Extraction Strip docked horizontally cleanly above Storm bar (y < 328)")
+    local wSlots = GuiGetTextDimensions(nil, foundSlots.text, 1)
+    local wZero = GuiGetTextDimensions(nil, foundZero.text, 1)
+    local wRescue = GuiGetTextDimensions(nil, foundRescue.text, 1)
+    assert(foundSlots.x + wSlots + 4 <= foundZero.x, "Left backpack slots must NOT overlap centered backpack value")
+    assert(foundZero.x + wZero + 4 <= foundRescue.x, "Centered backpack value must NOT overlap right insurance status")
+    assert(foundRescue.x + wRescue <= 636, "Expected Extraction Strip strictly inside right screen margin")
 
     -- Loot pickup increases backpackValue to 4600 -> shows +4,600 pop!
     NHUI.draw({ open = false, lang = "zh", backpackValue = 4600 }, function() end)

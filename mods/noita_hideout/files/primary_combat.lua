@@ -42,6 +42,7 @@ local stabFuelTrack = nil
 local stabDryLock = false
 local tacticalReadyFrame = 0
 local tacticalCdMax = 0
+local adsFadeAlpha = 0
 local rewind
 
 local function alive(e)
@@ -256,6 +257,7 @@ function C.clear(player)
     stabDryLock = false
     tacticalReadyFrame = 0
     tacticalCdMax = 0
+    adsFadeAlpha = 0
 end
 
 function C.reset(player)
@@ -375,6 +377,10 @@ local function spawnPrimaryVolley(player, kind, st, build, spawnX, spawnY, baseA
                 pellets = pellets,
                 pierce = pierce,
             })
+            local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+            if fb and fb.tagProjectile then
+                fb.tagProjectile(proj, fb.primarySource(kind, build, chargedSr and "蓄" or nil, chargedSr and "CHG" or nil))
+            end
         end
     end
     return fired
@@ -517,9 +523,12 @@ function C.update(s, player, gun, commit, input)
     local maxFuel = motion and (tonumber(ComponentGetValue2(motion, "fly_time_max")) or 3.0) or 3.0
     if maxFuel <= 0 then maxFuel = 3.0 end
 
-    local adsAllowed = enabled and (st.slotC == nil) and (reloadDue == nil)
+    local mob = NHTacticalMobility
+    local mobDashing = mob and mob.isDashing and mob.isDashing() or false
+    local mobSprintBonus = mob and mob.sprintSpreadBonus and mob.sprintSpreadBonus() or 0
+    local adsAllowed = enabled and (st.slotC == nil) and (reloadDue == nil) and (not mobDashing)
     adsActive = adsAllowed and rightDown
-    overclockActive = enabled and (st.slotC == "tactical_overclock") and (reloadDue == nil) and rightDown
+    overclockActive = enabled and (st.slotC == "tactical_overclock") and (reloadDue == nil) and (not mobDashing) and rightDown
     stabilizerActive = false
     local hoverFuel, hoverMaxFuel = curFuel, maxFuel
 
@@ -606,9 +615,9 @@ function C.update(s, player, gun, commit, input)
         burstCount = 0
     end
     local floorSpread = stabilizerActive and math.min(0.25, st.baseSpread * 0.12)
-        or (st.baseSpread * moveMult * (adsActive and st.adsSpreadMult or 1.0))
+        or (st.baseSpread * moveMult * (adsActive and st.adsSpreadMult or 1.0) + mobSprintBonus)
     local capSpread = stabilizerActive and math.min(0.60, st.maxSpread * 0.10)
-        or (st.maxSpread * (adsActive and math.max(0.55, st.adsSpreadMult * 1.15) or 1.0))
+        or (st.maxSpread * (adsActive and math.max(0.55, st.adsSpreadMult * 1.15) or 1.0) + mobSprintBonus)
     local capClimb = stabilizerActive and 0.40
         or (st.maxClimb * (adsActive and st.adsClimbMult or 1.0))
     if stabilizerActive then
@@ -644,10 +653,12 @@ function C.update(s, player, gun, commit, input)
             handX, handY = hx or 0, hy or 0
             aimAngle = math.atan2(dy, dx)
             climbRad = C.climbRadians(dx, dy, climbDeg, burstCount)
-            -- Apply recoiled visual pose (pitch + axial kickback)
+            local sprintPitch = (mob and mob.weaponPosePitchRad) and mob.weaponPosePitchRad(dx) or 0
+            local sprintTuck = (mob and mob.sprintPose) and (mob.sprintPose() * 1.5) or 0
+            -- Apply recoiled visual pose (pitch + sprint high-port raise + axial kickback)
             _, _, tipX, tipY = shooter.poseFirearm(player, gun, kind, {
-                pitchRad = climbRad,
-                kickPx = kickPx,
+                pitchRad = climbRad + sprintPitch,
+                kickPx = kickPx + sprintTuck,
             })
         end
     end
@@ -829,12 +840,33 @@ function C.update(s, player, gun, commit, input)
     local sustainedNow = st.sustainedAfter ~= nil and burstCount >= st.sustainedAfter and (frame - lastShotFrame <= st.wait + 14)
     local impactAngle = aimAngle + climbRad
     local tacticalCd = math.max(0, tacticalReadyFrame - frame)
+    if adsActive or stabilizerActive then
+        adsFadeAlpha = math.min(1, adsFadeAlpha + 0.22)
+    else
+        adsFadeAlpha = math.max(0, adsFadeAlpha - 0.085)
+    end
+    local sinceShot = frame - lastShotFrame
+    local firePreviewAlpha = 0
+    if sinceShot >= 0 and sinceShot <= 42 then
+        if sinceShot <= 16 then
+            firePreviewAlpha = 1.0
+        else
+            local u = (sinceShot - 16) / 26
+            firePreviewAlpha = (1 - u) * (1 - u)
+        end
+    end
+    local spreadPreviewAlpha = clamp(math.max(firePreviewAlpha, adsFadeAlpha), 0, 1)
+    local previewMaxRange = clamp((st.range or 300) * 0.65, 115, 245)
     local telemetry = {
         kind = kind,
         build = build,
         ammoRatio = st.ammoRatio,
+        slotB = st.slotB,
         slotC = st.slotC,
         spreadDeg = math.max(floorSpread, spreadDeg),
+        spreadPreviewAlpha = spreadPreviewAlpha,
+        previewMaxRange = previewMaxRange,
+        lastShotFrame = lastShotFrame,
         climbDeg = climbDeg,
         climbRad = climbRad,
         aimAngle = aimAngle,
@@ -890,6 +922,8 @@ function C.state()
         adsChargeFrames = adsChargeFrames,
         reloading = reloadDue ~= nil,
         reloadDue = reloadDue,
+        adsFadeAlpha = adsFadeAlpha,
+        lastShotFrame = lastShotFrame,
     }
 end
 

@@ -403,6 +403,8 @@ local function throw(player,definition,pay,aim,weapon,kind)
         ComponentSetValue2(shot,"mWhoShot",player)
         if herd then ComponentSetValue2(shot,"mShooterHerdId",herd) end
         ComponentSetValue2(velocity,"mVelocity",vx,vy)
+        local fb = NHCombatFeedback or (dofile_once or dofile)("mods/noita_hideout/files/combat_feedback.lua")
+        if fb and fb.tagProjectile then fb.tagProjectile(projectile, kind) end
     end
     if trained then NHStore.mastery.earn(kind,1) end
     if definition.heldSprite and scaledSprite and EntityGetIsAlive(weapon) then

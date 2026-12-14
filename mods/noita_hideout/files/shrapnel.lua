@@ -124,6 +124,8 @@ function M.detonate(opts)
         if not model or ComponentGetValue2(model,"hp")<=0 then return end
         local dSq,tx,ty=M.distanceSq(x,y,target)
         if dSq>rSq or not M.clearLine(x,y,tx,ty,dSq) then return end
+        local fb=NHCombatFeedback or (dofile_once or dofile)(root.."combat_feedback.lua")
+        if fb and fb.watch then fb.watch(target) end
         local scale=M.falloff(math.sqrt(dSq),radius)
         if inflictSplit(target,damage*enemyFactor*scale,profile,msg,shooter,tx,ty) then
             enemyHits=enemyHits+1

@@ -52,10 +52,13 @@ local turretRuntime=dofile(files.."turret_runtime.lua")
 local tarotRuntime=dofile(files.."tarot_runtime.lua")
 local tarotSight=dofile(files.."tarot_sight.lua")
 local shieldRuntime=dofile(files .. "shield_runtime.lua")
+dofile_once(files .. "shield_feedback.lua")
 local fissionZone=dofile(files .. "fission_zone.lua")
 local ammoRuntime=dofile(files .. "ammo_runtime.lua")
 local katanaRuntime=dofile(files.."katana_runtime.lua")
 local tacticalRuntime=dofile(files.."tactical_runtime.lua")
+dofile_once(files.."tactical_mobility.lua")
+dofile_once(files.."combat_feedback.lua")
 dofile_once(files .. "ui.lua")
 NHNative.registerTranslations()
 
@@ -91,12 +94,21 @@ function OnModInit()
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."firearm_actions.lua")
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."experimental/actions.lua")
     ModLuaFileAppend("data/scripts/items/gold_pickup.lua",files.."ammo_gold.lua")
+    local fbHookScript = files .. "combat_damage_hook.lua"
     for _,base in ipairs({"basic","flying","robot","robot_boss_limbs"}) do
         local path="data/entities/base_enemy_"..base..".xml"
         local xml=ModTextFileGetContent(path)
-        if xml and xml:match("</Entity>%s*$") and not xml:find(deathScript,1,true) then
-            local hook='<LuaComponent _tags="nh_bag_drop" script_death="'..deathScript..'" execute_every_n_frame="-1" />'
-            ModTextFileSetContent(path,(xml:gsub("</Entity>%s*$",hook.."</Entity>")))
+        if xml and xml:match("</Entity>%s*$") then
+            local inject = ""
+            if not xml:find(deathScript,1,true) then
+                inject = inject .. '<LuaComponent _tags="nh_bag_drop" script_death="'..deathScript..'" execute_every_n_frame="-1" />'
+            end
+            if not xml:find(fbHookScript,1,true) then
+                inject = inject .. '<LuaComponent _tags="nh_fb_watch" script_damage_received="'..fbHookScript..'" execute_every_n_frame="-1" />'
+            end
+            if inject ~= "" then
+                ModTextFileSetContent(path,(xml:gsub("</Entity>%s*$",inject.."</Entity>")))
+            end
         end
     end
     NHWand.registerTemplates()
@@ -424,7 +436,15 @@ local function surgery_feedback(result,kind)
     end
     if NHShields.chargers[kind] then
         if result=="interrupted" then feedback(tr("充能中断，已保留耐久。","Charging interrupted. Use kept."))
-        elseif result=="completed" then feedback(tr("碎盾已修复。","Shield repaired."))
+        elseif result=="completed" then
+            feedback(tr("碎盾已修复。","Shield repaired."))
+            if player_id and EntityGetIsAlive(player_id) then
+                local _, curC, d = shieldRuntime.activeShield(player_id)
+                local maxC = (d and d.cells or 2) * NHShields.cell
+                NHShieldFeedback.emit(player_id, (curC >= maxC) and "full_charge" or "cell_full", {
+                    before = math.max(0, curC - NHShields.cell), after = curC, maxCharge = maxC
+                })
+            end
         elseif result=="unneeded" then feedback(tr("没有碎盾需要修复。","No broken shield cell.")) end
         return
     end
@@ -2569,6 +2589,10 @@ function OnWorldInitialized()
     ammoRuntime.reset()
     katanaRuntime.reset(true)
     tacticalRuntime.reset()
+    NHTacticalMobility.reset()
+    NHCombatFeedback.resetHud()
+    NHShieldFeedback.resetHud()
+    NHShieldFeedback.restoreDamageFlash()
     NHSurgery.reset()
     right_use=nil
     inventory_aim.x,inventory_aim.y=1,0
@@ -2598,6 +2622,9 @@ function OnPlayerSpawned(player)
     if not NHEW.localBody(player) then return end
     katanaRuntime.reset(true)
     tacticalRuntime.reset(player)
+    NHTacticalMobility.reset(player)
+    NHCombatFeedback.resetHud()
+    NHShieldFeedback.resetHud()
     tarotSight.sync(player)
     NHSurgery.reset(player)
     player_id = player
@@ -2771,6 +2798,7 @@ function OnWorldPostUpdate()
     if not player then
         katanaRuntime.reset()
         tacticalRuntime.exitMode(state,nil)
+        NHTacticalMobility.reset()
     end
     fireSupport.finishInput()
     local inventory_open=GameIsInventoryOpen()
@@ -2874,6 +2902,12 @@ function OnWorldPostUpdate()
     if not ammoRuntime.gold(state,commit_edit) then return end
     tacticalRuntime.syncHeld(state,player,inventory_open or opened)
     local tacticalCaptured=tacticalRuntime.isActive() and tacticalRuntime.capturedInput() or nil
+    local mobilityView=NHTacticalMobility.update(player,{
+        tacticalActive=tacticalRuntime.isActive(),
+        blocked=inventory_open or opened,
+        fireDown=tacticalCaptured and tacticalCaptured.fireDown,
+        rightDown=tacticalCaptured and tacticalCaptured.rightDown,
+    })
     local katanaView,katanaUpdated
     local weaponEnabled=not inventory_open and not opened
     local function updateKatana(ctx)
@@ -2977,15 +3011,25 @@ function OnWorldPostUpdate()
     if case_open and (not was_case_open or (nearby and model_cache and not model_cache.near)) then model_cache=nil end
     local model = opened and inventory_view(case_open and nearby) or {}
     model.backpackValue = NHStore.backpackRiskValue(state)
+    model.backpackSlots = {
+        used = NHBackpacks.usedCount(state),
+        capacity = NHBackpacks.capacity(state),
+        equipped = state.gearBackpack ~= nil,
+    }
     model.stormInset = stormBox and stormBox.bottomInset or 0
+    model.stormBox = stormBox
     model.storageHealth = opened and NHStore.health() or nil
     model.fireSupport=not opened and fireSupport.view(state,player) or nil
     model.travel=(case_open or not opened) and travel.view() or nil
     model.ammo=ammoView
     model.reticlePlayer=not opened and not inventory_open and player or nil
     model.katana=katanaView
-    model.tactical=tacticalRuntime.view(state,player,ammoView,katanaView)
+    model.tactical=tacticalRuntime.view(state,player,ammoView,katanaView,mobilityView)
+    local fbActive = (model.tactical and model.tactical.active) or (model.fireSupport and model.fireSupport.active)
+    NHCombatFeedback.watchNearby(player, GameGetFrameNum(), fbActive)
+    model.combatFeedback = NHCombatFeedback.poll(GameGetFrameNum())
     model.shield=shieldRuntime.sync(state,player)
+    model.shieldFeedback=NHShieldFeedback.poll(GameGetFrameNum())
     model.fission=fissionZone.updatePlayer(player)
     model.rescue=rescue.view(state,player)
     model.deployment=not opened and (turretRuntime.heldPreview(player) or remoteTerminal.heldPreview(player,nearby)) or nil
@@ -3203,6 +3247,8 @@ function OnPlayerDied()
     fireSupport.reset()
     ammoRuntime.reset()
     tacticalRuntime.reset(player_id)
+    NHTacticalMobility.reset(player_id)
+    NHShieldFeedback.restoreDamageFlash()
     NHRelics.update(state,nil)
     NHSurgery.reset()
     NHHomeWandEdit.update(nil,false)

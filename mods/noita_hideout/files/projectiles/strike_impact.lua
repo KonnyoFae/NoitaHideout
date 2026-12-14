@@ -68,6 +68,8 @@ local function checkEnemy(target)
     if not model or ComponentGetValue2(model,"hp")<=0 then return end
     local dSq,tx,ty=shrapnel.distanceSq(x,y,target)
     if dSq>blastSq or not shrapnel.clearLine(x,y,tx,ty,dSq) then return end
+    local fb=NHCombatFeedback or (dofile_once or dofile)(root.."combat_feedback.lua")
+    if fb and fb.watch then fb.watch(target) end
     for _,hit in ipairs(payload.hits or {}) do
         local amount=hit.amount*enemyFactor
         if amount>0 then

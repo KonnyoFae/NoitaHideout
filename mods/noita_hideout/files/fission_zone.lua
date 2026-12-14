@@ -220,6 +220,8 @@ function M.applyPlayerTick(player, intensity, owner, tickFrames)
     local attacker = owner and owner ~= 0 and EntityGetIsAlive(owner) and owner or 0
 
     -- Bypass Tier 1 shield absorption so only Tier 2/3 shields protect against fission contamination.
+    local shfb = NHShieldFeedback or (dofile_once or dofile)(root .. "shield_feedback.lua")
+    if shfb and shfb.restoreDamageFlash then shfb.restoreDamageFlash() end
     EntityAddTag(player, M.bypassTag)
     EntityInflictDamage(player, dmg, "DAMAGE_CURSE", "$nh_hideout_fission_contamination", "NONE", 0, 0, attacker)
     EntityRemoveTag(player, M.bypassTag)
@@ -330,6 +332,8 @@ local function affectEnemies(z)
                     and targets.canAffect(target, ewActive) then
                     local dm = EntityGetFirstComponentIncludingDisabled(target, "DamageModelComponent")
                     if dm and ComponentGetValue2(dm, "hp") > 0 then
+                        local fb = NHCombatFeedback or (dofile_once or dofile)(root .. "combat_feedback.lua")
+                        if fb and fb.watch then fb.watch(target) end
                         effects.fission(target, z.owner, load, {neutral = neutral})
                         if baseDmg > 0 then
                             EntityInflictDamage(target, baseDmg, "DAMAGE_CURSE", "$nh_hideout_fission_contamination", "NONE", 0, 0, attacker)

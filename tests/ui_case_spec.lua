@@ -2766,7 +2766,7 @@ do
         local label="保险 已投保 · 保金 321"
         assert(drawn[label] and not drawn["同行 猫娘"] and not drawn["保金上限 10000"])
         local t=assert(rescueText[label])
-        assert(t.y==44 and t.x>=5 and t.x+GuiGetTextDimensions(nil,label,t.scale)<=width-84)
+        assert(t.y>=height-24 and t.x>=4 and t.x+GuiGetTextDimensions(nil,label,t.scale)<=width-4)
         assert(tips[label]:find("猫娘",1,true) and tips[label]:find("10000",1,true))
         local shortHeight=panel.h
         m.rescue={insured=false,kept=0,limit=0}

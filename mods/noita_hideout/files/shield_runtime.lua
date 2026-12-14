@@ -1,7 +1,9 @@
 local S=NHShields or dofile("mods/noita_hideout/files/shields.lua")
 local R={}
 local poly=dofile("mods/noita_hideout/files/polymorph_protection.lua")
+local shfb=NHShieldFeedback or dofile("mods/noita_hideout/files/shield_feedback.lua")
 R.canMimic,R.allowMimic=poly.canMimic,poly.allowMimic
+local rechargeActive={}
 local function component(player,tag)
     return EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent",tag)
 end
@@ -99,6 +101,8 @@ function R.sync(s,player)
             EntityRemoveComponent(player,m)
             EntityRemoveComponent(player,clock(player))
         end
+        rechargeActive[player]=nil
+        shfb.syncDamageFlash(false)
         return
     end
     local timer=clock(player)
@@ -119,20 +123,44 @@ function R.sync(s,player)
     local d=S.types[row.item.kind]
     local frame=GameGetFrameNum()
     local charge,repair=ComponentGetValue2(m,"value_int"),ComponentGetValue2(m,"value_float")
-    if charge<d.cells*S.cell and frame>ComponentGetValue2(timer,"value_int") and tonumber(ComponentGetValue2(timer,"value_string"))~=frame then
+    local maxCharge=d.cells*S.cell
+    local isRecharging=false
+    if charge<maxCharge and frame>ComponentGetValue2(timer,"value_int") and tonumber(ComponentGetValue2(timer,"value_string"))~=frame then
         local mana=GameGetGameEffectCount(player,"MANA_REGENERATION")>0 or #(EntityGetAllChildren(player,"noita_hideout_meal_spice") or {})>0
+        local prevCharge=charge
         local nextCharge,nextRepair=S.recharge(charge,repair,d.cells,mana)
         if charge~=nextCharge or repair~=nextRepair then
+            isRecharging=true
+            if not rechargeActive[player] then
+                rechargeActive[player]=true
+                shfb.emit(player,"recharge_start",{before=prevCharge,after=nextCharge,maxCharge=maxCharge})
+            end
             charge,repair=nextCharge,nextRepair
             ComponentSetValue2(m,"value_int",charge)
             ComponentSetValue2(m,"value_float",repair)
             remember(identity,charge,repair,ComponentGetValue2(timer,"value_int"))
+            local prevWhole=math.floor(prevCharge/S.cell)
+            local nextWhole=math.floor(charge/S.cell)
+            if nextWhole>prevWhole then
+                shfb.emit(player,charge>=maxCharge and "full_charge" or "cell_full",{
+                    before=prevCharge,after=charge,maxCharge=maxCharge
+                })
+                if charge>=maxCharge then rechargeActive[player]=false end
+            end
+        else
+            rechargeActive[player]=false
         end
         ComponentSetValue2(timer,"value_string",tostring(frame))
+    elseif charge<maxCharge and frame>ComponentGetValue2(timer,"value_int") then
+        isRecharging=rechargeActive[player]==true
+    else
+        rechargeActive[player]=false
     end
     effects(player,"nh_shield_elements",charge>0 and d)
+    local bypassed=EntityHasTag and EntityHasTag(player,"nh_fission_bypass_shield") or false
+    shfb.syncDamageFlash(charge>0 and not bypassed)
     local dm=EntityGetFirstComponentIncludingDisabled(player,"DamageModelComponent")
-    return {kind=d.kind,charge=charge,repair=repair,cells=d.cells,maxHp=dm and ComponentGetValue2(dm,"max_hp")}
+    return {kind=d.kind,charge=charge,repair=repair,cells=d.cells,recharging=isRecharging,maxHp=dm and ComponentGetValue2(dm,"max_hp")}
 end
 
 function R.activeShield(player)
@@ -162,6 +190,12 @@ function R.drainCharge(player,units,delayFrames)
     end
     remember(ComponentGetValue2(m,"value_string"),after,0,ready)
     if after==0 then clearEffect(player,"nh_shield_elements") end
+    local _,_,d=R.activeShield(player)
+    local maxCharge=(d and d.cells or 2)*S.cell
+    local beforeCells=math.ceil(before/S.cell)
+    local afterCells=math.ceil(after/S.cell)
+    local evKind=after==0 and "full_break" or (afterCells<beforeCells and "cell_break" or "hit")
+    shfb.emit(player,evKind,{before=before,after=after,maxCharge=maxCharge,brokenCell=beforeCells})
     return drained,after
 end
 
