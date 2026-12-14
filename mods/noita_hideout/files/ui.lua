@@ -2448,6 +2448,76 @@ function NHUI._drawSlotRarity(i, v, cellW, cellH, scale, zBadge)
     end
 end
 
+-- Draws the Hideout / Access-Point / Remote-Terminal One-Click Full Restock button
+-- right-aligned in the Stash panel header bar (always reachable even when Stash is folded).
+function NHUI._drawRestockButton(model, left, top, width, scale, tr, dragActive, dispatch)
+    local r = model.restock
+    if not r then return end
+    local isZh = tr("zh", "en") == "zh"
+    local fieldRate = (r.rateMult or 1.0) > 1.01
+    local lbl
+    if not r.needed then
+        lbl = tr("[状态已满]", "[Full]")
+    elseif fieldRate then
+        lbl = tr("[野外整备 %sg]", "[Field %sg]"):format(NHUI._formatGold(r.total))
+    else
+        lbl = tr("[一键整备 %sg]", "[Restock %sg]"):format(NHUI._formatGold(r.total))
+    end
+    local btnScale = isZh and scale or (0.88 * scale)
+    local wMeasure = GuiGetTextDimensions(gui, lbl, btnScale)
+    if isZh then
+        local wFull = GuiGetTextDimensions(gui, lbl, 1)
+        if wFull > wMeasure then wMeasure = wFull end
+    end
+    local maxRightW = math.max(24 * scale, (width - 78) * scale)
+    if wMeasure > maxRightW and not isZh then
+        btnScale = btnScale * (maxRightW / math.max(1, wMeasure))
+        wMeasure = maxRightW
+    end
+    local rx = left + (width - 6) * scale - wMeasure
+    local ry = top + 3 * scale
+
+    local tipTitle = fieldRate
+        and tr("一键野外整备 (1.2倍费率)", "Field full restock (1.2x rate)")
+        or tr("藏身处一键整备", "Hideout full restock")
+    local tipBody
+    if not r.needed then
+        tipBody = tr("生命、状态、护盾与弹挂均为满态，无需整备。", "HP, status, shield and ammo rig are already at full condition.")
+    else
+        local lines = {}
+        if (r.hpCost or 0) > 0 then
+            lines[#lines + 1] = tr("生命恢复 (+%d): %sg", "Restore HP (+%d): %sg"):format(r.hpMissing or 0, NHUI._formatGold(r.hpCost))
+        end
+        if (r.cleanseCost or 0) > 0 then
+            lines[#lines + 1] = tr("异常净化 (含裂解污染): %sg", "Status and fission cleanse: %sg"):format(NHUI._formatGold(r.cleanseCost))
+        end
+        if (r.shieldCost or 0) > 0 then
+            lines[#lines + 1] = tr("护盾满充与修格 (+%.2f格): %sg", "Full shield and cell repair (+%.2fc): %sg"):format(r.shieldMissingCells or 0, NHUI._formatGold(r.shieldCost))
+        end
+        if (r.ammoCost or 0) > 0 then
+            if (r.ammoMissing or 0) > 0 then
+                lines[#lines + 1] = tr("弹挂满弹 (+%d点，压满弹匣): %sg", "Refill ammo rig (+%d pts + mag): %sg"):format(r.ammoMissing, NHUI._formatGold(r.ammoCost))
+            else
+                lines[#lines + 1] = tr("压满枪械弹匣: %sg", "Top off weapon magazine: %sg"):format(NHUI._formatGold(r.ammoCost))
+            end
+        end
+        lines[#lines + 1] = tr("合计: %sg (随身优先，不足自动扣银行)", "Total: %sg (wallet first, bank covers rest)"):format(NHUI._formatGold(r.total))
+        if not r.canAfford then
+            lines[#lines + 1] = tr("资金不足，无法执行整备。", "Insufficient gold.")
+        end
+        tipBody = table.concat(lines, "\n")
+    end
+
+    GuiZSetForNextWidget(gui, -81)
+    tint((not r.needed) and muted or (r.canAfford and green or warning))
+    if GuiButton(gui, 7084, rx, ry, lbl, btnScale) and not dragActive then
+        if r.needed then
+            dispatch("hideout_restock", {})
+        end
+    end
+    GuiTooltip(gui, tipTitle, tipBody)
+end
+
 -- Draws the green "Sell All (+Xg)" button in the Industrial warehouse tab footer.
 function NHUI._drawIndustrialSellAll(model, leftX, sortX, footerY, scale, tr, dragActive, dispatch)
     local summary = model.industrialSummary
@@ -2706,9 +2776,23 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
     end
     local accent = lc.accent or dmz.colors.accentCyan
     dmz.panel(gui, 7500, cX, cY, cW * scale, cH * scale, 0.88, accent, -85)
+    local extraPacks = math.max(0, (lc.nearbyCount or 1) - 1)
+    local extraW = 0
+    if extraPacks > 0 then
+        local extraTxt = tr("余%d包", "+%d"):format(extraPacks)
+        local extraScale = 0.72 * scale
+        extraW = GuiGetTextDimensions(gui, extraTxt, extraScale)
+        if tr("zh", "en") == "zh" then
+            local wf = GuiGetTextDimensions(gui, extraTxt, 1)
+            if wf > extraW then extraW = wf end
+        end
+        GuiZSetForNextWidget(gui, -86)
+        tint(dmz.colors.accentCyan)
+        GuiText(gui, cX + (cW - 6) * scale - extraW, cY + 3.5 * scale, extraTxt, extraScale)
+    end
     GuiZSetForNextWidget(gui, -86)
     GuiColorSetForNextWidget(gui, accent[1], accent[2], accent[3], 1)
-    local title = fit(lc.name or tr("战利品容器","Container"), (cW - 12) * scale, 0.85 * scale)
+    local title = fit(lc.name or tr("战利品容器","Container"), math.max(24 * scale, (cW - 12) * scale - (extraW > 0 and (extraW + 4 * scale) or 0)), 0.85 * scale)
     GuiText(gui, cX + 6 * scale, cY + 3 * scale, title, 0.85 * scale)
 
     local scanning = lc.scan and lc.scan.scanning
@@ -2776,6 +2860,41 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
                             string.format("%s ×%d", sl.name, sl.remaining),
                             tr("随身材料仓已满，未能全部吸收", "Carried material cap full - overflow kept safely here"),
                             tr("左键重试吸收", "Click to retry absorbing"),
+                        }
+                        if not fresh and not drag and InputIsMouseButtonJustDown(1) then
+                            dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
+                        end
+                    end
+                elseif sl.type == "loose_ammo" then
+                    local fakeAmmo = { x = cellX, y = cellY, kind = "loose_ammo", name = sl.name, icon = sl.icon, count = sl.remaining }
+                    spriteFn(fakeAmmo, 7560 + i, cellX + qw * scale * 0.5, cellY + qh * scale * 0.5, 0.96, -87)
+                    cornerFn(fakeAmmo, 18000 + i * 32, ("x%.0f"):format(sl.remaining), true, -88)
+                    if sl.capFull then
+                        dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, dmz.colors.accentGold, 0.78, -88)
+                    end
+                    if isHov and not source then
+                        hoverTip = {
+                            string.format("%s x%d", sl.name, sl.remaining),
+                            tr("弹挂已满或未装备弹挂，余量暂留格内", "Ammo rig full or unequipped - spare ammo kept here"),
+                            tr("左键重试补充，或拆解为金属与活性材料以清包", "Click to retry refill or scrap into metal and bio"),
+                        }
+                        if not fresh and not drag and InputIsMouseButtonJustDown(1) then
+                            dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
+                        end
+                    end
+                elseif sl.type == "used_battery" then
+                    local fakeBat = { x = cellX, y = cellY, kind = "used_battery", name = sl.name, icon = sl.icon, count = sl.remaining }
+                    spriteFn(fakeBat, 7560 + i, cellX + qw * scale * 0.5, cellY + qh * scale * 0.5, 0.96, -87)
+                    local pct = math.max(1, math.floor((sl.remaining or 0) * 100 / ((NHShields and NHShields.cell) or 60000) + 0.5))
+                    cornerFn(fakeBat, 18000 + i * 32, ("%d"):format(pct), true, -88)
+                    if sl.capFull then
+                        dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, dmz.colors.accentCyan, 0.78, -88)
+                    end
+                    if isHov and not source then
+                        hoverTip = {
+                            string.format("%s (%s %s)", sl.name, sl.cellsText or "0.40", tr("格盾", "cells")),
+                            tr("护盾已满或未装备护盾，余量暂留格内", "Shield full or unequipped - spare battery kept here"),
+                            tr("左键重试充能，或拆解为陶瓷与金属材料以清包", "Click to retry charge or scrap into ceramic and metal"),
                         }
                         if not fresh and not drag and InputIsMouseButtonJustDown(1) then
                             dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
@@ -3277,6 +3396,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             if not folded then workshop_folded=true end
             return
         end
+        NHUI._drawRestockButton(model,left,top,width,scale,tr,drag~=nil,dispatch)
         if not folded then
             for i,t in ipairs(warehouse_tabs) do
                 local pos=tabs[i]
@@ -4545,7 +4665,7 @@ function NHUI.draw(model, dispatch)
         end
     end
     if model.travel and not model.travel.rows and not model.open then drawTravel(gui,model.travel,sw,sh,tr) end
-    local tacticalBarActive = not model.open and model.tactical and model.tactical.active
+    local tacticalBarActive = not model.open and model.tactical and model.tactical.active and model.tactical.slots ~= nil
     if model.katana and not model.open then
         if not tacticalBarActive then drawKatana(model.katana,model.ammo,sw,tr) end
         if model.ammo and model.ammo.menu then drawModeWheel(model.ammo,sw,sh,tr) end
@@ -4664,7 +4784,9 @@ function NHUI.draw(model, dispatch)
         end
         if not model.near and not model.remote_linked and not model.nearCrate and not model.nearLoot then return end
         local caption = model.nearCrate and tr("遗落战备箱 · 打开物品栏取回","Lost loadout crate · Open inventory to recover")
-            or model.nearLoot and ((model.nearLoot.name or tr("容器","Container"))..tr(" · 按 Tab 搜索"," · Press Tab to search"))
+            or model.nearLoot and ((model.nearLoot.name or tr("容器","Container"))
+                ..((model.nearLoot.nearbyCount or 1)>1 and (" (+"..tostring(model.nearLoot.nearbyCount-1)..")") or "")
+                ..tr(" · 按 Tab 搜索"," - Press Tab to search"))
             or model.travel and model.travel.rows and tr("旅行终端 · 打开物品栏","Travel terminal · Open inventory")
             or model.landmarkName and tr(unpack(model.landmarkName))..tr(" · 打开物品栏"," · Open inventory")
             or model.remote_linked and tr("小型终端 · 打开物品栏","Small terminal · Open inventory")

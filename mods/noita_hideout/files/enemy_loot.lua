@@ -39,8 +39,28 @@ function death(damage_type, message, responsible, drop_items)
             vitality.rewardKill(killer)
         end
     end
-    local bag, tarot, red = drops.roll(model and ComponentGetValue2(model, "max_hp"), bonus, sample, rerolls)
-    if bag then EntityLoad(files .. "items/" .. bag .. ".xml", x, y - 3) end
+    local maxHp = model and ComponentGetValue2(model, "max_hp")
+    local isBoss = drops.isBoss(mob, maxHp)
+    local pack, tarot, red = drops.rollPack(maxHp, isBoss, bonus, sample, rerolls)
+    if pack then
+        local ent = EntityLoad(files .. "loot_containers/" .. pack .. ".xml", x, y - 3)
+        if ent and ent ~= 0 then
+            local seq = (GlobalsGetValue and (tonumber(GlobalsGetValue("nh_ep_seq", "0")) or 0) or 0) + 1
+            if GlobalsSetValue then GlobalsSetValue("nh_ep_seq", tostring(seq)) end
+            local runKey = GlobalsGetValue and GlobalsGetValue("noita_hideout.run_id", "") or ""
+            if runKey == "" then runKey = tostring(GameGetFrameNum()) end
+            local cid = ("ep_%s_%d"):format(runKey, seq)
+            local meta = EntityGetFirstComponentIncludingDisabled(ent, "VariableStorageComponent", "nh_container_meta")
+            if meta then ComponentSetValue2(meta, "value_string", cid) end
+            local fComp = EntityGetFirstComponentIncludingDisabled(ent, "VariableStorageComponent", "nh_ep_faction")
+            if fComp then ComponentSetValue2(fComp, "value_string", drops.detectFaction(mob)) end
+            local vel = EntityGetFirstComponentIncludingDisabled(ent, "VelocityComponent", "nh_ep_vel")
+            if vel then
+                local vx = ((math.floor(x) * 13 + mob * 7 + GameGetFrameNum()) % 31) - 15
+                ComponentSetValue2(vel, "mVelocity", vx, -34)
+            end
+        end
+    end
     if tarot then
         local cards = dofile_once(files .. "tarot.lua")
         EntityLoad(cards.dropFile(function(n) return draw(4, n) end), x - 6, y - 3)

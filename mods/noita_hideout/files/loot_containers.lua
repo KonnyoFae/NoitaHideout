@@ -6,7 +6,9 @@
 --   - Material slots auto-absorb into `state.fieldMaterials` upon reveal (clamping overflow safely in slot!).
 local M = {
     proximity = 46,
+    MAX_ENEMY_PACK_RECORDS = 32,
     order = { "toolbox", "chem_crate", "med_case", "elec_cabinet", "mil_safe" },
+    enemyPackOrder = { "enemy_pack_1", "enemy_pack_2", "enemy_pack_3" },
     types = {},
 }
 
@@ -21,6 +23,7 @@ local function define(id, zh, en, cols, rows, accent, profile)
         rows = rows,
         capacity = cols * rows,
         accent = accent,
+        isEnemyPack = profile and profile.isEnemyPack == true or false,
         file = root .. id .. ".xml",
         profile = profile,
     }
@@ -159,6 +162,72 @@ define("ship_safe_lv3", "重型金库保险柜", "Heavy vault safe", 3, 3, { 1.0
     primaryTier = "classified",
 })
 
+-- Three generic enemy-dropped searchable loot container tiers (Phase 1; faction field reserved for Phase 3)
+define("enemy_pack_1", "轻型战利品包", "Light loot pack", 2, 2, { 0.68, 0.78, 0.48 }, {
+    isEnemyPack = true,
+    looseAmmo = { chance = 85, slots = { 1, 1 }, range = { 15, 30 } },
+    usedBattery = { chance = 55, slots = { 1, 1 }, range = { 30, 45 } },
+    matSlots = { 1, 2 },
+    stdMats = { "mat_metal", "mat_ceramic", "mat_resin", "mat_bioactive" },
+    stdRange = { 8, 20 },
+    metaChance = 6,
+    metaMats = { "mat_metametal", "mat_metaceramic", "arcane_scrap", "container_scrap" },
+    metaRange = { 1, 1 },
+    lootBagChance = 10,
+    lootBags = { "travel_satchel" },
+    tarotChance = 2,
+    supplyChance = 28,
+    supplies = { "bandage", "medkit", "shield_charger", "ammo_pack" },
+    indRarities = { 1, 1, 1, 2, 2 },
+    minItems = 1,
+})
+define("enemy_pack_2", "战术战利品背囊", "Tactical loot rucksack", 3, 2, { 0.36, 0.80, 0.88 }, {
+    isEnemyPack = true,
+    looseAmmo = { chance = 100, slots = { 1, 1 }, range = { 35, 65 } },
+    usedBattery = { chance = 80, slots = { 1, 1 }, range = { 55, 85 } },
+    matSlots = { 2, 2 },
+    stdMats = { "mat_metal", "mat_ceramic", "mat_resin", "mat_bioactive" },
+    stdRange = { 18, 38 },
+    metaChance = 35,
+    metaMats = { "mat_metametal", "mat_metaceramic", "arcane_scrap", "container_scrap" },
+    metaRange = { 1, 3 },
+    lootBagChance = 14,
+    lootBags = { "travel_pack", "travel_satchel" },
+    tarotChance = 6,
+    primaryChance = 3,
+    primaryTier = "military",
+    injectorChance = 16,
+    injectors = { "healing", "quick_heal", "shield", "haste", "fire", "frost" },
+    supplyChance = 34,
+    supplies = { "tactical_medkit", "field_surgery_kit", "improved_shield_charger", "improved_ammo_pack", "supply_pack" },
+    indRarities = { 2, 2, 3, 3, 3, 4 },
+    minItems = 1,
+})
+define("enemy_pack_3", "首领战备箱", "Boss tactical chest", 4, 2, { 1.00, 0.80, 0.30 }, {
+    isEnemyPack = true,
+    looseAmmo = { chance = 100, slots = { 1, 2 }, range = { 80, 140 } },
+    usedBattery = { chance = 100, slots = { 1, 1 }, range = { 100, 150 } },
+    matSlots = { 2, 3 },
+    stdMats = { "mat_metal", "mat_ceramic", "mat_resin", "mat_bioactive" },
+    stdRange = { 30, 60 },
+    metaChance = 85,
+    metaMats = { "mat_metametal", "mat_metaceramic", "arcane_scrap", "container_scrap" },
+    metaRange = { 3, 6 },
+    lootBagChance = 28,
+    lootBags = { "loot_case", "travel_pack" },
+    tarotChance = 18,
+    cardChance = 14,
+    vitalChance = 14,
+    vitals = { "vital_heart_better", "vital_heart_fullhp", "vital_spell_refresh" },
+    redChance = 8,
+    primaryChance = 10,
+    primaryTier = "classified",
+    supplyChance = 30,
+    supplies = { "advanced_medkit", "tactical_surgery_kit", "advanced_shield_charger", "advanced_ammo_pack", "advanced_supply_pack" },
+    indRarities = { 3, 3, 4, 4, 4, 5, 5 },
+    minItems = 2,
+})
+
 local function revealFramesFor(rarity)
     local r = NHIndustrialGoods and NHIndustrialGoods.rarities[rarity]
     return r and r.revealFrames or 15
@@ -221,15 +290,63 @@ local function makeRoller(seedBase)
     end
 end
 
-function M.generate(kind, seedBase, qualityBoost)
+function M.generate(kind, seedBase, qualityBoost, faction)
     local def = M.types[kind] or M.types.toolbox
     local p = def.profile
     local roll = makeRoller(seedBase)
     local boost = qualityBoost or 0
     local slots = {}
 
-    local matCount = roll(p.matSlots[1], p.matSlots[2])
-    local itemCount = math.max(1, def.capacity - matCount)
+    -- 0) Rapid auto-absorb combat supplies (loose_ammo & used_battery) for enemy loot packs
+    if p.looseAmmo and roll(1, 100) <= p.looseAmmo.chance then
+        local count = roll(p.looseAmmo.slots[1], p.looseAmmo.slots[2])
+        local totalPts = roll(p.looseAmmo.range[1], p.looseAmmo.range[2]) + boost * 10
+        local left = totalPts
+        for si = 1, count do
+            if #slots >= def.capacity or left <= 0 then break end
+            local amt = (si == count) and left or math.max(1, math.floor(left / (count - si + 1)))
+            left = left - amt
+            slots[#slots + 1] = {
+                type = "loose_ammo",
+                amount = amt,
+                remaining = amt,
+                rarity = 1,
+                revealFrames = 9,
+                revealed = false,
+                taken = false,
+            }
+        end
+    end
+    if p.usedBattery and roll(1, 100) <= p.usedBattery.chance then
+        local count = roll(p.usedBattery.slots[1], p.usedBattery.slots[2])
+        local cellUnits = (NHShields and NHShields.cell) or 60000
+        for _ = 1, count do
+            if #slots >= def.capacity then break end
+            local centi = roll(p.usedBattery.range[1], p.usedBattery.range[2]) + boost * 15
+            local units = math.max(1, math.floor(centi * cellUnits / 100 + 0.5))
+            slots[#slots + 1] = {
+                type = "used_battery",
+                amount = units,
+                remaining = units,
+                rarity = 2,
+                revealFrames = 9,
+                revealed = false,
+                taken = false,
+            }
+        end
+    end
+
+    local remainingCap = math.max(0, def.capacity - #slots)
+    local minItems = p.minItems or 1
+    if def.isEnemyPack and remainingCap <= minItems then
+        minItems = math.max(0, remainingCap - 1)
+    end
+    local maxMats = math.max(0, remainingCap - minItems)
+    local matCount = math.min(maxMats, roll(p.matSlots[1], p.matSlots[2]))
+    local itemCount = math.max(0, def.capacity - #slots - matCount)
+    if not def.isEnemyPack then
+        itemCount = math.max(1, def.capacity - matCount)
+    end
 
     -- 1) Material package slots (physical inside container, auto-absorbed into fieldMaterials on reveal!)
     for _ = 1, matCount do
@@ -306,6 +423,11 @@ function M.generate(kind, seedBase, qualityBoost)
             item = NHCompanions.withCount({ species = sp, remaining = NHCompanions.cardCapacity(sp) }, 1)
             rarity = 4
         end
+        if not item and p.lootBagChance and roll(1, 100) <= p.lootBagChance and p.lootBags and #p.lootBags > 0 then
+            local bk = p.lootBags[roll(1, #p.lootBags)]
+            item = makeSupplyItem(bk)
+            rarity = makeItemRarity(item)
+        end
         if not item and p.injectorChance and roll(1, 100) <= p.injectorChance and NHInjectors then
             local sub = p.injectors[roll(1, #p.injectors)]
             local idef = NHInjectors.get(sub)
@@ -343,7 +465,7 @@ function M.generate(kind, seedBase, qualityBoost)
         end
     end
 
-    -- Shuffle slot positions so materials and high-value items interleave naturally
+    -- Shuffle slot positions so supplies, materials, and high-value items interleave naturally
     for i = #slots, 2, -1 do
         local j = roll(1, i)
         slots[i], slots[j] = slots[j], slots[i]
@@ -353,6 +475,7 @@ function M.generate(kind, seedBase, qualityBoost)
         kind = def.id,
         slots = slots,
         opened = false,
+        faction = (type(faction) == "string" and faction ~= "") and faction or nil,
     }
 end
 
@@ -362,12 +485,16 @@ function M.validate(s, whole)
     for cid, rec in pairs(s.lootContainers) do
         assert(type(cid) == "string" and cid ~= "" and #cid <= 96, "Invalid loot container ID")
         assert(type(rec) == "table" and M.types[rec.kind] ~= nil and type(rec.slots) == "table", "Invalid loot container record")
+        if rec.seq ~= nil then assert(whole(rec.seq), "Invalid loot container sequence") end
+        if rec.faction ~= nil then assert(type(rec.faction) == "string" and #rec.faction <= 32, "Invalid loot container faction") end
         for _, slot in ipairs(rec.slots) do
-            assert(type(slot) == "table" and (slot.type == "material" or slot.type == "item"), "Invalid loot container slot")
+            assert(type(slot) == "table" and (slot.type == "material" or slot.type == "item" or slot.type == "loose_ammo" or slot.type == "used_battery"), "Invalid loot container slot")
             assert(whole(slot.rarity or 1) and (slot.rarity or 1) >= 1 and (slot.rarity or 1) <= 6, "Invalid loot rarity")
             assert(whole(slot.revealFrames or 15) and (slot.revealFrames or 15) >= 1, "Invalid loot reveal duration")
             if slot.type == "material" then
                 assert(NHMaterials and NHMaterials.types[slot.matKey] ~= nil and whole(slot.amount) and whole(slot.remaining), "Invalid material loot slot")
+            elseif slot.type == "loose_ammo" or slot.type == "used_battery" then
+                assert(whole(slot.amount) and slot.amount >= 1 and whole(slot.remaining) and slot.remaining <= slot.amount, "Invalid supply loot slot")
             else
                 assert(type(slot.item) == "table" and type(slot.item.kind) == "string", "Invalid item loot slot")
             end
@@ -399,13 +526,18 @@ function M.entityInfo(entity)
         local meta = EntityGetFirstComponentIncludingDisabled(entity, "VariableStorageComponent", "nh_container_meta")
         local kind = meta and ComponentGetValue2(meta, "name") or "toolbox"
         if not M.types[kind] then kind = "toolbox" end
+        local isEnemyPack = EntityHasTag(entity, "nh_enemy_pack") or (M.types[kind] and M.types[kind].isEnemyPack == true)
         local cid = meta and ComponentGetValue2(meta, "value_string")
         if not cid or cid == "" then
-            cid = ("c_%s_%d_%d"):format(kind, rx, ry)
+            cid = isEnemyPack and ("ep_%s_%d_%d_%d"):format(kind, rx, ry, entity)
+                or ("c_%s_%d_%d"):format(kind, rx, ry)
             if meta then ComponentSetValue2(meta, "value_string", cid) end
         end
         local boost = meta and (tonumber(ComponentGetValue2(meta, "value_int")) or 0) or 0
-        return { entity = entity, cid = cid, kind = kind, x = rx, y = ry, boost = boost, isShip = false }
+        local fComp = EntityGetFirstComponentIncludingDisabled(entity, "VariableStorageComponent", "nh_ep_faction")
+        local faction = fComp and ComponentGetValue2(fComp, "value_string") or nil
+        if faction == "" then faction = nil end
+        return { entity = entity, cid = cid, kind = kind, x = rx, y = ry, boost = boost, isShip = false, isEnemyPack = isEnemyPack, faction = faction }
     end
     if EntityHasTag(entity, "nh_ship_cache") or EntityHasTag(entity, "nh_ship_safe") then
         local fn = EntityGetFilename and EntityGetFilename(entity) or ""
@@ -414,40 +546,95 @@ function M.entityInfo(entity)
         elseif fn:find("ship_safe_lv3", 1, true) then kind = "ship_safe_lv3"
         elseif fn:find("ship_safe_lv1", 1, true) then kind = "ship_safe_lv1" end
         local cid = ("ship_%s_%d_%d"):format(kind, rx, ry)
-        return { entity = entity, cid = cid, kind = kind, x = rx, y = ry, boost = kind == "ship_safe_lv3" and 1 or 0, isShip = true }
+        return { entity = entity, cid = cid, kind = kind, x = rx, y = ry, boost = kind == "ship_safe_lv3" and 1 or 0, isShip = true, isEnemyPack = false }
     end
     return nil
+end
+
+local function hashCid(cid)
+    local h = 0
+    for i = 1, #(cid or "") do
+        h = (h * 31 + cid:byte(i)) % 1000003
+    end
+    return h
+end
+
+local function pruneEnemyPackRecords(draft, keepCid)
+    if not draft or not draft.lootContainers then return end
+    local packs = {}
+    for cid, rec in pairs(draft.lootContainers) do
+        local def = rec and M.types[rec.kind]
+        if def and def.isEnemyPack then
+            packs[#packs + 1] = { cid = cid, seq = rec.seq or 0 }
+        end
+    end
+    local maxKeep = M.MAX_ENEMY_PACK_RECORDS or 32
+    if #packs <= maxKeep then return end
+    table.sort(packs, function(a, b) return a.seq < b.seq end)
+    local excess = #packs - maxKeep
+    for _, p in ipairs(packs) do
+        if excess <= 0 then break end
+        if p.cid ~= keepCid then
+            draft.lootContainers[p.cid] = nil
+            excess = excess - 1
+        end
+    end
+end
+
+local function finalizeIfEmptied(draft, info, rec)
+    local emptied = M.isEmptied(rec)
+    if emptied and info and (info.isEnemyPack or (rec and M.types[rec.kind] and M.types[rec.kind].isEnemyPack)) then
+        if draft and draft.lootContainers then
+            draft.lootContainers[info.cid] = nil
+        end
+    end
+    return emptied
 end
 
 function M.ensureRecord(draft, info)
     draft.lootContainers = draft.lootContainers or {}
     local rec = draft.lootContainers[info.cid]
     if rec then return rec, false end
-    local seed = (draft.profile or 1) * 9973 + (draft.runSerial or 1) * 131071 + info.x * 7919 + info.y * 104729
-    rec = M.generate(info.kind, seed, info.boost)
+    local seed = (draft.profile or 1) * 9973 + (draft.runSerial or 1) * 131071
+    if info.isEnemyPack then
+        seed = seed + hashCid(info.cid) * 7919 + (info.boost or 0) * 104729
+    else
+        seed = seed + info.x * 7919 + info.y * 104729
+    end
+    rec = M.generate(info.kind, seed, info.boost, info.faction)
+    if info.isEnemyPack then
+        rec.seq = (draft.revision or 0) + 1
+    end
     draft.lootContainers[info.cid] = rec
+    if info.isEnemyPack then
+        pruneEnemyPackRecords(draft, info.cid)
+    end
     return rec, true
 end
 
 -- Scans near the player for the closest searchable DMZ loot container or airship fixture.
+-- Also reports `nearbyCount` so UI can indicate chained nearby enemy packs.
 function M.observe(state, player)
     if not state or not player or player == 0 then return nil end
     local px, py = EntityGetTransform(player)
     local bestInfo, bestDist
+    local nearbyCount = 0
+    local seen = {}
     local function consider(list)
         for _, id in ipairs(list or {}) do
-            if EntityGetIsAlive(id) and EntityGetRootEntity(id) == id then
+            if not seen[id] and EntityGetIsAlive(id) and EntityGetRootEntity(id) == id and not EntityHasTag(id, "nh_loot_emptied") then
+                seen[id] = true
                 local ix, iy = EntityGetTransform(id)
                 local d2 = (ix - px)^2 + (iy - py)^2
-                if d2 <= M.proximity * M.proximity and (not bestDist or d2 < bestDist) then
+                if d2 <= M.proximity * M.proximity then
                     local info = M.entityInfo(id)
                     if info then
                         local existing = state.lootContainers and state.lootContainers[info.cid]
-                        -- Keep showing opened-but-unemptied or freshly searchable containers; still allow
-                        -- peeking if not completely emptied yet (or show "已搜空" only if standing right on it?
-                        -- Skip completely emptied containers so player doesn't get stuck re-opening empty boxes!)
                         if not existing or not M.isEmptied(existing) then
-                            bestInfo, bestDist = info, d2
+                            nearbyCount = nearbyCount + 1
+                            if not bestDist or d2 < bestDist then
+                                bestInfo, bestDist = info, d2
+                            end
                         end
                     end
                 end
@@ -457,17 +644,27 @@ function M.observe(state, player)
     consider(EntityGetInRadiusWithTag(px, py, M.proximity, "nh_loot_container"))
     consider(EntityGetInRadiusWithTag(px, py, M.proximity, "nh_ship_cache"))
     consider(EntityGetInRadiusWithTag(px, py, M.proximity, "nh_ship_safe"))
+    if bestInfo then bestInfo.nearbyCount = nearbyCount end
     return bestInfo
 end
 
-function M.syncEntityVisual(entity, rec, isShip)
+function M.syncEntityVisual(entity, rec, isShip, forceEmptied)
     if not entity or entity == 0 or not EntityGetIsAlive(entity) then return end
-    if not M.isEmptied(rec) then return end
+    if not forceEmptied and not M.isEmptied(rec) then return end
+    if EntityAddTag then EntityAddTag(entity, "nh_loot_emptied") end
     local sprite = EntityGetFirstComponentIncludingDisabled(entity, "SpriteComponent")
     if sprite then
         ComponentSetValue2(sprite, "rect_animation", "open")
         ComponentSetValue2(sprite, "next_rect_animation", "open")
         if EntityRefreshSprite then EntityRefreshSprite(entity, sprite) end
+    end
+    if EntityHasTag and EntityHasTag(entity, "nh_enemy_pack") then
+        if EntityGetFirstComponentIncludingDisabled and EntityAddComponent2 then
+            local life = EntityGetFirstComponentIncludingDisabled(entity, "LifetimeComponent")
+            if not life then
+                EntityAddComponent2(entity, "LifetimeComponent", { lifetime = 180, fade_sprites = true })
+            end
+        end
     end
     if isShip then
         local ok, airship = pcall(dofile_once, "mods/noita_hideout/files/storm/sites/airship.lua")
@@ -477,7 +674,81 @@ function M.syncEntityVisual(entity, rec, isShip)
     end
 end
 
--- Commits revealing slot `slotIndex` of container `cid`. Material slots immediately auto-absorb into fieldMaterials.
+local function absorbLooseAmmo(draft, slot)
+    local row = draft and draft.gearRig
+    local def = row and row.item and NHFirearms and NHFirearms.rigs[row.item.kind]
+    if not def then return 0, slot.remaining end
+    local cur = row.item.reserve or 0
+    local space = math.max(0, (def.capacity or 0) - cur)
+    local accepted = math.min(slot.remaining, space)
+    if accepted > 0 then
+        row.item.reserve = cur + accepted
+        row.epoch = (draft.revision or 0) + 1
+        slot.remaining = slot.remaining - accepted
+        slot.taken = slot.remaining <= 0
+    end
+    return accepted, slot.remaining
+end
+
+local function scrapLooseAmmo(draft, slot)
+    local orig = slot.remaining or 0
+    if orig <= 0 then slot.taken = true; return 0, 0, 0 end
+    local metalNeed = math.max(1, math.floor(orig / 10))
+    local bioNeed = math.max(1, math.floor(orig / 12))
+    local accM, accB = 0, 0
+    if NHMaterials and NHMaterials.addField then
+        accM = NHMaterials.addField(draft, "mat_metal", metalNeed)
+        accB = NHMaterials.addField(draft, "mat_bioactive", bioNeed)
+    end
+    slot.remaining = 0
+    slot.taken = true
+    return orig, accM, accB
+end
+
+local function absorbUsedBattery(draft, slot)
+    local row = draft and draft.gearShield
+    local def = row and row.item and NHShields and NHShields.types[row.item.kind]
+    if not def then return 0, slot.remaining, nil end
+    local cell = NHShields.cell or 60000
+    local maxCharge = def.cells * cell
+    local before = math.max(0, math.min(maxCharge, row.item.charge or 0))
+    local space = math.max(0, maxCharge - before)
+    local accepted = math.min(slot.remaining, space)
+    if accepted <= 0 then return 0, slot.remaining, nil end
+    local after = before + accepted
+    row.item.charge = after
+    row.item.repair = 0
+    row.epoch = (draft.revision or 0) + 1
+    slot.remaining = slot.remaining - accepted
+    slot.taken = slot.remaining <= 0
+    local crossedCell = (math.floor(after / cell) > math.floor(before / cell)) or (before == 0 and after > 0)
+    return accepted, slot.remaining, {
+        before = before,
+        after = after,
+        maxCharge = maxCharge,
+        crossedCell = crossedCell,
+        full = after >= maxCharge,
+    }
+end
+
+local function scrapUsedBattery(draft, slot)
+    local orig = slot.remaining or 0
+    if orig <= 0 then slot.taken = true; return 0, 0, 0 end
+    local cell = (NHShields and NHShields.cell) or 60000
+    local cerNeed = math.max(1, math.floor(orig / (cell * 0.25) + 0.5))
+    local metNeed = math.max(1, math.floor(orig / (cell * 0.35) + 0.5))
+    local accC, accM = 0, 0
+    if NHMaterials and NHMaterials.addField then
+        accC = NHMaterials.addField(draft, "mat_ceramic", cerNeed)
+        accM = NHMaterials.addField(draft, "mat_metal", metNeed)
+    end
+    slot.remaining = 0
+    slot.taken = true
+    return orig, accC, accM
+end
+
+-- Commits revealing slot `slotIndex` of container `cid`.
+-- Material, loose_ammo, and used_battery slots auto-absorb on reveal!
 function M.commitReveal(draft, info, slotIndex)
     local rec = M.ensureRecord(draft, info)
     rec.opened = true
@@ -494,14 +765,35 @@ function M.commitReveal(draft, info, slotIndex)
             accepted = accepted,
             overflow = overflow,
             rarity = slot.rarity,
-            emptied = M.isEmptied(rec),
+            emptied = finalizeIfEmptied(draft, info, rec),
+        }
+    elseif slot.type == "loose_ammo" then
+        local accepted, overflow = absorbLooseAmmo(draft, slot)
+        return true, {
+            kind = "loose_ammo",
+            accepted = accepted,
+            overflow = overflow,
+            hasRig = draft.gearRig ~= nil,
+            rarity = slot.rarity,
+            emptied = finalizeIfEmptied(draft, info, rec),
+        }
+    elseif slot.type == "used_battery" then
+        local accepted, overflow, sh = absorbUsedBattery(draft, slot)
+        return true, {
+            kind = "used_battery",
+            accepted = accepted,
+            overflow = overflow,
+            hasShield = draft.gearShield ~= nil,
+            shield = sh,
+            rarity = slot.rarity,
+            emptied = finalizeIfEmptied(draft, info, rec),
         }
     end
     return true, {
         kind = "item",
         item = slot.item,
         rarity = slot.rarity,
-        emptied = M.isEmptied(rec),
+        emptied = finalizeIfEmptied(draft, info, rec),
     }
 end
 
@@ -578,18 +870,33 @@ function M.takeSlot(draft, info, slotIndex, preferredDest, preferredSlot)
         if accepted <= 0 then return false, "Carried material capacity full." end
         slot.remaining = overflow
         slot.taken = overflow <= 0
-        return true, { kind = "material", matKey = slot.matKey, accepted = accepted, overflow = overflow, emptied = M.isEmptied(rec) }
+        return true, { kind = "material", matKey = slot.matKey, accepted = accepted, overflow = overflow, emptied = finalizeIfEmptied(draft, info, rec) }
+    elseif slot.type == "loose_ammo" then
+        local accepted, overflow = absorbLooseAmmo(draft, slot)
+        if accepted > 0 then
+            return true, { kind = "loose_ammo", accepted = accepted, overflow = overflow, emptied = finalizeIfEmptied(draft, info, rec) }
+        end
+        local scrapped, accM, accB = scrapLooseAmmo(draft, slot)
+        return true, { kind = "loose_ammo_scrap", scrapped = scrapped, metal = accM, bio = accB, emptied = finalizeIfEmptied(draft, info, rec) }
+    elseif slot.type == "used_battery" then
+        local accepted, overflow, sh = absorbUsedBattery(draft, slot)
+        if accepted > 0 then
+            return true, { kind = "used_battery", accepted = accepted, overflow = overflow, shield = sh, emptied = finalizeIfEmptied(draft, info, rec) }
+        end
+        local scrapped, accC, accM = scrapUsedBattery(draft, slot)
+        return true, { kind = "used_battery_scrap", scrapped = scrapped, ceramic = accC, metal = accM, emptied = finalizeIfEmptied(draft, info, rec) }
     end
     local ok, destOrErr, destSlot = storeLootItem(draft, slot.item, preferredDest, preferredSlot)
     if not ok then return false, destOrErr end
     slot.taken = true
-    return true, { kind = "item", dest = destOrErr, slot = destSlot, emptied = M.isEmptied(rec) }
+    return true, { kind = "item", dest = destOrErr, slot = destSlot, emptied = finalizeIfEmptied(draft, info, rec) }
 end
 
 function M.lootAll(draft, info)
     local rec = draft.lootContainers and draft.lootContainers[info.cid]
     if not rec then return false, "Slot unavailable." end
     local movedItems, matTotals = 0, {}
+    local shieldEv
     for _, slot in ipairs(rec.slots) do
         if slot.revealed and not slot.taken then
             if slot.type == "material" then
@@ -598,6 +905,29 @@ function M.lootAll(draft, info)
                     slot.remaining = overflow
                     slot.taken = overflow <= 0
                     matTotals[slot.matKey] = (matTotals[slot.matKey] or 0) + accepted
+                    movedItems = movedItems + 1
+                end
+            elseif slot.type == "loose_ammo" then
+                local accepted = absorbLooseAmmo(draft, slot)
+                if accepted > 0 then
+                    movedItems = movedItems + 1
+                end
+                if not slot.taken and slot.remaining > 0 then
+                    local _, accM, accB = scrapLooseAmmo(draft, slot)
+                    if accM > 0 then matTotals.mat_metal = (matTotals.mat_metal or 0) + accM end
+                    if accB > 0 then matTotals.mat_bioactive = (matTotals.mat_bioactive or 0) + accB end
+                    movedItems = movedItems + 1
+                end
+            elseif slot.type == "used_battery" then
+                local accepted, _, sh = absorbUsedBattery(draft, slot)
+                if accepted > 0 then
+                    movedItems = movedItems + 1
+                    if sh then shieldEv = sh end
+                end
+                if not slot.taken and slot.remaining > 0 then
+                    local _, accC, accM = scrapUsedBattery(draft, slot)
+                    if accC > 0 then matTotals.mat_ceramic = (matTotals.mat_ceramic or 0) + accC end
+                    if accM > 0 then matTotals.mat_metal = (matTotals.mat_metal or 0) + accM end
                     movedItems = movedItems + 1
                 end
             else
@@ -610,7 +940,7 @@ function M.lootAll(draft, info)
         end
     end
     if movedItems == 0 then return false, "No free destination slot." end
-    return true, movedItems, matTotals, M.isEmptied(rec)
+    return true, movedItems, matTotals, finalizeIfEmptied(draft, info, rec), shieldEv
 end
 
 -- Client-side sequential reveal timer state (ephemeral, never serialized).

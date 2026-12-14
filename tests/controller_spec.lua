@@ -3615,29 +3615,29 @@ do
         paid=paid+2*entities[entity].comps.VariableStorageComponent.value_int
         EntityKill(entity)
     end
-    dofile("mods/noita_hideout/files/ammo_gold.lua")
     local function pickupGold(value)
         local gold=EntityLoad("gold.xml",227,-85)
         EntityAddTag(gold,"gold_nugget")
         EntityAddComponent2(gold,"VariableStorageComponent",{name="gold_value",value_int=value})
         item_pickup(gold,player)
     end
+    -- Picking up gold nuggets no longer refills ammo rig reserve (replaced by enemy loot packs & Hideout restock).
     pickupGold(5)
     pickupGold(45)
-    assert(tick().ammo.reserve==50 and paid==100)
+    assert(tick().ammo.reserve==0 and paid==100)
     boot()
     inventory_open=true
     tick()
-    assert(state().gearRig.item.reserve==50)
+    assert(state().gearRig.item.reserve==0)
     local function usePack()
         local row=state().gearAmmo
         tick(nil,"use_inventory",{container="gear",kind=row.item.kind,storedId=row.id,count=1,remaining=row.item.remaining})
     end
     usePack()
     advance(119)
-    assert(model.surgery and state().gearRig.item.reserve==50 and state().gearAmmo.item.remaining==8)
+    assert(model.surgery and state().gearRig.item.reserve==0 and state().gearAmmo.item.remaining==8)
     tick()
-    assert(state().gearRig.item.reserve==170 and state().gearAmmo.item.remaining==7)
+    assert(state().gearRig.item.reserve==120 and state().gearAmmo.item.remaining==7)
     usePack()
     advance(120)
     assert(state().gearRig.item.reserve==240 and state().gearAmmo.item.remaining==6)
@@ -3724,9 +3724,15 @@ do
         assert(state().gearRig.item.reserve==tier[4] and state().gearAmmo.item.remaining==7)
         pickupGold(1000)
         tick()
-        assert(state().gearRig.item.reserve==tier[3])
+        assert(state().gearRig.item.reserve==tier[4])
+        while state().gearRig.item.reserve<tier[3] do
+            usePack()
+            advance(120)
+        end
+        local expectedUses=8-math.ceil(tier[3]/tier[4])
+        assert(state().gearRig.item.reserve==tier[3] and state().gearAmmo.item.remaining==expectedUses)
         usePack()
-        assert(not tick().surgery and state().gearAmmo.item.remaining==7)
+        assert(not tick().surgery and state().gearAmmo.item.remaining==expectedUses)
         local slot={parent=quick,lane="tool",xslot=0,yslot=0,storedId=state().gearRig.id,kind=tier[1]}
         tick(nil,"take_gear",slot)
         slot.entity=assert(GameGetAllInventoryItems(player)[1])
@@ -3735,7 +3741,7 @@ do
         slot.container,slot.intoGear,slot.safeSlot="safe",true,3
         tick(nil,"place",slot)
         boot()
-        assert(tick().gear.rig.reserve==tier[3] and state().gearAmmo.item.remaining==7)
+        assert(tick().gear.rig.reserve==tier[3] and state().gearAmmo.item.remaining==expectedUses)
         local box=EntityLoad("mods/noita_hideout/files/items/ammo_pack.xml",227,-85)
         GamePickUpInventoryItem(player,box)
         local item=EntityGetFirstComponentIncludingDisabled(box,"ItemComponent")
@@ -3786,9 +3792,13 @@ do
     assert(tick().ammo.rounds==60 and state().gearRig.item.reserve==0)
     tick(5); tick()
     assert(model.ammo.index==2 and profile.name=="frost/pierce")
+    local rs=state(); rs.gearRig.item.reserve=10; rs.gearRig.epoch=(rs.revision or 0)+1; assert(NHStore.commit(rs))
+    boot(); tick(); tick(20)
+    rifleHeld=assert(NHTactical.activeWeapon(player))
+    profile=NHFirearms.profileComponent(rifleHeld)
+    tick(5); tick()
     local mag=EntityGetFirstComponentIncludingDisabled(rifleHeld,"VariableStorageComponent","nh_magazine")
     ComponentSetValue2(mag,"value_int",54)
-    pickupGold(10); tick()
     assert(tick(21).ammo.loading==72)
     advance(72)
     assert(model.ammo.rounds==60 and model.ammo.reserve==4 and profile.name=="frost/pierce")

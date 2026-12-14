@@ -59,6 +59,7 @@ local katanaRuntime=dofile(files.."katana_runtime.lua")
 local tacticalRuntime=dofile(files.."tactical_runtime.lua")
 dofile_once(files.."tactical_mobility.lua")
 dofile_once(files.."combat_feedback.lua")
+dofile_once(files.."hideout_restock.lua")
 dofile_once(files .. "ui.lua")
 NHNative.registerTranslations()
 
@@ -93,7 +94,6 @@ function OnModInit()
     dofile("mods/noita_hideout/files/mastery_effects.lua").registerProjectiles()
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."firearm_actions.lua")
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."experimental/actions.lua")
-    ModLuaFileAppend("data/scripts/items/gold_pickup.lua",files.."ammo_gold.lua")
     local fbHookScript = files .. "combat_damage_hook.lua"
     for _,base in ipairs({"basic","flying","robot","robot_boss_limbs"}) do
         local path="data/entities/base_enemy_"..base..".xml"
@@ -1809,6 +1809,19 @@ local function workshop_action(player,action,index)
         else
             commit_edit(NHStore.salvage,"拆解完成，产物已入库。","Item dismantled. Yield stored.",index)
         end
+    elseif action=="hideout_restock" then
+        if NHEW.walletAllowed() and not bank_synced then report("Waiting for wallet settlement."); return end
+        local _,at_station,_,remote_linked=near_hideout(player)
+        local rateMult=(at_station or remote_linked) and NHHideoutRestock.FIELD_SURCHARGE or 1.0
+        local ok,res=NHHideoutRestock.execute(state,player,commit_edit,rateMult,shieldRuntime)
+        if not ok then
+            if res=="Insufficient gold." then report(tr("资金不足。","Insufficient gold."))
+            elseif res=="Already at full condition." then feedback(tr("状态已满，无需整备。","Already at full condition."))
+            else report(res) end
+        else
+            model_cache=nil
+            feedback(tr("一键整备完成，花费 %d 金。","Restock complete (%d g spent)."):format(res.total or 0))
+        end
     elseif action=="order" or (action=="craft" and index and index.id) then
         if commit_edit(NHStore.craft,"合成完成，成品已入库。","Craft complete. Output delivered to storage.",index and index.id) then
             NHClock.observe(state,GameGetFrameNum())
@@ -1876,29 +1889,47 @@ local function dispatch(player, action, index)
                 return
             end
             if action=="loot_all_container" then
-                local moved,mats,emptied=0,{},false
+                local moved,mats,emptied,shieldEv=0,{},false,nil
                 local ok=commit_edit(function(draft)
-                    local success,a,b,c=NHLootContainers.lootAll(draft,nearLoot)
+                    shieldRuntime.snapshot(draft,player)
+                    local success,a,b,c,d=NHLootContainers.lootAll(draft,nearLoot)
                     if not success then return false,a end
-                    moved,mats,emptied=a,b,c
+                    moved,mats,emptied,shieldEv=a,b,c,d
                     return true
                 end)
                 if ok then
-                    if emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers[nearLoot.cid],nearLoot.isShip) end
+                    if shieldEv then
+                        shieldRuntime.sync(state,player)
+                        NHShieldFeedback.emit(player,shieldEv.full and "full_charge" or (shieldEv.crossedCell and "cell_full" or "recharge_start"),shieldEv)
+                    end
+                    if emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers and state.lootContainers[nearLoot.cid],nearLoot.isShip,true) end
                     feedback(tr("已收取 %d 项战利品。","Collected %d loot entries."):format(moved))
                 end
             else
                 local infoRes
                 local ok=commit_edit(function(draft)
+                    shieldRuntime.snapshot(draft,player)
                     local success,res=NHLootContainers.takeSlot(draft,nearLoot,index.slotIndex,index.dest,index.destSlot)
                     if not success then return false,res end
                     infoRes=res
                     return true
                 end)
                 if ok and infoRes then
-                    if infoRes.emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers[nearLoot.cid],nearLoot.isShip) end
+                    if infoRes.shield then
+                        shieldRuntime.sync(state,player)
+                        NHShieldFeedback.emit(player,infoRes.shield.full and "full_charge" or (infoRes.shield.crossedCell and "cell_full" or "recharge_start"),infoRes.shield)
+                    end
+                    if infoRes.emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers and state.lootContainers[nearLoot.cid],nearLoot.isShip,true) end
                     if infoRes.dest=="weaponPrimary" then
                         feedback(tr("已直接装备至 [1] 主武器槽。","Equipped into [1] Primary bay."))
+                    elseif infoRes.kind=="loose_ammo" then
+                        feedback(tr("已补充备弹 +%d。","Refilled +%d ammo reserve."):format(infoRes.accepted or 0))
+                    elseif infoRes.kind=="loose_ammo_scrap" then
+                        feedback(tr("多余散装弹药已拆解（金属 +%d、活性 +%d）。","Scrapped spare ammo (+%d metal, +%d bio)."):format(infoRes.metal or 0,infoRes.bio or 0))
+                    elseif infoRes.kind=="used_battery" then
+                        feedback(tr("废旧电池已充入 %.2f 格护盾。","Restored %.2f shield cells."):format((infoRes.accepted or 0)/(NHShields.cell or 60000)))
+                    elseif infoRes.kind=="used_battery_scrap" then
+                        feedback(tr("多余废旧电池已拆解（陶瓷 +%d、金属 +%d）。","Scrapped spare battery (+%d ceramic, +%d metal)."):format(infoRes.ceramic or 0,infoRes.metal or 0))
                     else
                         status=""
                     end
@@ -1947,7 +1978,7 @@ local function dispatch(player, action, index)
             return
         end
         if type(index)~="table" or action=="buy_upgrade" or action=="craft" or action=="craft_primary"
-            or action=="salvage" or action=="salvage_primary"
+            or action=="salvage" or action=="salvage_primary" or action=="hideout_restock"
             or action=="bank_transfer" or action=="shop_buy" or action=="trade_material" or action=="industrial_trade"
             or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade"
             or action=="convert_spell" or action=="purge_material" then
@@ -2899,7 +2930,6 @@ function OnWorldPostUpdate()
                 ("Migrated %d mod weapon(s) to tactical slots/storage. Press %s for Tactical Mode."):format(migrated,keyName)))
         end
     end
-    if not ammoRuntime.gold(state,commit_edit) then return end
     tacticalRuntime.syncHeld(state,player,inventory_open or opened)
     local tacticalCaptured=tacticalRuntime.isActive() and tacticalRuntime.capturedInput() or nil
     local mobilityView=NHTacticalMobility.update(player,{
@@ -3099,6 +3129,7 @@ function OnWorldPostUpdate()
             if readySlot then
                 local revRes
                 local ok=commit_edit(function(draft)
+                    shieldRuntime.snapshot(draft,player)
                     local success,res=NHLootContainers.commitReveal(draft,nearLootInfo,readySlot)
                     if not success then return false end
                     revRes=res
@@ -3116,12 +3147,29 @@ function OnWorldPostUpdate()
                         else
                             NHLootContainers.addFlash(nearLootInfo.cid,readySlot,tr("材料满","Full"),true)
                         end
+                    elseif revRes.kind=="loose_ammo" then
+                        if revRes.accepted>0 then
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,"+"..tostring(revRes.accepted)..tr("弹","Am"),revRes.overflow>0)
+                            if GamePlaySound then GamePlaySound("data/audio/Desktop/animals.bank","animals/shotgun_cock",px,py) end
+                        else
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,revRes.hasRig and tr("弹挂满","Full") or tr("无弹挂","No rig"),true)
+                        end
+                    elseif revRes.kind=="used_battery" then
+                        if revRes.accepted>0 then
+                            model.shield=shieldRuntime.sync(state,player)
+                            if revRes.shield then
+                                NHShieldFeedback.emit(player,revRes.shield.full and "full_charge" or (revRes.shield.crossedCell and "cell_full" or "recharge_start"),revRes.shield)
+                            end
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,string.format("+%.1f%s",revRes.accepted/(NHShields.cell or 60000),tr("盾","Sh")),revRes.overflow>0)
+                        else
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,revRes.hasShield and tr("护盾满","Full") or tr("无护盾","No shld"),true)
+                        end
                     elseif GamePlaySound then
                         GamePlaySound("data/audio/Desktop/event_cues.bank",
                             (revRes.rarity or 1)>=4 and "event_cues/chest/create" or "event_cues/pick_item_generic/create",px,py)
                     end
                     if revRes.emptied then
-                        NHLootContainers.syncEntityVisual(nearLootInfo.entity,rec,nearLootInfo.isShip)
+                        NHLootContainers.syncEntityVisual(nearLootInfo.entity,rec,nearLootInfo.isShip,true)
                     end
                 end
             end
@@ -3149,6 +3197,19 @@ function OnWorldPostUpdate()
                         sv.amount=sl.amount
                         sv.remaining=sl.remaining
                         sv.capFull=sl.revealed and not sl.taken and sl.remaining>0
+                    elseif sl.type=="loose_ammo" then
+                        sv.name=tr("散装弹药","Loose ammo")
+                        sv.icon="mods/noita_hideout/files/items/loose_ammo.png"
+                        sv.amount=sl.amount
+                        sv.remaining=sl.remaining
+                        sv.capFull=sl.revealed and not sl.taken and sl.remaining>0
+                    elseif sl.type=="used_battery" then
+                        sv.name=tr("废旧电池","Used battery")
+                        sv.icon="mods/noita_hideout/files/items/used_battery.png"
+                        sv.amount=sl.amount
+                        sv.remaining=sl.remaining
+                        sv.cellsText=string.format("%.2f",(sl.remaining or 0)/(NHShields.cell or 60000))
+                        sv.capFull=sl.revealed and not sl.taken and sl.remaining>0
                     else
                         sv.view=stored_view({id=si,item=sl.item})
                     end
@@ -3164,12 +3225,13 @@ function OnWorldPostUpdate()
                     slots=slotViews,
                     revealedCount=revealedCount,
                     remainingCount=remainingCount,
+                    nearbyCount=nearLootInfo.nearbyCount or 1,
                     scan=scanInfo,
                 }
             end
         else
             NHLootContainers.resetScan()
-            model.nearLoot={cid=nearLootInfo.cid,name=tr(cdef.zh,cdef.en)}
+            model.nearLoot={cid=nearLootInfo.cid,name=tr(cdef.zh,cdef.en),nearbyCount=nearLootInfo.nearbyCount or 1}
         end
     else
         NHLootContainers.resetScan()
@@ -3183,6 +3245,7 @@ function OnWorldPostUpdate()
         if not bank_synced then model.walletGold=nil end
         model.farm=NHFarm.view(state,lang,farm_time)
         model.masteryOverview=NHStore.mastery.overview and NHStore.mastery.overview(state,lang) or nil
+        model.restock=NHHideoutRestock.quote(state,player,(at_station or remote_linked) and NHHideoutRestock.FIELD_SURCHARGE or 1.0)
     end
     if opened and state.order then
         model.order_remaining=math.ceil((state.order.required-NHClock.observe(state,frame))/60)
@@ -3260,7 +3323,6 @@ function OnPlayerDied()
     if GlobalsGetValue(run_key, "") == "" then return end
     next_attempt = 0
     if not attach() or not active_run() then return end
-    if not ammoRuntime.gold(state,commit_edit) then return end
     local elapsed=NHClock.observe(state,GameGetFrameNum())
     local farm_time=NHFarm.observe(state,GameGetFrameNum())
     local order_id=state.order and state.order.id or false

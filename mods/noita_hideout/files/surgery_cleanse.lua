@@ -70,6 +70,7 @@ for _,damageType in ipairs({"electricity","explosion","melee","projectile"}) do
     streamedIcons["$status_"..id]={id,"data/scripts/projectiles/curse_wither_end.lua"}
 end
 local function streamed_carrier(entity)
+    if not EntityGetComponentIncludingDisabled then return end
     local scripts=EntityGetComponentIncludingDisabled(entity,"LuaComponent") or {}
     if EntityHasTag(entity,"effect_CURSE") then
         for _,script in ipairs(scripts) do
@@ -157,7 +158,7 @@ local function attached_status(player,entity,apply,slimeSafe)
         file=EntityGetFilename(entity) or ""
         if file:match("^mods/noita_hideout/") then return false end
     end
-    local effects=EntityGetComponentIncludingDisabled(entity,"GameEffectComponent") or {}
+    local effects=(EntityGetComponentIncludingDisabled and EntityGetComponentIncludingDisabled(entity,"GameEffectComponent")) or {}
     local active={}
     for _,component in ipairs(effects) do
         if removable(component,slimeSafe) then
@@ -205,7 +206,7 @@ end
 local function visit(player,apply)
     -- Slime blood preserves the protective coating and removes its slowdown.
     -- Oil is deliberately retained: HYDRATED and OILED use the same native effect.
-    local slimeSafe=GameGetGameEffectCount(player,"NO_SLIME_SLOWDOWN")>0
+    local slimeSafe=(GameGetGameEffectCount and GameGetGameEffectCount(player,"NO_SLIME_SLOWDOWN") or 0)>0
     local found=material_status(player,apply,slimeSafe)
     if found and not apply then return true end
     local damage=EntityGetFirstComponentIncludingDisabled(player,"DamageModelComponent")

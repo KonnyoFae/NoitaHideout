@@ -36,8 +36,7 @@ local function goldKey(s)
 end
 
 function R.bind(s)
-    local key=s and s.gearRig and s.gearRig.item.reserve<NHFirearms.rigs[s.gearRig.item.kind].capacity and goldKey(s) or ""
-    if GlobalsGetValue(targetKey,"")~=key then GlobalsSetValue(targetKey,key) end
+    if GlobalsGetValue(targetKey,"")~="" then GlobalsSetValue(targetKey,"") end
 end
 
 function R.reset(player)
@@ -46,23 +45,10 @@ function R.reset(player)
     R.bind(nil)
 end
 
--- Pickup scripts and the controller have separate Lua states. The cumulative
--- world counter is acknowledged in the same profile write as the reserve.
+-- Gold-to-ammo refilling has been removed in favor of enemy loot pack loose ammo
+-- and Hideout one-click restock; keep a safe no-op for legacy callers.
 function R.gold(s,commit)
-    local key=goldKey(s)
-    if not key then return true end
-    local total=math.floor((tonumber(GlobalsGetValue(key,"0")) or 0)/10)
-    local item=s.gearRig.item
-    local seen=item.goldKey==key and item.goldSeen or 0
-    if total<=seen then return true end
-    return commit(function(draft)
-        if goldKey(draft)~=key then return false,"Inventory slot changed." end
-        local rig=draft.gearRig.item
-        local prior=rig.goldKey==key and rig.goldSeen or 0
-        rig.reserve=math.min(NHFirearms.rigs[rig.kind].capacity,rig.reserve+10*math.max(0,total-prior))
-        rig.goldKey,rig.goldSeen=key,math.max(total,prior)
-        return true
-    end)
+    return true
 end
 
 local function aimedMode(player)

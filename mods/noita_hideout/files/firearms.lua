@@ -22,8 +22,8 @@ F.bowModes=F.modeList("hunting_bow")
 local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,gold,rigRes,packRes)
     local art="mods/noita_hideout/files/items/"
     local rig={zh=zh.."弹挂",en=en.." ammo rig",icon=art..rigId..".png",capacity=capacity,scrap=rigScrap,resources=rigRes,
-        noteZh=("携带 %d 点备弹。装备后每拾取累计 10 金补 10 点。"):format(capacity),
-        noteEn=("Stores %d ammo points. Every 10 in nugget value adds 10 points."):format(capacity)}
+        noteZh=("携带 %d 点备弹。可通过野外敌人战利品包散装弹药、弹药盒或藏身处整备补充。"):format(capacity),
+        noteEn=("Stores %d ammo points. Refill via enemy pack loose ammo, ammo boxes, or Hideout restock."):format(capacity)}
     local pack={zh=zh.."弹药盒",en=en.." ammo box",icon=art..packId..".png",refill=refill,scrap=packScrap,resources=packRes,gold=gold,uses=8,castFrames=120,
         noteZh=("右击使用 2 秒，向已装备的弹挂补入最多 %d 点备弹。每盒 8 次。"):format(refill),
         noteEn=("Use for 2 seconds to supply up to %d points to the equipped rig. Eight uses."):format(refill)}
