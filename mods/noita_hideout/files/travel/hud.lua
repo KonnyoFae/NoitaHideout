@@ -1,6 +1,6 @@
 return function(gui,v,sw,sh,tr)
     if v.transit then
-        local text=tr("正在确认降落点…","Checking landing site…")
+        local text=tr("正在确认降落点...","Checking landing site...")
         GuiText(gui,(sw-GuiGetTextDimensions(gui,text))/2,sh-36,text)
         return
     end

@@ -3,11 +3,19 @@
 local M={}
 M.family={scatter_revolver="pistol",marksman_rifle="rifle",hunting_bow="bow",battle_staff="staff",
     hf_blade="blade",hf_murasama="blade",dragon_king="blade",
+    primary_ar="rifle",primary_smg="smg",primary_sg="sg",primary_sr="sr",primary_lmg="lmg",
     heavy_mg="support",auto_grenade="support",missile_launcher="support",railgun="support",heavy_plasma="support",bfg="support",mini_nuke_launcher="support"}
-M.names={pistol={"手枪","Pistol"},rifle={"长枪","Rifle"},bow={"弓","Bow"},staff={"杖","Staff"},blade={"刀","Blade"}}
+M.names={pistol={"手枪","Pistol"},rifle={"步枪","Rifle"},smg={"冲锋枪","SMG"},sg={"霰弹枪","Shotgun"},sr={"狙击枪","Sniper"},lmg={"轻机枪","LMG"},bow={"弓","Bow"},staff={"杖","Staff"},blade={"刀","Blade"}}
 M.names.relic={"遗物","Relic"}
 M.names.support={"支援","Support"}
 M.names.bombardment={"轰炸","Bombardment"}
+M.order={"rifle","smg","sg","sr","lmg","pistol","bow","staff","blade","support","bombardment","relic"}
+M.groups={
+    rifle="primary",smg="primary",sg="primary",sr="primary",lmg="primary",
+    pistol="versatile",bow="versatile",staff="versatile",blade="versatile",
+    support="special",bombardment="special",relic="special",
+}
+M.reloadFamilies={rifle=true,smg=true,sg=true,sr=true,lmg=true,pistol=true}
 for _,kind in ipairs({"salvage_bell","rewind_watch","stasis_hourglass","dustless_duster","mana_reactor"}) do
     M.family[kind]="relic"
 end
@@ -137,6 +145,50 @@ function M.bombardmentSummary(state,lang)
     local pct=math.floor(info.selfFactor*100+0.5)
     if lang=="zh" then return string.format("%s · 伤害 %.1f× · 自伤 %d%%",base,info.factor,pct) end
     return string.format("%s · %.1fx dmg · %d%% self",base,info.factor,pct)
+end
+
+function M.overview(state,lang)
+    local zh=lang=="zh"
+    local out={}
+    for _,family in ipairs(M.order) do
+        local names=M.names[family]
+        local pts=M.points(state,family)
+        local lv=M.level(family,pts)
+        local floor=M.threshold(family,lv)
+        local nextNeed=lv<30 and (M.threshold(family,lv+1)-floor) or nil
+        local prog=pts-floor
+        local ratio=nextNeed and math.max(0,math.min(1,prog/math.max(1,nextNeed))) or 1
+        local factor=M.factorForRank(lv)
+        local reloadPct=M.reloadFamilies[family] and math.floor((1-1/(1+lv*0.02))*100+0.5) or nil
+        local selfPct=family=="bombardment" and math.floor(M.selfDamageFactorForRank(lv)*100+0.5) or nil
+        local xpText=nextNeed and string.format("%d/%d",prog,nextNeed) or "MAX"
+        local detail
+        if family=="bombardment" then
+            detail=zh and string.format("进度 %s · 伤害 %.1f× · 自伤 %d%%",xpText,factor,selfPct)
+                or string.format("XP %s | %.1fx dmg | %d%% self-dmg",xpText,factor,selfPct)
+        elseif reloadPct then
+            detail=zh and string.format("进度 %s · 伤害 %.1f× · 换弹 -%d%%",xpText,factor,reloadPct)
+                or string.format("XP %s | %.1fx dmg | -%d%% reload",xpText,factor,reloadPct)
+        else
+            detail=zh and string.format("进度 %s · 威力 %.1f×",xpText,factor)
+                or string.format("XP %s | %.1fx power",xpText,factor)
+        end
+        out[#out+1]={
+            id=family,
+            name=zh and names[1] or names[2],
+            group=M.groups[family] or "special",
+            level=lv,
+            points=pts,
+            progress=prog,
+            nextNeed=nextNeed,
+            ratio=ratio,
+            factor=factor,
+            reloadPct=reloadPct,
+            selfPct=selfPct,
+            detail=detail,
+        }
+    end
+    return out
 end
 
 function M.label(state,kind,lang)

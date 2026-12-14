@@ -6,6 +6,7 @@ local pixel = "data/ui_gfx/1px_white.png"
 local numFont = "data/fonts/font_small_numbers.xml"
 
 local cCyan    = {0.28, 0.90, 1.00}
+local cAds     = {0.46, 0.98, 0.84}
 local cAmber   = {1.00, 0.68, 0.22}
 local cEmerald = {0.32, 0.96, 0.62}
 local cGold    = {1.00, 0.86, 0.40}
@@ -161,8 +162,98 @@ function H.drawReticle(gui, player, tactical, ammo, katana, support, sw, sh, tr)
             reloadProgress = ammo.reloadProgress
             badgeColor = col
         end
+    elseif tactical.primary then
+        -- Primary Weapons: true geometric spread radius + climbed impact dot + ADS / SR laser / LMG inertia!
+        local p = tactical.primary
+        local ix, iy = mx, my
+        local climbed = (p.climbDeg or 0) > 0.25 and type(p.impactWorldX) == "number" and type(p.impactWorldY) == "number"
+        if climbed then
+            ix = math.max(4, math.min(sw - 4, math.floor((p.impactWorldX - cx) * sw / cw + 0.5)))
+            iy = math.max(4, math.min(sh - 4, math.floor((p.impactWorldY - cy) * sh / ch + 0.5)))
+        end
+        local distScreen = (p.aimDist or 80) * (sw / cw)
+        local gap = math.max(4, math.min(48, math.floor(distScreen * math.tan(math.rad(p.spreadDeg or 1.5)) + 0.5)))
+        local len = (p.ads or p.stabilizer) and 5 or 4
+        local srCharged = (p.adsChargeRatio or 0) >= 0.999
+        local col = (ammo and ammo.loading) and cAmber
+            or (p.stabilizerDry and cCrimson)
+            or (p.overclock and cCrimson)
+            or (p.stabilizer and cWhite)
+            or (srCharged and cGold)
+            or (p.ads and cAds)
+            or (p.sustained and cEmerald)
+            or cCyan
+
+        -- SR steady-aim laser sight line (clipped cleanly at walls)
+        if p.ads and (p.adsChargeRatio or 0) > 0.01 and type(p.muzzleX) == "number" and type(p.muzzleY) == "number" then
+            local tx, ty = p.impactWorldX or wx, p.impactWorldY or wy
+            if RaytraceSurfaces then
+                local hit, hx, hy = RaytraceSurfaces(p.muzzleX, p.muzzleY, tx, ty)
+                if hit then tx, ty = hx, hy end
+            end
+            local sx0 = (p.muzzleX - cx) * sw / cw
+            local sy0 = (p.muzzleY - cy) * sh / ch
+            local sx1 = (tx - cx) * sw / cw
+            local sy1 = (ty - cy) * sh / ch
+            local laserCol = srCharged and cGold or cAds
+            local laserAlpha = srCharged and 0.65 or (0.24 + 0.30 * p.adsChargeRatio)
+            local steps = 14
+            for s = 1, steps do
+                local t = s / (steps + 1)
+                local lx = math.floor(sx0 + (sx1 - sx0) * t + 0.5)
+                local ly = math.floor(sy0 + (sy1 - sy0) * t + 0.5)
+                if lx >= 0 and lx <= sw and ly >= 0 and ly <= sh then
+                    rect(gui, 7800 + s, lx, ly, 1, 1, laserCol, laserAlpha, z + 2)
+                end
+            end
+        end
+
+        -- 4-way geometric spread arms centered on real impact point (ix, iy)
+        tick(gui, 7850, ix, iy - gap - len, 1, len, col, 0.95, z) -- Top
+        tick(gui, 7851, ix, iy + gap + 1,   1, len, col, 0.95, z) -- Bottom
+        tick(gui, 7852, ix - gap - len, iy, len, 1, col, 0.95, z) -- Left
+        tick(gui, 7853, ix + gap + 1,   iy, len, 1, col, 0.95, z) -- Right
+
+        -- Precision center calibration dot (bright gold/amber when climbed, cyan-white in ADS/Stabilizer)
+        if climbed then
+            -- Subtle cursor reference pip at raw mouse position (mx, my) so player can pull down cleanly
+            rect(gui, 7854, mx, my, 1, 1, cCyan, 0.50, z + 1)
+            tick(gui, 7855, ix - 1, iy - 1, 2, 2, srCharged and cGold or cAmber, 0.94, z - 1)
+        elseif p.stabilizer then
+            tick(gui, 7855, ix, iy, 1, 1, cAds, 0.98, z - 1)
+        elseif p.ads then
+            tick(gui, 7855, ix, iy, 1, 1, srCharged and cGold or cAds, 0.95, z - 1)
+        end
+
+        -- LMG sustained-fire / Overclock / Stabilizer side indicator pips
+        if p.overclock then
+            tick(gui, 7856, ix - gap - len - 3, iy, 2, 1, cAmber, 0.94, z)
+            tick(gui, 7857, ix + gap + len + 2, iy, 2, 1, cAmber, 0.94, z)
+        elseif p.stabilizer then
+            tick(gui, 7856, ix - gap - len - 3, iy, 2, 1, cAds, 0.92, z)
+            tick(gui, 7857, ix + gap + len + 2, iy, 2, 1, cAds, 0.92, z)
+        elseif p.sustained then
+            tick(gui, 7856, ix - gap - len - 3, iy, 2, 1, cEmerald, 0.88, z)
+            tick(gui, 7857, ix + gap + len + 2, iy, 2, 1, cEmerald, 0.88, z)
+        end
+
+        -- SR steady-aim charge gauge below reticle
+        if p.ads and (p.adsChargeRatio or 0) > 0.01 then
+            local barW = 20
+            local bx, by = ix - 10, math.min(sh - 6, iy + gap + len + 4)
+            rect(gui, 7860, bx - 1, by - 1, barW + 2, 4, cShadow, 0.80, z + 1)
+            rect(gui, 7861, bx, by, barW, 2, cMuted, 0.40, z)
+            local fill = math.max(1, math.floor(barW * math.min(1, p.adsChargeRatio) + 0.5))
+            rect(gui, 7862, bx, by, fill, 2, srCharged and cGold or cAds, 0.96, z - 1)
+        end
+
+        if ammo then
+            badgeLabel = ammo.powered and "∞" or tostring(ammo.rounds)
+            reloadProgress = ammo.reloadProgress
+            badgeColor = col
+        end
     else
-        -- Firearms (Revolver / Marksman Rifle / future Primary): cyan 4-way split reticle with dynamic bloom
+        -- Legacy Firearms (Revolver / Marksman Rifle): cyan 4-way split reticle with dynamic bloom
         local gap = 5 + math.floor((tactical.bloom or 0) * 6 + 0.5)
         local len = 4
         local col = (ammo and ammo.loading) and cAmber or cCyan
@@ -177,13 +268,20 @@ function H.drawReticle(gui, player, tactical, ammo, katana, support, sw, sh, tr)
         end
     end
 
-    -- Compact ammo & reload pill cleanly offset bottom-right of reticle
-    if badgeLabel or reloadProgress then
+    -- Compact ammo, reload, jet fuel (ADS hover / Active Stabilizer) & UB cooldown pill
+    local hoverFuel = tactical.primary
+        and (tactical.primary.hover or tactical.primary.stabilizer or tactical.primary.stabilizerDry)
+        and tactical.primary.hoverFuelRatio or nil
+    local ubCdProgress = nil
+    if tactical.primary and (tactical.primary.tacticalCd or 0) > 0 and (tactical.primary.tacticalCdMax or 0) > 0 then
+        ubCdProgress = math.max(0, math.min(1, 1 - tactical.primary.tacticalCd / tactical.primary.tacticalCdMax))
+    end
+    if badgeLabel or reloadProgress or hoverFuel or ubCdProgress then
         local text = badgeLabel or ""
         local tw, th = 0, 7
         if text ~= "" then tw, th = GuiGetTextDimensions(gui, text, 1, 2, numFont, true) end
-        local w = math.max(tw + 6, reloadProgress and 22 or 0)
-        local h = th + 3 + (reloadProgress and 3 or 0)
+        local w = math.max(tw + 6, (reloadProgress or hoverFuel or ubCdProgress) and 22 or 0)
+        local h = th + 3 + (reloadProgress and 3 or 0) + (hoverFuel and 3 or 0) + (ubCdProgress and 3 or 0)
         local bx = math.floor(mx + 10 + w <= sw and mx + 10 or mx - 10 - w)
         local by = math.floor(my + 8 + h <= sh and my + 8 or my - 8 - h)
         rect(gui, 7870, bx, by, w, h, cBg, 0.80, z + 1)
@@ -194,12 +292,31 @@ function H.drawReticle(gui, player, tactical, ammo, katana, support, sw, sh, tr)
             GuiColorSetForNextWidget(gui, col[1], col[2], col[3], 1)
             GuiText(gui, bx + 3, by + 1, text, 1, numFont, true)
         end
+        local barY = by + th + 3
         if reloadProgress then
             local trackW = w - 5
-            rect(gui, 7872, bx + 3, by + h - 3, trackW, 2, cMuted, 0.45, z - 1)
+            rect(gui, 7872, bx + 3, barY, trackW, 2, cMuted, 0.45, z - 1)
             local fillW = math.floor(trackW * math.max(0, math.min(1, reloadProgress)) + 0.5)
             if fillW > 0 then
-                rect(gui, 7873, bx + 3, by + h - 3, fillW, 2, cAmber, 0.96, z - 2)
+                rect(gui, 7873, bx + 3, barY, fillW, 2, cAmber, 0.96, z - 2)
+            end
+            barY = barY + 3
+        end
+        if hoverFuel then
+            local trackW = w - 5
+            rect(gui, 7874, bx + 3, barY, trackW, 2, cMuted, 0.40, z - 1)
+            local fillW = math.floor(trackW * math.max(0, math.min(1, hoverFuel)) + 0.5)
+            if fillW > 0 then
+                rect(gui, 7875, bx + 3, barY, fillW, 2, hoverFuel < 0.22 and cCrimson or cAds, 0.96, z - 2)
+            end
+            barY = barY + 3
+        end
+        if ubCdProgress then
+            local trackW = w - 5
+            rect(gui, 7876, bx + 3, barY, trackW, 2, cMuted, 0.40, z - 1)
+            local fillW = math.floor(trackW * ubCdProgress + 0.5)
+            if fillW > 0 then
+                rect(gui, 7877, bx + 3, barY, fillW, 2, cGold, 0.94, z - 2)
             end
         end
     end
@@ -253,10 +370,13 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
         local idBase = 7910 + idx * 12
         local isAct = slot.active
         local hasItem = slot.kind ~= nil
-        local accent = slot.bay == "weaponSupport" and cAmber
-            or slot.family == "katana" and cEmerald or cCyan
-        local borderCol = isAct and accent or hasItem and cMuted or cShadow
-        local borderAlpha = isAct and 0.95 or hasItem and 0.55 or 0.35
+        local isPrimary = hasItem and NHPrimaryWeapons and NHPrimaryWeapons.chassis[slot.kind] ~= nil
+        local pQual = isPrimary and NHPrimaryWeapons.quality(slot.build) or nil
+        local accent = (pQual and pQual.color)
+            or (slot.bay == "weaponSupport" and cAmber)
+            or (slot.family == "katana" and cEmerald) or cCyan
+        local borderCol = isAct and accent or (pQual and pQual.color) or (hasItem and cMuted) or cShadow
+        local borderAlpha = isAct and 0.95 or (pQual and 0.78) or (hasItem and 0.55) or 0.35
         local bgAlpha = isAct and 0.88 or hasItem and 0.68 or 0.48
 
         -- Glass background + 1px tactical hairline border
@@ -279,7 +399,9 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
 
         if hasItem then
             -- Icon at left below/next to keycap
-            if type(slot.icon) == "string" and slot.icon:match("%.png$") then
+            if isPrimary and NHUI and NHUI._drawPrimaryLayers then
+                NHUI._drawPrimaryLayers(gui, 55900 + idx * 10, cx + 16, cy + 14, 24, 11, slot.kind, slot.build, isAct and 1 or 0.72, z - 2)
+            elseif type(slot.icon) == "string" and slot.icon:match("%.png$") then
                 local iw, ih = GuiGetImageDimensions(gui, slot.icon)
                 if iw and ih and iw > 0 and ih > 0 then
                     local zoom = math.min(13 / iw, 11 / ih, 1)
@@ -288,11 +410,12 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
                         slot.icon, isAct and 1 or 0.72, zoom)
                 end
             end
-            -- Weapon name (top-right next to keycap)
-            local nameText = fitText(gui, weaponShortName(slot.kind, tr), cardW - 18, 0.66)
+            -- Weapon name (top-right next to keycap, quality-tinted for primary weapons)
+            local rawName = isPrimary and NHPrimaryWeapons.displayName(slot, tr("zh", "en")) or weaponShortName(slot.kind, tr)
+            local nameText = fitText(gui, rawName, cardW - 18, 0.66)
             nonInteractive(gui, z - 2)
-            local nCol = isAct and cWhite or cMuted
-            GuiColorSetForNextWidget(gui, nCol[1], nCol[2], nCol[3], 1)
+            local nCol = (pQual and pQual.color) or (isAct and cWhite) or cMuted
+            GuiColorSetForNextWidget(gui, nCol[1], nCol[2], nCol[3], isAct and 1 or 0.78)
             GuiText(gui, cx + 16, cy + 1, nameText, 0.66)
 
             -- Ammo / durability readout (bottom-right)

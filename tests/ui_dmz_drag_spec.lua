@@ -182,13 +182,13 @@ do
         -- Compact DMZ Panel (vertical side-rail labels + low-profile 1px frames, Top -> Bottom):
         -- 1) Topmost: Live 6x2 Tactical Backpack grid (1001..1012) inside cyan frame (5140..5145)
         -- 2) Middle:  6-column Secure Case (1013..1016) inside amber frame (5150..5155)
-        -- 3) Bottom:  3 stacked 61x13 flat weapon bays (Primary reserved=5171, Multi=1023, Support=1024) on LEFT
+        -- 3) Bottom:  3 stacked 61x13 flat weapon bays (Primary=1023, Multi=1024, Support=1025) on LEFT
         --             + 2x3 live gear grid on RIGHT (5160..5165):
         --             Row 1: Backpack(1017) -- Rig(1018)    -- Ammo(1019)
         --             Row 2: Link(1020)     -- Shield(1021) -- Charger(1022)
         local bpFirst, bpLast = assert(images[1001]), assert(images[1012])
         local safe1 = assert(images[1013])
-        local wPrim, wMulti, wSupp = assert(images[5171]), assert(images[1023]), assert(images[1024])
+        local wPrim, wMulti, wSupp = assert(images[1023]), assert(images[1024]), assert(images[1025])
         local gBp, gRig, gAmmo = assert(images[1017]), assert(images[1018]), assert(images[1019])
         local gLink, gShld, gChg = assert(images[1020]), assert(images[1021]), assert(images[1022])
 
@@ -220,12 +220,12 @@ do
         assert(bench.y + bench.h < stash.y, "Folded Hideout bar sits cleanly above open Stash")
     end
 
-    -- Hovering reserved Primary weapon bay shows bilingual explanation tooltip; unequipped backpack collapses to slim hint bar
+    -- Hovering live empty Primary weapon bay shows bilingual explanation tooltip; unequipped backpack collapses to slim hint bar
     width, height = 640, 360
     render(model)
-    local wPrim = images[5171]
+    local wPrim = assert(images[1023])
     point(model, wPrim.x + 6, wPrim.y + 6)
-    assert(drawn["主武器槽（预留）"], "Hovering Primary weapon bay must show reserved description")
+    assert(drawn["主武器槽"], "Hovering empty Primary weapon bay must show live description")
     model.backpackCapacity = 0
     render(model)
     local bpBorder = assert(images[5141])
@@ -263,7 +263,7 @@ do
     render(model)
     local s1, s2, s3 = images[1001], images[1002], images[1003]
     local gShld = images[1009] -- Row 2 Col 1 shield gear slot (incompatible with wand!)
-    local w1 = images[1013]    -- first warehouse wand slot (after 4 safe + 6 gear + 2 live weapon bays)
+    local w1 = images[1014]    -- first warehouse wand slot (after 4 safe + 6 gear + 3 live weapon bays)
 
     -- 2a) Native GuiGetPreviousWidgetInfo zero-drift hover even under heavy GameGetCameraBounds drift!
     camDriftX, camDriftY = 14, -10
@@ -463,7 +463,7 @@ do
     pointer = {x = 0, y = 0}
     render(model)
     local s1 = assert(images[1001])
-    local multiBay = assert(images[1011])
+    local multiBay = assert(images[1012])
 
     -- 5a) Train heavy bottom-right calibration (+18, +14) by hovering bottom-right Safe[1] repeatedly,
     -- then move cursor to top-left vanilla Wand[0] at (28, 28) -> MUST NOT shift off the wand!
@@ -499,7 +499,7 @@ do
     model.quickHandled = nil
 
     -- 5d) Shift+Click on equipped gear bay (weaponMulti) targets gear slot cleanly!
-    nativeHoverId = 1011
+    nativeHoverId = 1012
     point(model, multiBay.x + 10, multiBay.y + 6)
     local qtGear = NHUI.quickTarget()
     assert(qtGear and qtGear.key == "gear" and qtGear.entity == 55 and qtGear.kind == "hf_blade",

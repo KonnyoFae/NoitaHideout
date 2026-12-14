@@ -94,6 +94,10 @@ define("mil_safe", "军用保险箱", "Military safe", 4, 2, { 1.00, 0.82, 0.32 
     vitalChance = 8,
     vitals = { "vital_heart_better", "vital_spell_refresh" },
     redChance = 4,
+    primaryChance = 8,
+    primaryBoostChance = 4,
+    primaryTier = "military",
+    primaryBoostTier = "classified",
 })
 
 -- Airship holds & safes integrated natively into the exact same DMZ search system
@@ -118,6 +122,8 @@ define("ship_safe_lv1", "轻型货舱保险柜", "Light cargo safe", 3, 2, { 0.4
     indRarities = { 2, 3, 3, 4 },
     supplyChance = 34,
     supplies = { "supply_pack", "improved_supply_pack", "tactical_medkit", "improved_shield_charger" },
+    primaryChance = 6,
+    primaryTier = "military",
 })
 define("ship_safe", "运输艇保险柜", "Cargo safe", 4, 2, { 0.98, 0.80, 0.34 }, {
     matSlots = { 3, 3 },
@@ -131,6 +137,8 @@ define("ship_safe", "运输艇保险柜", "Cargo safe", 4, 2, { 0.98, 0.80, 0.34
     supplies = { "improved_supply_pack", "advanced_supply_pack", "tactical_medkit", "loot_case" },
     tarotChance = 12,
     redChance = 3,
+    primaryChance = 10,
+    primaryTier = "airship",
 })
 define("ship_safe_lv3", "重型金库保险柜", "Heavy vault safe", 3, 3, { 1.00, 0.46, 0.38 }, {
     matSlots = { 3, 4 },
@@ -147,6 +155,8 @@ define("ship_safe_lv3", "重型金库保险柜", "Heavy vault safe", 3, 3, { 1.0
     vitalChance = 14,
     vitals = { "vital_heart_better", "vital_heart_fullhp", "vital_spell_refresh" },
     redChance = 8,
+    primaryChance = 12,
+    primaryTier = "classified",
 })
 
 local function revealFramesFor(rarity)
@@ -186,6 +196,9 @@ end
 
 local function makeItemRarity(item)
     if not item then return 1 end
+    if NHPrimaryWeapons and NHPrimaryWeapons.chassis[item.kind] then
+        return NHPrimaryWeapons.qualityTierNumber(item.build)
+    end
     if NHIndustrialGoods and NHIndustrialGoods.types[item.kind] then
         return NHIndustrialGoods.types[item.kind].rarity
     end
@@ -252,9 +265,23 @@ function M.generate(kind, seedBase, qualityBoost)
 
     -- 2) Physical Loot / Supply / Collectible item slots
     local redSpawned = false
+    local primaryQueued = false
+    if p.primaryChance and NHPrimaryWeapons and NHPrimaryWeapons.generateLoot then
+        local pChance = math.min(20, p.primaryChance + (boost > 0 and (p.primaryBoostChance or 0) or 0))
+        primaryQueued = roll(1, 100) <= pChance
+    end
+    local function primaryRng() return (roll(1, 1000000) - 1) / 1000000 end
     for _ = 1, itemCount do
         local item, rarity
-        if not redSpawned and p.redChance and roll(1, 100) <= (p.redChance + boost * 3) and NHRedRelics then
+        if primaryQueued then
+            primaryQueued = false
+            local pTier = (boost > 0 and p.primaryBoostTier) or p.primaryTier or "military"
+            item = NHPrimaryWeapons.generateLoot(pTier, primaryRng)
+            if item then
+                rarity = NHPrimaryWeapons.qualityTierNumber(item.build)
+            end
+        end
+        if not item and not redSpawned and p.redChance and roll(1, 100) <= (p.redChance + boost * 3) and NHRedRelics then
             local reds = NHRedRelics.order
             local rk = reds and reds[roll(1, #reds)]
             local rdef = rk and NHRedRelics.types[rk]
@@ -492,8 +519,17 @@ local function copyItem(item)
     return out
 end
 
--- Stores a revealed item from a loot container into `backpack` -> `safe` (or explicit `preferredDest`/`preferredSlot`).
+-- Stores a revealed item from a loot container into empty [1] Primary Bay (for primary weapons),
+-- or `backpack` -> `safe` (or explicit `preferredDest`/`preferredSlot`).
 local function storeLootItem(draft, item, preferredDest, preferredSlot)
+    -- Auto-equip looted primary weapons directly into empty [1] Primary Weapon bay when no explicit dest forced!
+    if not preferredDest and NHPrimaryWeapons and NHPrimaryWeapons.chassis[item.kind] and not draft.weaponPrimary then
+        local newId = draft.nextItemId
+        if newId >= NHStore.maxResourceAmount then return false, "Item ID limit reached." end
+        draft.nextItemId = newId + 1
+        draft.weaponPrimary = { id = newId, epoch = (draft.revision or 0) + 1, item = copyItem(item) }
+        return true, "weaponPrimary", 1
+    end
     local targets
     if preferredDest == "safe" or preferredDest == "backpack" then
         targets = { preferredDest }

@@ -1,0 +1,14 @@
+<Entity name="$nh_hideout_primary_bullet">
+    <Base file="mods/noita_hideout/files/projectiles/bullet_base.xml">
+        <VelocityComponent mass="0.6" terminal_velocity="3600" gravity_y="0" air_friction="0" />
+        <ProjectileComponent speed_min="900" speed_max="900" lifetime="46" damage="0.4"
+            penetrate_entities="0" ground_penetration_coeff="0" ground_penetration_max_durability_to_destroy="0"
+            muzzle_flash_file="" camera_shake_when_shot="0"
+            shoot_light_flash_radius="34" shoot_light_flash_r="255" shoot_light_flash_g="205" shoot_light_flash_b="120">
+            <config_explosion explosion_radius="2" material_sparks_count_min="1" material_sparks_count_max="3" />
+        </ProjectileComponent>
+    </Base>
+    <ParticleEmitterComponent emitted_material_name="spark" count_min="1" count_max="1"
+        is_trail="1" trail_gap="2.5" lifetime_min="0.03" lifetime_max="0.07" fade_based_on_lifetime="1"
+        create_real_particles="0" emit_cosmetic_particles="1" emission_interval_min_frames="1" emission_interval_max_frames="1" />
+</Entity>

@@ -50,12 +50,14 @@ local spell_types={
 local alchemy_mode="synthesis"
 local shop_category="materials"
 local expansion_section="inventory"
+local upgrade_section="projects"
 local selected_entry,salvage_target
 local farm_page,selected_plot="plots",nil
 local livestock_page,selected_pen="pens",nil
 local work_tabs={
     {key="shop",id=220,zh="转化",en="Convert"},
     {key="orders",id=212,zh="工坊",en="Workshop"},
+    {key="gunsmith",id=227,zh="枪匠",en="Gunsmith"},
     {key="expansion",id=218,zh="扩建",en="Build"},
     {key="upgrade",id=219,zh="升级",en="Upgrades"},
     {key="farm",id=221,zh="种植",en="Farm"},
@@ -90,6 +92,10 @@ local expansion_tabs={
     {key="workshop",id=271,zh="工坊",en="Workshop"},
     {key="production",id=272,zh="生产",en="Production"},
     {key="support",id=273,zh="支援",en="Support"},
+}
+local upgrade_tabs={
+    {key="projects",id=274,zh="设施",en="Projects"},
+    {key="mastery",id=275,zh="熟练度",en="Mastery"},
 }
 local farm_tabs={
     {key="plots",id=410,zh="田地",en="Plots"},
@@ -352,7 +358,7 @@ function hoverTips.atCursor(lines,mx,my,sw,sh,scale,katana)
     local count=katana and #lines or math.min(#lines,limit)
     for i=1,count do
         if not katana then
-            if i==limit and #lines>limit then lines[i]="… +"..(#lines-limit+1) end
+            if i==limit and #lines>limit then lines[i]="... +"..(#lines-limit+1) end
             lines[i]=fit(lines[i],sw-2*pad-4,scale)
         end
         local text_width=GuiGetTextDimensions(gui,lines[i],scale)
@@ -432,6 +438,12 @@ local function item_details(slot,model,tr)
         local view=slot.view or slot
         local mode=d.modes[view.mode or 1]
         return {tr(d.zh,d.en),("%s  %d/%d"):format(tr(mode.zh,mode.en),view.rounds or d.magazine,d.magazine),tr(d.noteZh,d.noteEn)}
+    elseif NHPrimaryWeapons and NHPrimaryWeapons.chassis[slot.kind] then
+        local view=slot.view or slot
+        local lines={slot.name or NHPrimaryWeapons.displayName(slot.kind,view.build,model.lang)}
+        local summary=view.primaryLines or NHPrimaryWeapons.summaryLines({kind=slot.kind,build=view.build,rounds=view.rounds},model.lang)
+        for _,ln in ipairs(summary) do lines[#lines+1]=ln end
+        return lines
     elseif NHFirearms.items[slot.kind] and NHFirearms.items[slot.kind].magazine then
         local d=NHFirearms.items[slot.kind]
         if d.fixed then return {tr(d.zh,d.en),tr(d.noteZh,d.noteEn)} end
@@ -960,13 +972,16 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local nav,body=layout.workTabs,layout.navEnd
     local nav_end=body
     local crafting=tab=="orders"
+    local gunsmith=tab=="gunsmith"
     local alchemy=crafting and recipe_category=="alchemy"
     local spells=crafting and recipe_category=="spell"
     local shopping=tab=="shop"
     local building=tab=="expansion"
+    local upgrading=tab=="upgrade"
+    local masteryBoard=upgrading and upgrade_section=="mastery"
     local farming=tab=="farm"
     local ranching=tab=="livestock"
-    local menu=model.progression[tab]
+    local menu=not masteryBoard and model.progression[tab] or nil
     local spellGroup
     if building then
         menu={}
@@ -1022,6 +1037,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             or (salvage_target.mode~="spell_compat" and not (salvage_target.mode=="collectible" and NHRedRelics.types[salvage.kind]
                 or salvage_target.mode=="industrial" and NHIndustrialGoods and NHIndustrialGoods.types[salvage.kind]
                 or salvage_target.mode=="vital" and NHVitalPickups and NHVitalPickups.types[salvage.kind]
+                or salvage_target.mode=="primary" and NHPrimaryWeapons and NHPrimaryWeapons.chassis[salvage.kind] and salvage.primary_salvage
                 or salvage_target.mode=="wand_contents" and salvage.kind=="wand" or salvage.salvage_yield))
             or ((salvage_target.mode=="store_contents")~=(salvage.store_contents~=nil))
             or (salvage_target.mode=="essence" and not salvage.essence) then close_salvage(); salvage=nil end
@@ -1035,6 +1051,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local category_tabs
     if not salvage then
         if building and not selected then category_tabs=expansion_tabs
+        elseif upgrading and not selected then category_tabs=upgrade_tabs
         elseif crafting and not selected then category_tabs=recipe_tabs
         elseif shopping and not selected then category_tabs=shop_tabs
         elseif farming then category_tabs=farm_tabs
@@ -1060,6 +1077,9 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     if tab=="samples" and not salvage then body_height=82
     elseif materialID then body_height=72+12*#materialID
     elseif salvage and salvage_target.mode=="wand_contents" then body_height=65+12*#(salvage.wand_yields or {})
+    elseif salvage and salvage_target.mode=="primary" then body_height=112+12*#((salvage.primary_salvage and salvage.primary_salvage.yields) or {})
+    elseif gunsmith and not salvage then body_height=NHUI._gunsmithHeight()
+    elseif masteryBoard and not salvage then body_height=134
     elseif salvage and salvage_target.mode=="spell_compat" then
         local issues=salvage_target.expected
         body_height=66+12*(#issues.missing+#issues.changed+(#issues.missing>0 and 1 or 0)+(#issues.changed>0 and 1 or 0))
@@ -1191,19 +1211,20 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         top=top-offset*scale
         if steps>0 then width=width-5 end
     end
-    local section=building and expansion_section or (spells and spell_family) or (alchemy and alchemy_mode)
+    local section=building and expansion_section or upgrading and upgrade_section or (spells and spell_family) or (alchemy and alchemy_mode)
         or (crafting and recipe_category) or (shopping and shop_category) or (farming and farm_page) or (ranching and livestock_page) or tab
     local viewKey=table.concat({tab,section,selected and selected.id or (farming and selected_plot) or (ranching and selected_pen) or ""},"/")
-    local pageBody=not rowList and not salvage and not selected
+    local pageBody=not rowList and not salvage and not selected and not gunsmith
     local scrollTabs=pageBody and category_tabs and height-body<38 and body+body_height>height-3
     if scrollTabs then
         position_subtabs(width-5)
         scroll_body(viewKey,nav_end,13)
     end
     for _,t in ipairs(category_nav or {}) do
-        local current=building and expansion_section or ranching and livestock_page or farming and farm_page or (shopping and shop_category or recipe_category)
+        local current=building and expansion_section or upgrading and upgrade_section or ranching and livestock_page or farming and farm_page or (shopping and shop_category or recipe_category)
         if button(t.id,t.x,t.y,t.name,t.key==current and gold or muted) then
             if building then expansion_section=t.key
+            elseif upgrading then upgrade_section=t.key
             elseif ranching then livestock_page,selected_pen=t.key,nil
             elseif farming then farm_page,selected_plot=t.key,nil
             elseif shopping then shop_category=t.key else recipe_category=t.key end
@@ -1333,6 +1354,11 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         else label(y+2,salvage.wand_salvage_reason or (salvage.wand_yields and tr("资源库存空间不足","Resource storage full"))
             or tr("当前无法拆解","Dismantling unavailable"),muted) end
         if button(261,6,y+16,tr("取消","Cancel")) then close_salvage() end
+    elseif salvage and salvage_target.mode=="primary" then
+        NHUI._drawPrimarySalvage({left=left,getTop=function() return top end,getWidth=function() return width end,
+            body=body,scale=scale,tr=tr,label=label,value_row=value_row,button=button,
+            visibleDetail=visibleDetail,scroll_body=scroll_body,dispatch=dispatch,model=model},
+            salvage,salvage_target,close_salvage)
     elseif salvage and salvage_target.mode=="spell_compat" then
         label(body,tr("法术兼容处理","Spell compatibility"),gold)
         scroll_body("spell_compat/"..salvage_target.slot,body+13,12)
@@ -1503,7 +1529,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
                     label(y+12,tr("满 10 提纯 · 炼金基质 +1！","10/10 refined · Alchemical matrix +1!"),green)
                 else
                     local p=salvage.salvage_matrix_progress or 0
-                    label(y+12,string.format(tr("炼金基质提纯：%d/%d → %d/%d","Matrix progress: %d/%d -> %d/%d"),
+                    label(y+12,string.format(tr("炼金基质提纯：%d/%d -> %d/%d","Matrix progress: %d/%d -> %d/%d"),
                         p,salvage.salvage_matrix_target,p+1,salvage.salvage_matrix_target),gold)
                 end
             end
@@ -1558,7 +1584,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         y=y+13
         if spells then
             local names=spell_types[selected.spellType]
-            label(y,tr(names[1],names[2])..tr(" → 法术仓库"," → Spell storage"),muted)
+            label(y,tr(names[1],names[2])..tr(" -> 法术仓库"," -> Spell storage"),muted)
             y=y+13
             if selected.refundKey then
                 local family=NHEssences.types[selected.refundKey]
@@ -1648,7 +1674,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
             and string.format("%d %s (×%.2g)",selected.unitBuy,tr("金","g"),selected.multiplier)
             or string.format("%d %s (1.0×)",selected.unitBuy,tr("金","g"))
         value_row(body+41,tr("当前买价","Buy unit"),buyPriceStr,surgeColor,
-            tr("基础买价为收购价 4 倍；同轮风暴大量购入触发稀缺溢价","Base buy price is 4x sell price; bulk buying surges per storm cycle"))
+            tr("基础买价为收购价 4 倍，同轮风暴大量购入触发稀缺溢价","Base buy price is 4x sell price; bulk buying surges per storm cycle"))
         local surgeStatus=selected.tierIndex>=selected.maxTier
             and tr("已达溢价上限 2.5× · 风暴结束重置","Max surge 2.5x · resets after storm")
             or string.format(tr("本轮已购 %d · 距涨价余 %d（风暴后重置）","Bought %d · %d to next tier (resets after storm)"),selected.purchased,selected.nextStepRemaining)
@@ -1776,6 +1802,13 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         elseif selected.id=="agri_equipment" and model.farm and #model.farm.plots==0 then
             label(y,tr("先开垦一块田","Build a field first"),muted)
         else label(y,tr("所需物料不足","Insufficient stock"),gold) end
+    elseif gunsmith then
+        NHUI._drawGunsmith({left=left,getTop=function() return top end,getWidth=function() return width end,
+            body=body,scale=scale,tr=tr,label=label,value_row=value_row,button=button,cost=cost,
+            visibleDetail=visibleDetail,scroll_body=scroll_body,dispatch=dispatch,model=model})
+    elseif masteryBoard then
+        NHUI._drawMasteryBoard({left=left,top=top,width=width,body=body,scale=scale,tr=tr,
+            visibleDetail=visibleDetail,model=model})
     elseif menu then
         local y=body
         if spells and spell_family then
@@ -1943,6 +1976,445 @@ local function draw_travel_panel(v,layout,scale,sh,tr,dispatch,mx,my,panels,fres
     end
 end
 
+-- === Gunsmith & Layered Primary Weapon Rendering (zero extra upvalues in draw_case/draw_workshop) ===
+NHUI._gunsmith = {
+    kind = "primary_ar",
+    build = { p = 0, a = 0, b = 0, m = 0, slotA = nil, slotB = nil, slotC = nil },
+}
+
+function NHUI.gunsmithState()
+    return NHUI._gunsmith
+end
+
+function NHUI._drawPrimaryLayers(guiObj, baseId, cx, cy, boxW, boxH, kind, build, alpha, z)
+    local def = NHPrimaryWeapons and NHPrimaryWeapons.chassis[kind]
+    if not def then return false end
+    local layerList, tipX = NHPrimaryWeapons.layers(kind, build)
+    if not layerList or #layerList == 0 then return false end
+    local cw = def.canvasW or 112
+    local ch = def.canvasH or 56
+    local vw = math.max(cw, (tipX or cw) + 2)
+    local vh = ch
+    local zoom = math.min(boxW / vw, boxH / vh)
+    if zoom <= 0 then return false end
+    local x0 = cx - vw * zoom * 0.5
+    local y0 = cy - vh * zoom * 0.5
+    local baseZ = z or -83
+    local baseAlpha = alpha or 1
+    for li, L in ipairs(layerList) do
+        GuiZSetForNextWidget(guiObj, baseZ + (L.dz or 0))
+        if L.r ~= 1 or L.g ~= 1 or L.b ~= 1 then
+            GuiColorSetForNextWidget(guiObj, L.r, L.g, L.b, 1)
+        end
+        GuiImage(guiObj, baseId + li, x0 + L.ox * zoom, y0 + L.oy * zoom, L.image, baseAlpha * (L.a or 1), zoom)
+    end
+    return true
+end
+
+local function gunsmithCostList(kind, build, resources, tr)
+    local resCost, sellValue, fee = NHPrimaryWeapons.buildCost(kind, build)
+    local rows = {}
+    local affordable = true
+    local function push(key, def)
+        local amt = resCost and resCost[key]
+        if amt and amt > 0 and def then
+            local avail = (resources and resources[key]) or 0
+            if avail < amt then affordable = false end
+            rows[#rows + 1] = { key = key, name = tr(def.zh, def.en), amount = amt, available = avail }
+        end
+    end
+    for _, key in ipairs(NHMaterials.order) do push(key, NHMaterials.types[key]) end
+    for _, key in ipairs(NHEssences.order) do push(key, NHEssences.types[key]) end
+    return rows, affordable, sellValue or 0, fee or 10
+end
+
+function NHUI._gunsmithHeight()
+    local gs = NHUI._gunsmith
+    local resCost = NHPrimaryWeapons and NHPrimaryWeapons.buildCost(gs.kind, gs.build) or {}
+    local nCost = 0
+    for _, amt in pairs(resCost) do if amt and amt > 0 then nCost = nCost + 1 end end
+    return 181 + 11 * math.max(1, nCost)
+end
+
+function NHUI._drawPrimarySalvage(ctx, salvage, salvageTarget, closeSalvage)
+    local ps = salvage.primary_salvage
+    local tr, scale, body = ctx.tr, ctx.scale, ctx.body
+    ctx.label(body, tr("无损拆解主武器", "Lossless primary salvage"), gold)
+    ctx.scroll_body("salvage/primary", body + 13, 12)
+    local y = body + 14
+    local w = ctx.getWidth()
+    local topY = ctx.getTop()
+    if ctx.visibleDetail(y, 32) then
+        local qCol = (salvage.primaryQuality and salvage.primaryQuality.color) or dmz.colors.accentCyan
+        dmz.rect(gui, 8750, ctx.left + 6 * scale, topY + y * scale, (w - 12) * scale, 30 * scale, 0.06, 0.08, 0.11, 0.85, -80)
+        dmz.border(gui, 8751, ctx.left + 6 * scale, topY + y * scale, (w - 12) * scale, 30 * scale, qCol[1], qCol[2], qCol[3], 0.72, -81)
+        NHUI._drawPrimaryLayers(gui, 8760, ctx.left + w * 0.5 * scale, topY + (y + 15) * scale, (w - 20) * scale, 26 * scale, salvage.kind, salvage.build, 1, -83)
+    end
+    y = y + 33
+    ctx.label(y, salvage.name, (salvage.primaryQuality and salvage.primaryQuality.color) or white)
+    y = y + 13
+    ctx.value_row(y, tr("5% 拆解工费（存钱罐）", "5% fee (piggy bank)"), "-" .. NHUI._formatGold(ps.goldFee) .. tr(" 金", "g"),
+        ps.canPayGold and gold or warning)
+    y = y + 13
+    ctx.label(y, tr("100% 无损返还材料与精华", "100% lossless refund"), muted)
+    y = y + 12
+    for _, entry in ipairs(ps.yields or {}) do
+        ctx.value_row(y, entry.name, "+" .. string.format("%.0f", entry.amount), green)
+        y = y + 12
+    end
+    if ps.ready then
+        if ctx.button(260, 6, y + 3, tr("确认无损拆解", "Confirm dismantle"), green) then
+            local req = { id = salvageTarget.id, kind = salvageTarget.kind, slot = salvageTarget.slot,
+                revision = salvageTarget.revision, mode = "primary" }
+            closeSalvage()
+            ctx.dispatch("salvage_primary", req)
+            return
+        end
+    else
+        ctx.label(y + 3, not ps.canPayGold and tr("存钱罐金币不足", "Not enough stored gold")
+            or tr("资源库存空间不足", "Resource storage full"), warning)
+    end
+    if ctx.button(261, 6, y + 17, tr("取消", "Cancel")) then closeSalvage() end
+end
+
+function NHUI._drawGunsmith(ctx)
+    local gs = NHUI._gunsmith
+    local b = gs.build
+    local model, tr, scale = ctx.model, ctx.tr, ctx.scale
+    local stationLv = model.weaponStationLevel or 0
+    local maxTrackLv = NHPrimaryWeapons.maxTrackLevel(stationLv)
+    local lang = model.lang or "en"
+
+    -- Clamp draft build automatically if user switches to a lower-level save.
+    for _, tk in ipairs({ "p", "a", "b", "m" }) do
+        if (b[tk] or 0) > maxTrackLv then b[tk] = maxTrackLv end
+    end
+    if stationLv < 1 then b.slotA = nil end
+    if stationLv < 2 then b.slotB = nil end
+    if stationLv < 3 then b.slotC = nil end
+
+    -- === PINNED HEADER (never scrolls off-screen, always keeps Forge & Preview visible!) ===
+    local y = ctx.body
+    local left, pinnedTop, pinnedW = ctx.left, ctx.getTop(), ctx.getWidth()
+
+    -- 1. Five Chassis Selector Buttons (native scale for exact CJK/ASCII metric parity)
+    local cx = 6
+    local chGap = 2
+    local chW = math.floor((pinnedW - 12 - chGap * 4) / 5)
+    for ci, kind in ipairs(NHPrimaryWeapons.order) do
+        local def = NHPrimaryWeapons.chassis[kind]
+        local active = gs.kind == kind
+        local lbl = def.code
+        local bx = left + cx * scale
+        local by = pinnedTop + y * scale
+        if active then
+            dmz.rect(gui, 8600 + ci, bx - 1, by - 1, chW * scale, 11 * scale, 0.14, 0.28, 0.36, 0.85, -80)
+        end
+        GuiZSetForNextWidget(gui, -82)
+        tint(active and gold or muted)
+        if GuiButton(gui, 8610 + ci, bx + 2 * scale, by, lbl, scale) and not drag then
+            gs.kind = kind
+        end
+        local mInfo
+        for _, entry in ipairs(model.masteryOverview or {}) do
+            if entry.id == def.mastery then mInfo = entry; break end
+        end
+        local mBadge = mInfo
+            and string.format(tr("Lv%d (%.1f×)", "Lv%d (%.1fx)"), mInfo.level, mInfo.factor)
+            or tr("Lv0 (1.0×)", "Lv0 (1.0x)")
+        GuiTooltip(gui, tr(def.zh, def.en) .. "  " .. mBadge,
+            string.format(tr("熟练度：%s · 弹挂 1:%g 发", "Mastery: %s | 1:%g rds/pt"),
+                tr(NHStore.mastery.names[def.mastery][1], NHStore.mastery.names[def.mastery][2]), def.ammoRatio))
+        cx = cx + chW + chGap
+    end
+    y = y + 11
+
+    -- 2. Live 112x56 Layered Tactical Blueprint Preview (pinned above scroll fold)
+    local q = NHPrimaryWeapons.quality(b)
+    local qCol = q.color or white
+    local gunName = NHPrimaryWeapons.displayName(gs.kind, b, lang)
+    local previewH = 32
+    do
+        local px = left + 6 * scale
+        local py = pinnedTop + y * scale
+        local pw = (pinnedW - 12) * scale
+        local ph = previewH * scale
+        dmz.rect(gui, 8620, px, py, pw, ph, 0.05, 0.07, 0.10, 0.90, -80)
+        dmz.border(gui, 8621, px, py, pw, ph, qCol[1], qCol[2], qCol[3], 0.78, -81)
+        -- Top strip: quality + procedural name on left, station level badge on right (full native scale!)
+        local lvTag = string.format("Lv%d/3", stationLv)
+        local lw = GuiGetTextDimensions(gui, lvTag, scale)
+        local nameTxt = fit("[" .. tr(q.zh, q.en) .. "] " .. gunName, math.max(24 * scale, pw - lw - 10 * scale), scale)
+        GuiZSetForNextWidget(gui, -84)
+        GuiColorSetForNextWidget(gui, qCol[1], qCol[2], qCol[3], 1)
+        GuiText(gui, px + 3 * scale, py + 1 * scale, nameTxt, scale)
+        GuiZSetForNextWidget(gui, -84)
+        tint(stationLv >= 3 and green or (stationLv >= 1 and gold or warning))
+        GuiText(gui, px + pw - lw - 3 * scale, py + 1 * scale, lvTag, scale)
+        -- Bottom 20px inside preview box: live layered 112x56 sprite strictly below title text!
+        NHUI._drawPrimaryLayers(gui, 8630, px + pw * 0.5, py + 21 * scale, pw - 10 * scale, 20 * scale, gs.kind, b, 1, -83)
+    end
+    y = y + previewH + 2
+
+    -- 3. Pinned Primary Forge Action Bar + Reset Button (ALWAYS visible; no missing Unicode glyphs!)
+    local costRows, affordable, _, salvageFee = gunsmithCostList(gs.kind, b, model.resources, tr)
+    local canForge = stationLv >= 1 and affordable and not model.warehouseWandFull
+    do
+        local tipLines = {}
+        for _, row in ipairs(costRows) do
+            tipLines[#tipLines + 1] = string.format("%s  %d / %d", row.name, row.available, row.amount)
+        end
+        tipLines[#tipLines + 1] = string.format(tr("铸造后存入魔杖库 · 拆解台 5%% 工费：%d 金", "Forges to Wand storage · 5%% salvage fee: %dg"), salvageFee)
+        local costDetail = table.concat(tipLines, "\n")
+        local resetLbl = tr("[重置]", "[Reset]")
+        local rw = GuiGetTextDimensions(gui, resetLbl, scale)
+        local resetX = left + (pinnedW - 6) * scale - rw
+        local btnY = pinnedTop + y * scale
+        local forgeMaxW = math.max(30 * scale, resetX - (left + 6 * scale) - 4 * scale)
+        if canForge then
+            local forgeLbl = fit(tr("[确认铸造主武器]", "[Forge primary]"), forgeMaxW, scale)
+            local fw = GuiGetTextDimensions(gui, forgeLbl, scale)
+            dmz.rect(gui, 8709, left + 5 * scale, btnY - 1, fw + 2 * scale, 10 * scale, 0.08, 0.24, 0.16, 0.82, -80)
+            GuiZSetForNextWidget(gui, -82)
+            tint(green)
+            if GuiButton(gui, 8710, left + 6 * scale, btnY, forgeLbl, scale) and not drag then
+                local copyB = {}
+                for k, v in pairs(b) do copyB[k] = v end
+                ctx.dispatch("craft_primary", { kind = gs.kind, build = copyB })
+            end
+            GuiTooltip(gui, gunName, costDetail)
+        else
+            local reason = stationLv < 1 and tr("需建造 武器工位", "Build Weapon station")
+                or model.warehouseWandFull and tr("魔杖库已满", "Wand storage full")
+                or tr("制造资源不足", "Insufficient stock")
+            tint(warning)
+            GuiText(gui, left + 6 * scale, btnY, fit(reason, forgeMaxW, scale), scale)
+            GuiTooltip(gui, reason, costDetail)
+        end
+        tint(muted)
+        if GuiButton(gui, 8645, resetX, btnY, resetLbl, scale) and not drag then
+            gs.build = { p = 0, a = 0, b = 0, m = 0, slotA = nil, slotB = nil, slotC = nil }
+            b = gs.build
+        end
+        -- Crisp separator hairline dividing pinned forge header from scrollable config/cost body
+        dmz.rect(gui, 8646, left + 6 * scale, pinnedTop + (y + 11) * scale, (pinnedW - 12) * scale, math.max(1, 0.6 * scale), 0.28, 0.56, 0.68, 0.45, -80)
+    end
+    y = y + 13
+
+    -- === SINGLE SCROLLABLE BODY (strictly below pinned header; zero double-scroll or top overflow!) ===
+    ctx.scroll_body("gunsmith/" .. gs.kind, y, 11)
+    local topY, w = ctx.getTop(), ctx.getWidth()
+
+    -- 4. Live Stats Summary (2 crisp lines)
+    local st = NHPrimaryWeapons.stats(gs.kind, b)
+    local dmgTxt = st.pellets > 1 and string.format("%g×%d", st.damage, st.pellets) or string.format("%g", st.damage)
+    ctx.label(y, string.format(tr("威力 %s  射速 %d/分  穿透 %d  弹匣 %d(1:%g)", "DMG %s  %d RPM  Prc %d  Mag %d(1:%g)"),
+        dmgTxt, st.rpm, st.pierce, st.magazine, st.ammoRatio), white)
+    y = y + 10
+    ctx.label(y, string.format(tr("散布 %.1f°  上跳 %.1f°  初速 %d  射程 %.0f", "Spr %.1f deg  Clb %.1f deg  Vel %d  Rng %.0f"),
+        st.baseSpread, st.shotClimb, st.speed, st.speed * st.life / 60), muted)
+    y = y + 10
+
+    -- 5. Four Attribute Upgrade Rails (1:1 mirror of 4 Standard + 4 Metamaterials; native scale spacing!)
+    for ti, trackName in ipairs(NHPrimaryWeapons.trackOrder) do
+        local trk = NHPrimaryWeapons.tracks[trackName]
+        local cur = b[trk.key] or 0
+        local rowId = 8650 + ti * 4
+        if ctx.visibleDetail(y, 10) then
+            local rowY = topY + y * scale
+            local rightX = left + (w - 6) * scale
+            local plusW = GuiGetTextDimensions(gui, "[+]", scale)
+            local lvTxt = string.format("Lv%d/%d", cur, maxTrackLv)
+            local lvW = GuiGetTextDimensions(gui, lvTxt, scale)
+            local minusW = GuiGetTextDimensions(gui, "[-]", scale)
+            local plusX = rightX - plusW
+            local lvX = plusX - lvW - 3 * scale
+            local minusX = lvX - minusW - 3 * scale
+
+            local matDef = NHMaterials.types[cur >= 3 and trk.metaMat or trk.stdMat]
+            local matShort = matDef and tr(matDef.shortZh, matDef.shortEn) or ""
+            local leftAvail = math.max(20 * scale, minusX - (left + 6 * scale) - 4 * scale)
+            tint(white)
+            GuiText(gui, left + 6 * scale, rowY, fit(tr(trk.zh, trk.en) .. " (" .. matShort .. ")", leftAvail, scale), scale)
+            GuiTooltip(gui, tr(trk.zh, trk.en), tr(trk.descZh, trk.descEn))
+
+            local canPlus = cur < maxTrackLv
+            tint(canPlus and green or muted)
+            if GuiButton(gui, rowId + 2, plusX, rowY, "[+]", scale) and canPlus and not drag then
+                b[trk.key] = cur + 1
+            end
+            if not canPlus and cur < 5 then
+                GuiTooltip(gui, tr("需要升级武器工位", "Upgrade Weapon station"),
+                    cur >= 3 and tr("3 级武器工位解锁 Lv4-5 超材强化", "Weapon station Lv3 unlocks Lv4-5")
+                        or (stationLv == 0 and tr("先建造 1 级武器工位", "Build Weapon station Lv1 first")
+                            or tr("2 级武器工位解锁 Lv3 强化", "Weapon station Lv2 unlocks Lv3")))
+            end
+            tint(cur >= 4 and gold or (cur >= 2 and green or white))
+            GuiText(gui, lvX, rowY, lvTxt, scale)
+            tint(cur > 0 and gold or muted)
+            if GuiButton(gui, rowId + 1, minusX, rowY, "[-]", scale) and cur > 0 and not drag then
+                b[trk.key] = cur - 1
+            end
+        end
+        y = y + 11
+    end
+    y = y + 1
+
+    -- 6. Three Orthogonal Module Slots (A / B / C — both [<] and [>] strictly fit at native scale!)
+    local slotMeta = {
+        { key = "slotA", req = 1, zh = "A 弹头", en = "A Core" },
+        { key = "slotB", req = 2, zh = "B 弹道", en = "B Ball." },
+        { key = "slotC", req = 3, zh = "C 右键", en = "C RMB" },
+    }
+    for si, sm in ipairs(slotMeta) do
+        local locked = stationLv < sm.req
+        local order = NHPrimaryWeapons.moduleOrder[sm.key]
+        local curId = b[sm.key]
+        local curMod = curId and NHPrimaryWeapons.modules[sm.key][curId]
+        local rowId = 8680 + si * 4
+        if ctx.visibleDetail(y, 10) then
+            local rowY = topY + y * scale
+            local slotLbl = tr(sm.zh, sm.en)
+            local slotW = GuiGetTextDimensions(gui, slotLbl, scale)
+            tint(locked and muted or gold)
+            GuiText(gui, left + 6 * scale, rowY, slotLbl, scale)
+            local rightX = left + (w - 6) * scale
+            if locked then
+                local lockTxt = string.format(tr("需工位 Lv%d", "Bench Lv%d"), sm.req)
+                local lw = GuiGetTextDimensions(gui, lockTxt, scale)
+                tint(muted)
+                GuiText(gui, rightX - lw, rowY, lockTxt, scale)
+            else
+                local function cycle(delta)
+                    local idx = 0
+                    for k, id in ipairs(order) do if id == curId then idx = k; break end end
+                    local nextIdx = (idx + delta) % (#order + 1)
+                    b[sm.key] = nextIdx == 0 and nil or order[nextIdx]
+                end
+                local nextW = GuiGetTextDimensions(gui, "[>]", scale)
+                local prevW = GuiGetTextDimensions(gui, "[<]", scale)
+                local nextX = rightX - nextW
+                local modLabel = curMod and tr(curMod.zh, curMod.en) or tr("无模块", "None")
+                local maxNameW = math.max(20 * scale, nextX - (left + 6 * scale + slotW + prevW + 10 * scale))
+                local fittedMod = fit(modLabel, maxNameW, scale)
+                local mw = GuiGetTextDimensions(gui, fittedMod, scale)
+                local modX = nextX - mw - 3 * scale
+                local prevX = modX - prevW - 3 * scale
+
+                tint(gold)
+                if GuiButton(gui, rowId + 2, nextX, rowY, "[>]", scale) and not drag then cycle(1) end
+                tint(curMod and (curMod.tier == "meta" and gold or green) or muted)
+                GuiText(gui, modX, rowY, fittedMod, scale)
+                if curMod then
+                    GuiTooltip(gui, tr(curMod.zh, curMod.en), tr(curMod.descZh, curMod.descEn))
+                end
+                tint(gold)
+                if GuiButton(gui, rowId + 1, prevX, rowY, "[<]", scale) and not drag then cycle(-1) end
+            end
+        end
+        y = y + 11
+    end
+    y = y + 2
+
+    -- 7. Itemized Material + Essence Cost Breakdown (scrollable below modules)
+    ctx.label(y, tr("总造价  库存 / 所需", "Total cost  stock / need"), muted)
+    y = y + 11
+    for _, row in ipairs(costRows) do
+        ctx.cost(y, row.name, row.available, row.amount, nil, row.key)
+        y = y + 11
+    end
+    ctx.label(y, string.format(tr("拆解台 5%% 无损拆解工费：%d 金", "5%% lossless salvage fee: %dg"), salvageFee), muted)
+end
+
+-- Compact 2-column x 6-row 12-family Weapon Mastery Board inside Hideout -> Upgrades -> Mastery.
+function NHUI._drawMasteryBoard(ctx)
+    local model, tr, scale = ctx.model, ctx.tr, ctx.scale
+    local left, top, width, body = ctx.left, ctx.top, ctx.width, ctx.body
+    local entries = model.masteryOverview
+    if not entries or #entries == 0 then
+        if NHStore and NHStore.mastery and NHStore.mastery.overview then
+            entries = NHStore.mastery.overview(nil, model.lang or "en")
+        else
+            return
+        end
+    end
+
+    local padX = 5
+    local colGap = 4
+    local cardW = math.floor((width - padX * 2 - colGap) * 0.5)
+    local cardH = 19
+    local rowGap = 2
+    local groupColor = {
+        primary = dmz.colors.accentCyan,
+        versatile = dmz.colors.accentGreen,
+        special = dmz.colors.accentGold,
+    }
+
+    local y = body + 1
+    if ctx.visibleDetail(y, 10) then
+        local hdr = tr("12 类武器与战术熟练度（悬停看明细）", "12 Weapon & Tactical Masteries (hover for details)")
+        local fitted = fit(hdr, (width - 10) * scale, scale)
+        tint(muted)
+        GuiText(gui, left + padX * scale, top + y * scale, fitted, scale)
+    end
+    y = y + 11
+
+    for idx, entry in ipairs(entries) do
+        local col = (idx - 1) % 2
+        local row = math.floor((idx - 1) / 2)
+        local cy = y + row * (cardH + rowGap)
+        if ctx.visibleDetail(cy, cardH) then
+            local cx = left + (padX + col * (cardW + colGap)) * scale
+            local sy = top + cy * scale
+            local sw = cardW * scale
+            local sh = cardH * scale
+            local acc = groupColor[entry.group] or dmz.colors.accentCyan
+            local trained = (entry.level or 0) > 0
+            local maxed = (entry.level or 0) >= 30
+            local idBase = 8800 + idx * 10
+
+            local lvTxt = "Lv" .. tostring(entry.level or 0)
+            local tipHead = string.format("%s  %s", entry.name or entry.id, lvTxt)
+            local tipBody = entry.detail or ""
+            dmz.rect(gui, idBase, cx, sy, sw, sh, 0.06, 0.09, 0.13, 0.84, -80)
+            GuiTooltip(gui, tipHead, tipBody)
+            dmz.border(gui, idBase + 1, cx, sy, sw, sh, acc[1], acc[2], acc[3], maxed and 0.92 or (trained and 0.62 or 0.30), -81)
+            dmz.rect(gui, idBase + 5, cx + 1, sy + 1, math.max(1, 1.5 * scale), sh - 2, acc[1], acc[2], acc[3], trained and 0.92 or 0.42, -81)
+
+            local lvW = GuiGetTextDimensions(gui, lvTxt, scale)
+            local nameRoom = math.max(12 * scale, sw - lvW - 8 * scale)
+            local nameTxt = fit(entry.name or entry.id, nameRoom, scale)
+            GuiZSetForNextWidget(gui, -82)
+            tint(maxed and gold or (trained and white or muted))
+            GuiText(gui, cx + 4 * scale, sy + 1 * scale, nameTxt, scale)
+            GuiTooltip(gui, tipHead, tipBody)
+
+            GuiZSetForNextWidget(gui, -82)
+            tint(maxed and gold or (trained and green or muted))
+            GuiText(gui, cx + sw - lvW - 2 * scale, sy + 1 * scale, lvTxt, scale)
+            GuiTooltip(gui, tipHead, tipBody)
+
+            -- Bottom row: XP bar + compact damage multiplier readout
+            local mulTxt = maxed and "MAX" or string.format(tr("%.1f×", "%.1fx"), entry.factor or 1.0)
+            local mulScale = 0.72 * scale
+            local mulW = GuiGetTextDimensions(gui, mulTxt, mulScale)
+            local barX = cx + 4 * scale
+            local barY = sy + (cardH - 5) * scale
+            local barW = math.max(8 * scale, sw - mulW - 9 * scale)
+            local barH = math.max(1.5, 2 * scale)
+            dmz.rect(gui, idBase + 6, barX, barY, barW, barH, 0.16, 0.21, 0.27, 0.85, -81)
+            local fillW = math.floor(barW * math.max(0, math.min(1, entry.ratio or 0)) + 0.5)
+            if fillW > 0 then
+                local fc = maxed and gold or acc
+                dmz.rect(gui, idBase + 7, barX, barY, fillW, barH, fc[1], fc[2], fc[3], 0.95, -82)
+            end
+            GuiZSetForNextWidget(gui, -82)
+            tint(maxed and gold or (trained and acc or muted))
+            GuiText(gui, cx + sw - mulW - 2 * scale, sy + (cardH - 8) * scale, mulTxt, mulScale)
+        end
+    end
+end
+
 function NHUI._formatGold(n)
     local s = tostring(math.max(0, math.floor((n or 0) + 0.5)))
     local k
@@ -1952,18 +2424,27 @@ function NHUI._formatGold(n)
     return s
 end
 
--- Subtle bottom rarity accent bar on Industrial Goods & Vital Collectible slots.
+-- Quality / rarity framing on Primary Weapons (full 4-edge quality border) & Industrial/Vital slots.
 function NHUI._drawSlotRarity(i, v, cellW, cellH, scale, zBadge)
+    local isPrimary = NHPrimaryWeapons and NHPrimaryWeapons.chassis[v.kind] ~= nil
     local c = v.view and v.view.rarityColor
     if not c then
-        local ind = NHIndustrialGoods and NHIndustrialGoods.types[v.kind]
-        if ind then c = ind.rarityColor
-        elseif NHVitalPickups and NHVitalPickups.types[v.kind] then
-            c = NHIndustrialGoods and NHIndustrialGoods.rarities[5].color or gold
+        if isPrimary then
+            local q = NHPrimaryWeapons.quality(v.view and v.view.build or v.build)
+            c = q and q.color
+        else
+            local ind = NHIndustrialGoods and NHIndustrialGoods.types[v.kind]
+            if ind then c = ind.rarityColor
+            elseif NHVitalPickups and NHVitalPickups.types[v.kind] then
+                c = NHIndustrialGoods and NHIndustrialGoods.rarities[5].color or gold
+            end
         end
     end
     if c then
-        dmz.rect(gui, 54800 + i, v.x + 1, v.y + cellH - math.max(1.5, 1.5 * scale), cellW - 2, math.max(1.5, 1.5 * scale), c[1], c[2], c[3], 0.85, zBadge)
+        if isPrimary then
+            dmz.border(gui, 57000 + i * 4, v.x + 0.5, v.y + 0.5, cellW - 1, cellH - 1, c[1], c[2], c[3], 0.86, zBadge)
+        end
+        dmz.rect(gui, 54800 + i, v.x + 1, v.y + cellH - math.max(1.5, 1.5 * scale), cellW - 2, math.max(1.5, 1.5 * scale), c[1], c[2], c[3], 0.88, zBadge)
     end
 end
 
@@ -2122,7 +2603,7 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
                     if isHov and not source then
                         hoverTip = {
                             string.format("%s ×%d", sl.name, sl.remaining),
-                            tr("随身材料仓已满，未能全部吸收", "Carried material cap full — overflow kept safely here"),
+                            tr("随身材料仓已满，未能全部吸收", "Carried material cap full - overflow kept safely here"),
                             tr("左键重试吸收", "Click to retry absorbing"),
                         }
                         if not fresh and not drag and InputIsMouseButtonJustDown(1) then
@@ -2131,6 +2612,11 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
                     end
                 elseif sl.view then
                     local v = sl.view
+                    local isPrimary = NHPrimaryWeapons and NHPrimaryWeapons.chassis[v.kind] ~= nil
+                    if isPrimary then
+                        local qc = v.rarityColor or rc
+                        dmz.border(gui, 7610 + i * 4, cellX + 0.5, cellY + 0.5, qw * scale - 1, qh * scale - 1, qc[1], qc[2], qc[3], 0.90, -88)
+                    end
                     local fakeSlot = {
                         x = cellX, y = cellY, kind = v.kind, name = v.name, icon = v.icon,
                         view = v, remaining = v.remaining, count = v.count, subtype = v.subtype, species = v.species,
@@ -2145,7 +2631,9 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
                     if isHov and not source then
                         dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, rc, 0.90, -88)
                         hoverTip = detailsFn(fakeSlot, model, tr)
-                        hoverTip[#hoverTip + 1] = tr("左键收入背包 · 右键直入安全箱", "Click to Backpack · Right-click to Secure Case")
+                        hoverTip[#hoverTip + 1] = isPrimary
+                            and tr("左键装备/装包 · 右键直入安全箱", "Click to Equip/Pack | Right-click to Secure Case")
+                            or tr("左键收入背包 · 右键直入安全箱", "Click to Backpack | Right-click to Secure Case")
                         if not fresh and not drag then
                             if InputIsMouseButtonJustDown(1) then
                                 dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
@@ -2355,7 +2843,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     and my >= oy + curY * scale and my < oy + (curY + 16) * scale then
                     reservedHoverTip = {
                         tr("战术背包（未装备）", "Tactical backpack (Unequipped)"),
-                        tr("在工坊「装备」页合成 1~3 级背包后，拖入右下角「背包」槽展开 12~24 格并扩容材料上限。", "Craft Tier 1-3 backpacks in Workshop > Equipment for 12-24 slots and extra material capacity."),
+                        tr("在工坊 [装备] 页合成 1~3 级背包后，拖入右下角 [背包] 槽展开 12~24 格并扩容材料上限。", "Craft Tier 1-3 backpacks in Workshop > Equipment for 12-24 slots and extra material capacity."),
                         string.format(tr("当前安全箱保底材料额度：每类 %d 件（死亡与救援不掉落）。", "Current safe-case material quota: %d per material (never drops)."), safeMatCap),
                     }
                 end
@@ -2440,17 +2928,16 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
 
             -- Left: 3 stacked flat horizontal weapon bays (61x13 each, 2px gap -> 43px exact match!)
-            -- Bay 1 (Primary) stays cleanly reserved for the upcoming primary weapon line;
-            -- Bay 2 (Multi-role) and Bay 3 (Support) are live interactive weapon slots!
+            -- All 3 weapon bays (Primary, Multi-role, Support) are live interactive tactical weapon slots!
             local bays = {
-                {field = "weaponPrimary", safeSlot = 7, keyTag = "[1]", reservedOnly = true,
+                {field = "weaponPrimary", safeSlot = 7, keyTag = "[1]",
                     zh = "主武器", en = "Primary",
-                    tipZh = "主武器槽（预留）", tipEn = "Primary weapon slot (Reserved)",
-                    descZh = "留给未来多种类主武器系统，随死亡／救援掉落。", descEn = "Reserved for the upcoming primary weapon line. Drops on death/rescue."},
+                    tipZh = "主武器槽", tipEn = "Primary weapon bay",
+                    descZh = "拖入枪匠定制主武器（突击步枪/冲锋枪/霰弹/狙击/轻机枪），按 Q 切入战术模式使用。", descEn = "Equip a Gunsmith primary weapon (AR/SMG/SG/SR/LMG); press Q for Tactical Mode."},
                 {field = "weaponMulti", safeSlot = 8, keyTag = "[2]",
                     zh = "多功能", en = "Multi-role",
                     tipZh = "多功能武器槽", tipEn = "Multi-role weapon bay",
-                    descZh = "拖入左轮、步枪、猎杀弓、武装法杖或太刀；按 Q 切入战术模式使用。", descEn = "Equip revolver, rifle, bow, battle staff or katana; press Q for Tactical Mode."},
+                    descZh = "拖入左轮、步枪、猎杀弓、武装法杖或太刀，按 Q 切入战术模式使用。", descEn = "Equip revolver, rifle, bow, battle staff or katana; press Q for Tactical Mode."},
                 {field = "weaponSupport", safeSlot = 9, keyTag = "[3]",
                     zh = "支援武器", en = "Support",
                     tipZh = "支援武器槽", tipEn = "Support weapon bay",
@@ -2488,6 +2975,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     entry.h = bayH
                     entry.bayKey = bay.keyTag
                     entry.watermark = bay.keyTag .. " " .. tr(bay.zh, bay.en)
+                    entry.emptyTip = {tr(bay.tipZh, bay.tipEn), tr(bay.descZh, bay.descEn)}
                     entry.bayAccent = bay.safeSlot == 9 and dmz.colors.accentGold or dmz.colors.accentCyan
                 end
             end
@@ -2655,7 +3143,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 local enabled=supplies or indTab or model.salvage_enabled
                 if not enabled or dismantle_mode~=warehouse_tab then dismantle_mode=false end
                 local caption=(dismantle_mode and "[x] " or "[ ] ")..(indTab and tr("快售","Quick sell")
-                    or supplies and tr("快售／转化","Sell / convert")
+                    or supplies and tr("快售/转化","Sell / convert")
                     or wandTab and tr("快速拆解","Quick dismantle") or spellTab and tr("快速提取","Quick extract") or tr("存放并拆解","Store and dismantle"))
                 local x=left+6*scale
                 local maxQuickW=indTab and math.min((sortX-x)*0.42,GuiGetTextDimensions(gui,caption,scale)) or (sortX-x-5*scale)
@@ -2668,7 +3156,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 GuiTooltip(gui,caption,indTab and tr("左键出售单件工业品，按住 Shift 出售整组。右键可查看拆解选项。","Click to sell 1 industrial item, Shift-click for stack. Right-click to dismantle.")
                     or supplies and tr("左键出售普通消耗品，或将风暴产物转为资源。按住 Shift 处理整组。","Click to sell a supply or convert a storm product to resources. Hold Shift for the stack.")
                     or model.salvage_enabled and (wandTab and tr("左键拆解整杖和其中的法术。","Click to dismantle the wand and its spells.")
-                        or spellTab and tr("左键提取整叠法术；失效法术也会被回收。","Click to extract a stack, including incompatible spells.")
+                        or spellTab and tr("左键提取整叠法术，失效法术也会被回收。","Click to extract a stack, including incompatible spells.")
                         or tr("左键存入可用物料，丢弃未加载物料，并拆解空壳。","Click to store usable contents, discard unloaded materials and dismantle the shell."))
                     or tr("需要先建造拆解台","Build the dismantling station first"))
                 if indTab then
@@ -2898,11 +3386,15 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         salvage_target={id=hovered.entity,kind=hovered.kind,slot=hovered.safeSlot,mode="industrial",returnToStash=true}
         workshop_folded,folded=false,true
     elseif hovered and not hovered.dismantle and hovered.key=="warehouse" and hovered.view
-        and not NHRedRelics.types[hovered.kind] and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand")
+        and not NHRedRelics.types[hovered.kind] and model.salvage_enabled
+        and (hovered.view.salvage_yield or hovered.kind=="wand" or hovered.view.primary_salvage)
         and not fresh and not drag and InputIsMouseButtonJustDown(2) then
         salvage_target={id=hovered.entity,kind=hovered.kind,slot=hovered.safeSlot,
             expected=hovered.view.missingMaterials,revision=model.profile_revision or model.revision,
-            mode=hovered.kind=="wand" and "wand_contents" or hovered.view.store_contents and "store_contents" or hovered.view.essence and "essence" or "scrap",
+            mode=hovered.view.primary_salvage and "primary"
+                or hovered.kind=="wand" and "wand_contents"
+                or hovered.view.store_contents and "store_contents"
+                or hovered.view.essence and "essence" or "scrap",
             returnToStash=true}
         workshop_folded,folded=false,true
     end
@@ -2927,6 +3419,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             local view=hovered.view
             local mode
             if hovered.kind=="wand" and view.wand_salvage_ready then mode="wand_contents"
+            elseif view.primary_salvage and view.primary_salvage.ready then mode="primary"
             elseif hovered.kind=="potion" and view.salvage_yield and view.quick_materials_fit~=false and not view.quick_materials_unknown then
                 mode=view.missingMaterials and "quick_incompatible_contents" or "store_contents"
             elseif hovered.kind=="spell" then
@@ -3003,7 +3496,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 if target.key=="native" and not target.entity and target.lane=="tool" then return "take_relic",target,nil,source.entity end
             end
         end
-        if NHFirearms.items[source.kind] and not NHFirearms.packs[source.kind] and from_store and to_store and not target.kind
+        if ((NHFirearms.items[source.kind] and not NHFirearms.packs[source.kind]) or (NHPrimaryWeapons and NHPrimaryWeapons.chassis[source.kind]))
+            and from_store and to_store and not target.kind
             and (free_grid or warehouse_tab==NHStore.category(source.kind)) then return "move_firearm",source,target.safeSlot end
         if (source.kind=="relic" or source.kind=="relic_chain" or source.kind=="tablet" or source.kind=="native_valuable" or NHRedRelics.types[source.kind] or (NHVitalPickups and NHVitalPickups.types[source.kind])) and from_store and to_store and not target.kind
             and (free_grid or warehouse_tab==NHStore.category(source.kind)) then return "move_relic",source,target.safeSlot end
@@ -3107,6 +3601,12 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         end
     end
     local function sprite(v,id,x,y,alpha,zOverride,scaleMul)
+        if NHPrimaryWeapons and NHPrimaryWeapons.chassis[v.kind] then
+            local b = (v.view and v.view.build) or v.build
+            local m = scaleMul or 1
+            NHUI._drawPrimaryLayers(gui, 55000 + (id % 200) * 8, x, y, (qw - 2) * scale * m, (qh - 2) * scale * m, v.kind, b, alpha, zOverride or -83)
+            return
+        end
         local gun=NHGuns.types[v.kind]
         if v.kind=="spell" and v.view and v.view.spellCompat and #v.view.spellCompat.missing>0 then return end
         local displayArt=gun and gun.displaySprite or NHRedRelics.types[v.kind] and NHRedRelics.types[v.kind].item.icon
@@ -3120,7 +3620,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         local w,h = GuiGetImageDimensions(gui,image)
         if not w or not h or w<=0 or h<=0 then return end
         local maxZoom=displayArt and 16/math.max(w,h) or 1
-        local zoom = math.min(maxZoom,(qw-3)/w,(qh-3)/h)*scale*(scaleMul or 1)
+        local slotBox=(w==24 and h==24) and math.min(16,qw-3) or (qw-3)
+        local zoom = math.min(maxZoom,slotBox/w,slotBox/h)*scale*(scaleMul or 1)
         GuiZSetForNextWidget(gui, zOverride or -83)
         local view=v.view
         if view and view.potion then
@@ -3172,15 +3673,27 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         if v.wide then
             local dimmed = source and dragEngine.sameSlot(source, v)
             if v.kind then
-                -- Left accent bar + fitted weapon icon + short name + ammo/rounds readout inside the 61x13 bay!
-                local acc = v.bayAccent or dmz.colors.accentCyan
-                dmz.rect(gui, 54400 + i, v.x + 1, v.y + 1, 1.5 * scale, cellH - 2, acc[1], acc[2], acc[3], dimmed and 0.35 or 0.90, zSprite)
-                sprite(v, 2000 + i, v.x + 9 * scale, v.y + cellH * 0.5, dimmed and 0.32 or 1, zSprite, 0.56)
+                -- Left accent bar + quality border (for primary weapons) + fitted icon + name + rounds inside 61x13 bay!
+                local isPrimary = NHPrimaryWeapons and NHPrimaryWeapons.chassis[v.kind] ~= nil
+                local pQual = isPrimary and NHPrimaryWeapons.quality(v.view and v.view.build or v.build) or nil
+                local acc = (pQual and pQual.color) or v.bayAccent or dmz.colors.accentCyan
+                if pQual then
+                    dmz.border(gui, 54500 + i * 4, v.x + 0.5, v.y + 0.5, cellW - 1, cellH - 1, acc[1], acc[2], acc[3], dimmed and 0.30 or 0.78, zSprite)
+                end
+                dmz.rect(gui, 54400 + i, v.x + 1, v.y + 1, 1.5 * scale, cellH - 2, acc[1], acc[2], acc[3], dimmed and 0.35 or 0.92, zSprite)
+                if isPrimary then
+                    NHUI._drawPrimaryLayers(gui, 55800 + i * 8, v.x + 13 * scale, v.y + cellH * 0.5, 21 * scale, 10 * scale, v.kind, v.view and v.view.build, dimmed and 0.32 or 1, zSprite)
+                else
+                    sprite(v, 2000 + i, v.x + 9 * scale, v.y + cellH * 0.5, dimmed and 0.32 or 1, zSprite, 0.56)
+                end
                 local statText
                 local firearmDef = NHFirearms.items[v.kind]
                 local katanaDef = NHKatanas and NHKatanas.types[v.kind]
                 local gunDef = guns[v.kind]
-                if firearmDef and firearmDef.magazine then
+                if isPrimary then
+                    local maxR = (v.view and v.view.maxRounds) or NHPrimaryWeapons.stats(v.kind, v.view and v.view.build).magazine
+                    statText = ("%d/%d"):format(v.rounds or 0, maxR)
+                elseif firearmDef and firearmDef.magazine then
                     statText = ("%d/%d"):format(v.rounds or 0, firearmDef.magazine)
                 elseif katanaDef and katanaDef.magazine then
                     statText = ("%d/%d"):format(v.rounds or 0, katanaDef.magazine)
@@ -3191,13 +3704,15 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 end
                 local statScale = 0.62 * scale
                 local statW = statText and GuiGetTextDimensions(gui, statText, statScale) or 0
-                local nameLeft = v.x + 16 * scale
-                local nameRoom = math.max(10 * scale, cellW - 18 * scale - (statW > 0 and (statW + 3 * scale) or 0))
+                local iconPad = isPrimary and 24 or 16
+                local nameLeft = v.x + iconPad * scale
+                local nameRoom = math.max(10 * scale, cellW - (iconPad + 2) * scale - (statW > 0 and (statW + 3 * scale) or 0))
                 local nameScale = 0.64 * scale
                 local fittedName = fit(v.name or v.kind, nameRoom, nameScale)
                 local _, nth = GuiGetTextDimensions(gui, fittedName, nameScale)
                 GuiZSetForNextWidget(gui, zBadge)
-                GuiColorSetForNextWidget(gui, 0.94, 0.97, 1.0, dimmed and 0.35 or 1)
+                local nameCol = pQual and acc or {0.94, 0.97, 1.0}
+                GuiColorSetForNextWidget(gui, nameCol[1], nameCol[2], nameCol[3], dimmed and 0.35 or 1)
                 GuiText(gui, nameLeft, v.y + (cellH - nth) * 0.5, fittedName, nameScale)
                 if statText then
                     local _, sth = GuiGetTextDimensions(gui, statText, statScale)
@@ -3334,6 +3849,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
     elseif hovered and hovered.key=="native" and model.masteryText then
         local mastery=model.masteryText(hovered.kind)
         if mastery then hoverTips.nativeRow(mastery,hoverBox,sw,sh,scale) end
+    elseif hovered and not hovered.kind and hovered.emptyTip then
+        tip=hovered.emptyTip
     elseif hovered and hovered.kind and hovered.key~="native" then
         tip=item_details(hovered,model,tr)
         local mastery=model.masteryText and model.masteryText(hovered.kind)
@@ -3355,6 +3872,11 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 tip[#tip+1]=hovered.view.wand_salvage_ready and tr("左键拆解整杖","Click to dismantle the entire wand")
                     or hovered.view.wand_salvage_reason or (hovered.view.wand_yields and tr("资源库存空间不足","Resource storage full"))
                     or tr("当前无法拆解","Dismantling unavailable")
+            elseif warehouse_tab=="wand" and hovered.view.primary_salvage then
+                local ps=hovered.view.primary_salvage
+                tip[#tip+1]=string.format(tr("5%% 无损拆解工费：-%d 金（100%% 返还材料与精华）","5%% lossless fee: -%dg (100%% refund)"),ps.goldFee)
+                tip[#tip+1]=ps.ready and tr("左键无损拆解","Click to dismantle (100% refund)")
+                    or (not ps.canPayGold and tr("存钱罐金币不足","Not enough stored gold") or tr("资源库存空间不足","Resource storage full"))
             elseif warehouse_tab=="industrial" then
                 local def=NHIndustrialGoods and NHIndustrialGoods.types[hovered.kind]
                 if def then
@@ -3397,13 +3919,16 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 tip[#tip+1]=prefix..hovered.view.salvage_name.." +"..hovered.view.salvage_yield..mTail
             else tip[#tip+1]=tr("此物品无法拆解","This item cannot be dismantled") end
         elseif hovered.key=="warehouse" and NHIndustrialGoods and NHIndustrialGoods.types[hovered.kind] then
-            tip[#tip+1]=tr("右键打开出售／拆解面板","Right-click to sell or dismantle")
+            tip[#tip+1]=tr("右键打开出售/拆解面板","Right-click to sell or dismantle")
         elseif hovered.key=="warehouse" and NHVitalPickups and NHVitalPickups.types[hovered.kind] then
             tip[#tip+1]=tr("右键立即激活 · Shift + 右键预览分解","Right-click to activate · Shift + right-click to preview dismantling")
         elseif hovered.key=="warehouse" and NHRedRelics.types[hovered.kind] then
             tip[#tip+1]=tr("Shift + 右键预览拆解","Shift + right-click to preview dismantling")
-        elseif hovered.key=="warehouse" and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand") then
-            tip[#tip+1]=tr("右键预览拆解","Right-click to preview dismantling")
+        elseif hovered.key=="warehouse" and model.salvage_enabled and (hovered.view.salvage_yield or hovered.kind=="wand" or hovered.view.primary_salvage) then
+            tip[#tip+1]=hovered.view.primary_salvage and tr("右键预览 5% 无损拆解","Right-click to preview 5% lossless salvage")
+                or tr("右键预览拆解","Right-click to preview dismantling")
+        elseif hovered.key=="warehouse" and not model.salvage_enabled and hovered.view.primary_salvage then
+            tip[#tip+1]=tr("建造拆解台后可付 5% 工费无损拆解","Build Salvage bench for 5% lossless salvage")
         elseif not NHRedRelics.types[hovered.kind] and hovered.kind~="pouch" and hovered.kind~="card_wallet" and hovered.kind~="relic_chain" and use_source(hovered) then
             tip[#tip+1]=tr("右键使用","Right-click to use")
         end
@@ -3609,7 +4134,7 @@ local function draw_fission(f,sw,tr,shieldLabelRight)
         line=tr("裂解区 · 二级护盾过滤(耗盾)","Fission zone · Shield draining")
         r,g,b=0.98,0.82,0.36
     elseif f.mode=="exposed" then
-        line=tr(("⚠ 裂解污染侵蚀 %d%%"):format(math.floor((f.exposure or 0)+0.5)),
+        line=tr(("[!] 裂解污染侵蚀 %d%%"):format(math.floor((f.exposure or 0)+0.5)),
             ("Fission exposure %d%%"):format(math.floor((f.exposure or 0)+0.5)))
         local pulse=GameGetFrameNum()%20<10
         r,g,b=pulse and 0.45 or 1.0,pulse and 1.0 or 0.36,pulse and 0.55 or 0.32
@@ -3817,28 +4342,67 @@ function NHUI.draw(model, dispatch)
     end
     if model.ammo and not model.ammo.katana then
         local a=model.ammo
-        if a.mimicTarget then drawMimicTarget(a.mimicTarget,sw,sh,tr) end
-        local mode=a.modes[a.index]
-        local status
-        if a.powered then
-            status=tr("堆芯供弹","Reactor feed")
-        elseif mode.costs then
-            local level=a.charge or 0
-            status=tr("蓄力 %d/%d · %d 点","Draw %d/%d · %d ammo"):format(level,#mode.costs-1,mode.costs[level+1])
-            if mode.spells then status=tr(unpack(mode.spells[level+1])).." · "..status end
-        elseif mode.cost==0 then
-            status=a.charge and tr("蓄力 %d/3","Charge %d/3"):format(a.charge) or tr("无需弹药","No ammo needed")
-        else status=tr("可射 %d 次","%d shots"):format(math.floor(a.rounds/mode.cost)) end
-        local line=("%s  %d/%d  ·  %s"):format(tr(mode.zh,mode.en),a.rounds,a.max,status)
-        tint(white)
-        GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
-        local hint=("[%s] %s"):format(a.keyName,tr("模式","Mode"))
-        if a.loading then hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
-        elseif not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
-        hint=hint..tr("  备弹 ","  Reserve ")..a.reserve
-        tint(gold)
-        GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
-        if a.menu then drawModeWheel(a,sw,sh,tr) end
+        if a.primary then
+            local p=a.primary
+            local gunLabel=NHPrimaryWeapons and NHPrimaryWeapons.displayName(p.kind,p.build,model.lang) or tostring(a.kind or "")
+            local status=p.stabilizerDry and tr("制退燃料耗尽","Stabilizer dry")
+                or p.stabilizer and tr("主动制退","Stabilizer")
+                or p.overclock and tr("过载爆发","Overclock")
+                or a.powered and tr("堆芯供弹","Reactor feed")
+                or p.hover and tr("ADS 悬停","ADS Hover")
+                or ((p.adsChargeRatio or 0)>=0.999) and tr("稳瞄蓄满","Charged")
+                or p.sustained and tr("压制锁定","Braced")
+                or p.ads and tr("ADS 瞄准","ADS")
+                or string.format(tr("1:%g 换算","1:%g ratio"),p.ammoRatio or 1)
+            local line=("%s  %d/%d  %s"):format(gunLabel,a.rounds or 0,a.max or 0,status)
+            tint(p.stabilizerDry and warning or p.overclock and gold or p.stabilizer and green or white)
+            GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
+            local hint
+            if a.loading then
+                hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
+            elseif not p.slotC then
+                hint=tr("[右键] 瞄准/悬停","[RMB] ADS/Hover")
+            elseif p.slotC=="tactical_overclock" then
+                hint=tr("[按住右键] 过载射速","[Hold RMB] Overclock")
+            elseif p.slotC=="tactical_stabilizer" then
+                hint=tr("[按住右键] 耗油稳枪","[Hold RMB] Stabilizer")
+            else
+                local modC=NHPrimaryWeapons and NHPrimaryWeapons.modules.slotC[p.slotC]
+                local modLabel=modC and tr(modC.tagZh,modC.tagEn) or tr("下挂","UB")
+                if (p.tacticalCd or 0)>0 then
+                    hint=tr("[%s] 冷却 %.1fs","[%s] CD %.1fs"):format(modLabel,p.tacticalCd/60)
+                else
+                    hint=tr("[右键] %s就绪","[RMB] %s Ready"):format(modLabel)
+                end
+            end
+            if not a.loading and not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
+            hint=hint..tr("  备弹 ","  Reserve ")..(a.reserve or 0)
+            tint(gold)
+            GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
+        elseif a.modes and a.modes[a.index] then
+            if a.mimicTarget then drawMimicTarget(a.mimicTarget,sw,sh,tr) end
+            local mode=a.modes[a.index]
+            local status
+            if a.powered then
+                status=tr("堆芯供弹","Reactor feed")
+            elseif mode.costs then
+                local level=a.charge or 0
+                status=tr("蓄力 %d/%d · %d 点","Draw %d/%d · %d ammo"):format(level,#mode.costs-1,mode.costs[level+1])
+                if mode.spells then status=tr(unpack(mode.spells[level+1])).." · "..status end
+            elseif mode.cost==0 then
+                status=a.charge and tr("蓄力 %d/3","Charge %d/3"):format(a.charge) or tr("无需弹药","No ammo needed")
+            else status=tr("可射 %d 次","%d shots"):format(math.floor(a.rounds/mode.cost)) end
+            local line=("%s  %d/%d  ·  %s"):format(tr(mode.zh,mode.en),a.rounds,a.max,status)
+            tint(white)
+            GuiText(gui,sw-10-GuiGetTextDimensions(gui,line),62,line)
+            local hint=("[%s] %s"):format(a.keyName,tr("模式","Mode"))
+            if a.loading then hint=tr("装填 %.1fs","Reload %.1fs"):format(a.loading/60)
+            elseif not a.powered then hint=hint..tr("   [R] 换弹","   [R] Reload") end
+            hint=hint..tr("  备弹 ","  Reserve ")..a.reserve
+            tint(gold)
+            GuiText(gui,sw-10-GuiGetTextDimensions(gui,hint),72,hint)
+            if a.menu then drawModeWheel(a,sw,sh,tr) end
+        end
     end
     local shieldLabelRight=model.shield and draw_shield(model.shield,sw)
     if model.backpackValue~=nil then NHUI._drawBackpackValue(model.backpackValue,sw,tr) end

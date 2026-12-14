@@ -12,7 +12,16 @@ if target and (tx-x)^2+(ty-y)^2<=88^2 and not RaytracePlatforms(x,y,tx,ty) then
     local dx,dy=tx-x,ty-y
     local distance=math.max(1,math.sqrt(dx*dx+dy*dy))
     local launch=dofile_once("mods/noita_hideout/files/companions/projectile.lua")
-    if launch(owner,"mods/noita_hideout/files/projectiles/patrol_dive.xml",x,y,dx/distance,dy/distance,420,60,target) then
+    local dive=launch(owner,"mods/noita_hideout/files/projectiles/patrol_dive.xml",x,y,dx/distance,dy/distance,420,60,target)
+    if dive then
+        local meff=dofile_once("mods/noita_hideout/files/mastery_effects.lua")
+        local factor=meff and meff.read and meff.read(id) or 1
+        if factor>1 then
+            local pComp=EntityGetFirstComponentIncludingDisabled(dive,"ProjectileComponent")
+            if pComp and meff.projectile then meff.projectile(pComp,factor) end
+            local sh=EntityGetFirstComponentIncludingDisabled(dive,"VariableStorageComponent","nh_shrapnel")
+            if sh then ComponentSetValue2(sh,"value_float",(tonumber(ComponentGetValue2(sh,"value_float")) or 3)*factor) end
+        end
         EntityKill(id);return
     end
 end

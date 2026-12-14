@@ -428,7 +428,11 @@ do
     for _, k in ipairs({"derringer", "flare_gun", "sedative_launcher", "magic_tube", "fire_tube", "frost_tube", "shock_tube"}) do
         assert(not NHTacticalWeapons.isTacticalWeapon(k), "Small tool launcher must stay in Casting Mode: " .. k)
     end
-    assert(#NHTacticalWeapons.primaryOrder == 0, "Primary bay stays reserved for upcoming primary weapon line")
+    assert(#NHTacticalWeapons.primaryOrder == 5, "Primary bay now hosts all 5 Gunsmith chassis")
+    for _, k in ipairs({"primary_ar", "primary_smg", "primary_sg", "primary_sr", "primary_lmg"}) do
+        assert(NHTacticalWeapons.bayOf(k) == "weaponPrimary" and NHTacticalWeapons.slot(k) == 7, "Expected primary bay for " .. k)
+        assert(NHTacticalWeapons.isPrimaryWeapon(k) and NHTacticalWeapons.isTacticalWeapon(k))
+    end
 
     boot()
     local s = state()
@@ -816,8 +820,8 @@ do
     step(0, 0, "idle")
     step(0, 0, "idle")
     local safe1 = assert(uiImages[1001])
-    local multiBay = assert(uiImages[1011])   -- 4 safe + 6 gear -> 1011 = weaponMulti, 1012 = weaponSupport!
-    local supportBay = assert(uiImages[1012])
+    local multiBay = assert(uiImages[1012])   -- 4 safe + 6 gear -> 1011 = weaponPrimary, 1012 = weaponMulti, 1013 = weaponSupport!
+    local supportBay = assert(uiImages[1013])
 
     -- 7a. Drag scatter_revolver from Safe[1] onto live Multi-role Weapon Bay -> move_gear (safeSlot = 8)!
     step(safe1.x + 8, safe1.y + 8, "press")

@@ -63,11 +63,11 @@ function NHNative.registerTranslations()
         {"nh_storm_sites_confirmed","Incoming storm facilities","风暴设施信号已确认"},
         {"nh_storm_sites_pending_both","Look for oil rigs in the desert and a gas tower in the snowy wasteland.","前往地表沙漠接应油钻，前往落雪荒原接应气塔。"},
         {"nh_storm_sites_pending_well","Look for a gas tower in the snowy wasteland.","前往落雪荒原接应气塔。"},
-        {"nh_storm_rigs_arrive","The wind carries a scent of oil…","风里飘来一丝油味……"},
+        {"nh_storm_rigs_arrive","The wind carries a scent of oil...","风里飘来一丝油味..."},
         {"nh_storm_rigs_arrive_desc","A cluster of oil rigs awaits activation in the desert.","一组油钻已在沙漠就位，等待启动。"},
-        {"nh_storm_tower_arrives","A hiss breaks the silence of the snow…","风雪中传来一阵嘶鸣……"},
+        {"nh_storm_tower_arrives","A hiss breaks the silence of the snow...","风雪中传来一阵嘶鸣..."},
         {"nh_storm_tower_arrives_desc","A gas tower is crystallizing mana in the snowy wasteland.","落雪荒原上的炼气塔已开始凝结法力。"},
-        {"nh_storm_ship_arrives","An anchor chain rattles in the wind…","风里传来了锚链的响声……"},
+        {"nh_storm_ship_arrives","An anchor chain rattles in the wind...","风里传来了锚链的响声..."},
         {"nh_storm_ship_desc","A Hiisi transport is moored above the surface.","一艘嘻嘻运输艇已在地表抛锚。"},
         {"nh_storm_steel_fleet_desc","Two tenders mark the climb to a steel airship overhead.","两艘小艇在空中接应，钢铁飞艇正停泊在它们上方。"},
         {"nh_ship_safe","Cargo safe","运输艇保险柜"},
@@ -271,6 +271,12 @@ function NHNative.registerTranslations()
     for id,g in pairs(guns.types) do
         labels[#labels+1]={"nh_hideout_"..id,g.en,g.zh}
         labels[#labels+1]={"nh_hideout_"..id.."_desc",g.noteEn,g.noteZh}
+    end
+    local primaries=NHPrimaryWeapons or dofile("mods/noita_hideout/files/primary_weapons.lua")
+    for _,id in ipairs(primaries.order) do
+        local ch=primaries.chassis[id]
+        labels[#labels+1]={"nh_hideout_"..id,ch.en,ch.zh}
+        labels[#labels+1]={"nh_hideout_"..id.."_desc","Modular gunsmith primary weapon. Equip in [1] Primary Bay.","枪匠定制主武器，装配于 [1] 主武器槽并在战术模式下使用。"}
     end
     local rows = {}
     for _,food in ipairs(dofile("mods/noita_hideout/files/cooking.lua")) do

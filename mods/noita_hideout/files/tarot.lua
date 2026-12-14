@@ -1,6 +1,6 @@
 local T={durability=40,duration=30*60*60,order={},timedOrder={},types={}}
 local rows={
-    {"tarot_garden","花园","Garden","respawn","额外生命 +1；最大生命值增加 50%，永久保留。","One extra life; maximum HP increases by 50%, permanently.",permanent=true},
+    {"tarot_garden","花园","Garden","respawn","额外生命 +1，最大生命值增加 50%，永久保留。","One extra life; maximum HP increases by 50%, permanently.",permanent=true},
     {"tarot_hermit","隐者","Hermit","invisibility","隐身与驱散斗篷，持续 30 分钟。","Invisibility and Repelling Cape for 30 minutes."},
     {"tarot_chariot","战车","Chariot","shield","永久护盾、复仇子弹与伤害力场，持续 30 分钟。","Permanent Shield, Revenge Bullets and Contact Damage for 30 minutes."},
     {"tarot_tower","高塔","Tower","mega_beam_stone","在身旁生成一块萨德祈唯（光石），永久保留。","Creates a permanent Sadekivi (beamstone) nearby.",permanent=true},

@@ -21,7 +21,7 @@ local function dish(id,zh,en,resources,seconds,facility)
     if n then
         effect("sugar",n,4*n)
         effect("speed",n,60*n)
-        note(("每秒恢复最大生命的%d%%，持续%d秒；加速%d秒"):format(n,4*n,60*n),
+        note(("每秒恢复最大生命的%d%%，持续%d秒，加速%d秒"):format(n,4*n,60*n),
             ("%d%% of max HP per second for %ds plus haste for %ds"):format(n,4*n,60*n))
     end
     for _,key in ipairs({"egg","meat"}) do
@@ -45,7 +45,7 @@ local function dish(id,zh,en,resources,seconds,facility)
         note(("手持法杖每秒额外恢复%d魔力，持续%d秒"):format(10*n,60*n),
             ("+%d held wand mana/s for %ds"):format(10*n,60*n))
     end
-    food.noteZh="每份"..food.uses.."口。"..table.concat(food.notesZh,"；").."。"
+    food.noteZh="每份"..food.uses.."口。"..table.concat(food.notesZh,"，").."。"
     food.noteEn=food.uses.." bites. "..table.concat(food.notesEn,". ").."."
     foods[#foods+1]=food
     foods.byId[id]=food

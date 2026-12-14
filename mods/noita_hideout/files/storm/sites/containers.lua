@@ -22,6 +22,7 @@ local root = "mods/noita_hideout/files/storm/sites/"
 local lootRoot = "mods/noita_hideout/files/loot_containers/"
 local locations = dofile(root .. "locations.lua")
 local prefix = "cycle_storm.sites.container_"
+local pendingFails = {}
 
 function M.registerStructure(id, def)
     def.id = id
@@ -129,11 +130,22 @@ function M.pickSpawnTarget(px, py, frame)
             local jx = ProceduralRandomi and ProceduralRandomi(frame + i * 31, tx, -140, 140) or ((i * 53) % 280 - 140)
             local jy = ProceduralRandomi and ProceduralRandomi(frame + i * 71, ty, -90, 90) or ((i * 37) % 180 - 90)
             local cx, cy = tx + jx, ty + jy
-            -- Keep same biome after jitter
-            if BiomeMapGetName(cx, cy) == bname then
-                candidates[#candidates + 1] = { x = cx, y = cy, biome = bname }
-            else
-                candidates[#candidates + 1] = { x = tx, y = ty, biome = bname }
+            -- Keep same biome after jitter; if chunk is already loaded, snap straight to a real open cavern floor!
+            local sx, sy = (BiomeMapGetName(cx, cy) == bname) and cx or tx, (BiomeMapGetName(cx, cy) == bname) and cy or ty
+            local validCandidate = true
+            local fx, fy
+            if DoesWorldExistAt and DoesWorldExistAt(sx - 48, sy - 48, sx + 48, sy + 64) then
+                fx, fy = M.probeFloor(sx, sy, false)
+                if not fx then fx, fy = M.probeFloor(sx, sy, true) end
+                if fx then
+                    sx, sy = fx, fy
+                else
+                    -- Loaded chunk around this coordinate is solid rock with no cavern: skip!
+                    validCandidate = false
+                end
+            end
+            if validCandidate then
+                candidates[#candidates + 1] = { x = sx, y = sy, biome = bname, resolved = fx ~= nil }
             end
         end
     end
@@ -143,34 +155,89 @@ function M.pickSpawnTarget(px, py, frame)
     return candidates[idx]
 end
 
--- Probes loaded terrain near (x, y) for an accessible floor where an 84x40 container can sit cleanly.
+-- Helper: checks if an 84x40 container can cleanly rest on `ground` at `cx` with real open cavern headroom.
+local function checkFloorSpot(cx, ground, lenient)
+    ground = math.floor(ground)
+    if BiomeMapGetName and not M.isValidBiome(BiomeMapGetName(cx, ground - 16)) then
+        return false
+    end
+    local cols = lenient and { -22, 0, 22 } or { -30, 0, 30 }
+    local topClear = lenient and 28 or 34
+    for _, ox in ipairs(cols) do
+        if RaytraceSurfaces(cx + ox, ground - topClear, cx + ox, ground - 6) then
+            return false
+        end
+    end
+    -- Also reject narrow slits by verifying horizontal clearance across the middle of the 84x40 box
+    local halfSpan = lenient and 22 or 30
+    if RaytraceSurfaces(cx - halfSpan, ground - 18, cx + halfSpan, ground - 18) then
+        return false
+    end
+    local leftHit, _, lg = RaytracePlatforms(cx - 28, ground - 20, cx - 28, ground + 20)
+    local rightHit, _, rg = RaytracePlatforms(cx + 28, ground - 20, cx + 28, ground + 20)
+    if lenient then
+        local leftOk = leftHit and math.abs(lg - ground) <= 20
+        local rightOk = rightHit and math.abs(rg - ground) <= 20
+        if not (leftOk or rightOk) then return false end
+    else
+        if not (leftHit and rightHit and math.abs(lg - ground) <= 16 and math.abs(rg - ground) <= 16) then
+            return false
+        end
+    end
+    if locations.shipOverlaps(cx - 50, ground - 46, cx + 50, ground + 6) then
+        return false
+    end
+    for _, tag in ipairs({ "nh_home_terminal", "nh_landmark_terminal", "nh_supply_container" }) do
+        if #(EntityGetInRadiusWithTag(cx, ground - 16, 68, tag) or {}) > 0 then
+            return false
+        end
+    end
+    return true
+end
+
+-- Probes loaded terrain near (x, y) for a genuine open cavern floor where an 84x40 container
+-- sits visibly in open air (NEVER starts floor rays inside solid rock!).
+local probeOffsetsNormal = {
+    {0,0}, {48,0}, {-48,0}, {0,-48}, {0,48},
+    {48,-48}, {-48,-48}, {48,48}, {-48,48},
+    {96,0}, {-96,0}, {0,-96}, {0,96},
+    {96,-48}, {-96,-48}, {96,48}, {-96,48},
+    {144,0}, {-144,0}, {96,-96}, {-96,-96}, {96,96}, {-96,96},
+    {144,-48}, {-144,-48}, {144,48}, {-144,48},
+    {192,0}, {-192,0}, {0,-144}, {0,144},
+    {192,-48}, {-192,-48}, {192,48}, {-192,48},
+}
+local probeOffsetsLenient = {
+    {0,0}, {24,0}, {-24,0}, {0,-24}, {0,24},
+    {48,0}, {-48,0}, {0,-48}, {0,48},
+    {48,-48}, {-48,-48}, {48,48}, {-48,48},
+    {96,0}, {-96,0}, {0,-96}, {0,96},
+    {96,-48}, {-96,-48}, {96,48}, {-96,48},
+    {144,0}, {-144,0}, {192,0}, {-192,0}, {0,-144}, {0,144},
+}
+local airProbes = { 0, -24, 24, -48, 48 }
+
 function M.probeFloor(x, y, lenient)
     if not DoesWorldExistAt or not RaytracePlatforms then return nil end
-    local tryOffsets = lenient
-        and { {0,0}, {24,0}, {-24,0}, {0,-24}, {48,0}, {-48,0}, {0,24} }
-        or { {0,0}, {48,0}, {-48,0}, {0,-48}, {0,48}, {96,0}, {-96,0}, {48,-48}, {-48,-48}, {48,48}, {-48,48}, {144,0}, {-144,0} }
+    local tryOffsets = lenient and probeOffsetsLenient or probeOffsetsNormal
     for _, off in ipairs(tryOffsets) do
         local cx = math.floor(x + off[1])
         local cy = math.floor(y + off[2])
-        if DoesWorldExistAt(cx - 48, cy - 52, cx + 48, cy + 72) then
-            local hit, _, ground = RaytracePlatforms(cx, cy - 26, cx, cy + 68)
-            if hit then
-                ground = math.floor(ground)
-                -- Ensure at least 26px of headroom above ground at center so player can reach the container
-                local clearCenter = not RaytraceSurfaces(cx, ground - 26, cx, ground - 6)
-                if clearCenter then
-                    local leftHit, _, lg = RaytracePlatforms(cx - 28, ground - 22, cx - 28, ground + 18)
-                    local rightHit, _, rg = RaytracePlatforms(cx + 28, ground - 22, cx + 28, ground + 18)
-                    if (lenient or (leftHit and rightHit and math.abs(lg - ground) <= 16 and math.abs(rg - ground) <= 16))
-                        and not locations.shipOverlaps(cx - 50, ground - 46, cx + 50, ground + 6) then
-                        local blocked = false
-                        for _, tag in ipairs({ "nh_home_terminal", "nh_landmark_terminal", "nh_supply_container" }) do
-                            if #(EntityGetInRadiusWithTag(cx, ground - 16, 68, tag) or {}) > 0 then
-                                blocked = true
-                                break
+        if DoesWorldExistAt(cx - 48, cy - 64, cx + 48, cy + 96) then
+            local lastGround
+            for _, aOff in ipairs(airProbes) do
+                local airY = cy + aOff
+                -- Confirm `airY` is truly open air BEFORE casting downward for floor!
+                if not RaytraceSurfaces(cx - 2, airY - 2, cx + 2, airY + 2) then
+                    local hit, _, ground = RaytracePlatforms(cx, airY, cx, airY + 96)
+                    if hit and ground and ground > airY then
+                        ground = math.floor(ground)
+                        if ground ~= lastGround then
+                            lastGround = ground
+                            if checkFloorSpot(cx, ground, lenient) then
+                                return cx, ground
                             end
                         end
-                        if not blocked then return cx, ground end
                     end
                 end
             end
@@ -262,9 +329,9 @@ function M.startUnlock(player, entity)
     local zh = locale == "zh" or (GameTextGet and (GameTextGet("$current_language") == "简体中文" or GameTextGet("$current_language") == "完全汉化"))
     if GamePrint then
         if zh then
-            GamePrint(("%s 已启动解锁（%d 秒）——警戒周边被吸引的敌军！"):format(def.zh, def.unlockSeconds))
+            GamePrint(("%s 已启动解锁（%d 秒），警戒周边被吸引的敌军！"):format(def.zh, def.unlockSeconds))
         else
-            GamePrint(("%s unlocking (%ds) — defend against incoming enemies!"):format(def.en, def.unlockSeconds))
+            GamePrint(("%s unlocking (%ds) - defend against incoming enemies!"):format(def.en, def.unlockSeconds))
         end
     end
     M.attractVanillaEnemies(rec.x, rec.y, entity)
@@ -320,7 +387,7 @@ function M.finishUnlock(rec, entity)
         if zh then
             GamePrintImportant(def.zh .. " 已开启", "两侧舱门已展开，靠近货箱按 Tab 搜刮！")
         else
-            GamePrintImportant(def.en .. " opened", "Both doors open — approach crates and press Tab to loot!")
+            GamePrintImportant(def.en .. " opened", "Both doors open - approach crates and press Tab to loot!")
         end
     end
     return true, spawned
@@ -396,7 +463,11 @@ function M.service(phase, elapsed, age, hasDataLink)
                         biome = target.biome,
                     }
                     -- Materialize immediately if target chunk is already loaded
-                    local fx, fy = M.probeFloor(rec.x, rec.y, false)
+                    local fx, fy = target.resolved and target.x or nil, target.resolved and target.y or nil
+                    if not fx then
+                        fx, fy = M.probeFloor(rec.x, rec.y, false)
+                        if not fx then fx, fy = M.probeFloor(rec.x, rec.y, true) end
+                    end
                     if fx then
                         rec.x, rec.y, rec.state = fx, fy, "closed"
                         spawnClosedEntity(rec)
@@ -411,7 +482,7 @@ function M.service(phase, elapsed, age, hasDataLink)
                     local bLabel = GameTextGetTranslatedOrNot and GameTextGetTranslatedOrNot(target.biome) or target.biome
                     if GamePrint then
                         if zh then
-                            GamePrint(("风暴物资：%s 已投放于【%s】%s"):format(def.zh, bLabel, hasDataLink and "（数据链已脉冲定位 18s）" or ""))
+                            GamePrint(("风暴物资：%s 已投放于 [%s]%s"):format(def.zh, bLabel, hasDataLink and "（数据链已脉冲定位 18s）" or ""))
                         else
                             GamePrint(("Storm supply: %s landed in [%s]%s"):format(def.en, bLabel, hasDataLink and " (Data Link 18s pulse)" or ""))
                         end
@@ -431,13 +502,45 @@ function M.service(phase, elapsed, age, hasDataLink)
     for _, rec in ipairs(toProcess) do
         if rec.state == "pending" then
             if frame >= rec.expires then
+                pendingFails[rec.id] = nil
                 locations.setContainer(rec.id, nil)
-            elseif DoesWorldExistAt and DoesWorldExistAt(rec.x - 48, rec.y - 48, rec.x + 48, rec.y + 64) then
+            elseif DoesWorldExistAt and DoesWorldExistAt(rec.x - 64, rec.y - 64, rec.x + 64, rec.y + 64) then
                 local fx, fy = M.probeFloor(rec.x, rec.y, false)
+                if not fx then fx, fy = M.probeFloor(rec.x, rec.y, true) end
                 if fx then
                     rec.x, rec.y, rec.state = fx, fy, "closed"
                     if spawnClosedEntity(rec) then
+                        pendingFails[rec.id] = nil
                         locations.setContainer(rec.id, rec)
+                    end
+                else
+                    -- The loaded region around this unloaded target turned out to be solid rock!
+                    -- After 4 retries (~1s), auto-relocate to a real open cavern near the player
+                    -- (or cleanly drop the unreachable record) so zero ghost radar markers remain!
+                    local fails = (pendingFails[rec.id] or 0) + 1
+                    pendingFails[rec.id] = fails
+                    if fails >= 4 then
+                        pendingFails[rec.id] = nil
+                        local relocated = false
+                        local player = (EntityGetWithTag("player_unit") or {})[1]
+                        if player then
+                            local px, py = EntityGetTransform(player)
+                            for _, rel in ipairs({ {240, 0}, {-240, 0}, {0, 180}, {0, -180}, {240, 160}, {-240, 160}, {160, 0}, {-160, 0} }) do
+                                local rx, ry = M.probeFloor(px + rel[1], py + rel[2], true)
+                                if rx and isFarFromOtherContainers(rx, ry, rec.id) then
+                                    rec.x, rec.y, rec.state = rx, ry, "closed"
+                                    if BiomeMapGetName then rec.biome = BiomeMapGetName(rx, ry - 16) or rec.biome end
+                                    if spawnClosedEntity(rec) then
+                                        locations.setContainer(rec.id, rec)
+                                        relocated = true
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        if not relocated then
+                            locations.setContainer(rec.id, nil)
+                        end
                     end
                 end
             end

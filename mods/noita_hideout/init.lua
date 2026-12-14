@@ -38,6 +38,7 @@ NHStormProducts.register()
 dofile_once(files .. "products.lua")
 NHFirearms.registerItems()
 NHKatanas.registerItems()
+NHPrimaryWeapons.registerItems()
 NHSurgeryCleanse=dofile(files .. "surgery_cleanse.lua")
 NHSurgery=dofile(files .. "surgery.lua")
 dofile_once(files .. "perks.lua")
@@ -85,6 +86,7 @@ function OnModInit()
     dofile(files .. "loot_spawn_sources.lua")()
     ammoRuntime.registerControllers()
     NHFirearms.modes.register(NHFirearms.mods)
+    NHPrimaryWeapons.bakeWorldSprites()
     dofile("mods/noita_hideout/files/mastery_effects.lua").registerProjectiles()
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."firearm_actions.lua")
     ModLuaFileAppend("data/scripts/gun/gun_actions.lua",files.."experimental/actions.lua")
@@ -238,6 +240,10 @@ local error_translations = {
     ["Could not pack lost loadout crate."] = "未能打包遗落战备箱。",
     ["Tactical weapons can only be equipped in tactical slots."] = "模组武器只能装在战术武器槽或模组物品栏中，按 Q 切入战术模式使用。",
     ["No tactical weapon equipped."] = "尚未在装备栏挂载模组武器。",
+    ["Unknown primary weapon chassis."] = "未知的主武器基底。",
+    ["Weapon station level too low for this track."] = "武器工位等级不足，无法强化到该档位。",
+    ["Weapon station Lv 2 is required for Slot B modules."] = "B 槽弹道改造需要 2 级武器工位。",
+    ["Weapon station Lv 3 is required for Slot C modules."] = "C 槽右键战术模块需要 3 级武器工位。",
     ["Relic unavailable."] = "此物品无法装入这个遗物插槽。",
     ["Card wallet changed."] = "卡片夹已移动，请重新选择。",
     ["Card wallet slot unavailable."] = "卡片夹栏位已改变，或此格无法叠放该卡。",
@@ -692,6 +698,9 @@ local function item_label(entry)
     if storm then return tr(storm.zh,storm.en) end
     local shield=NHShields.types[item.kind] or NHShields.chargers[item.kind] or NHFirearms.items[item.kind] or NHBackpacks.types[item.kind]
     if shield then return tr(shield.zh,shield.en) end
+    if NHPrimaryWeapons and NHPrimaryWeapons.chassis[item.kind] then
+        return NHPrimaryWeapons.displayName(item, lang)
+    end
     if item.kind=="relic_chain" then return tr("遗物链","Relic chain") end
     if item.kind == "potion" then return NHPotion.label(item, lang) end
     if item.kind=="card_wallet" or NHEquipment.links[item.kind] then
@@ -740,12 +749,21 @@ local function stored_view(entry)
         end
     end
     local rarityDef=ind and NHIndustrialGoods.rarities[ind.rarity] or (vital and NHIndustrialGoods.rarities[vital.rarity])
+    local primaryDef=NHPrimaryWeapons and NHPrimaryWeapons.chassis[item.kind]
+    local primaryQ=primaryDef and NHPrimaryWeapons.quality(item.build) or nil
+    local primaryStats=primaryDef and NHPrimaryWeapons.stats(item.kind,item.build) or nil
     return {id=entry.id,kind=item.kind,name=item_label(entry),potion=potion,relic=item.relic,capacity=(wallet and wallet.capacity) or (bp and bp.capacity),
         actionId=item.card and item.card.id,relics=relics,charge=item.charge,reserve=item.reserve,rounds=item.rounds,mode=item.mode,
-        rarity=rarityDef and rarityDef.tier or nil,rarityColor=rarityDef and rarityDef.color or nil,
+        build=primaryDef and item.build or nil,
+        looted=primaryDef and item.looted or nil,
+        maxRounds=primaryStats and primaryStats.magazine or nil,
+        primaryQuality=primaryQ,
+        primaryLines=primaryDef and NHPrimaryWeapons.summaryLines(item,lang) or nil,
+        rarity=rarityDef and rarityDef.tier or nil,rarityColor=(rarityDef and rarityDef.color) or (primaryQ and primaryQ.color) or nil,
         sellPrice=ind and ind.sellPrice or (vital and vital.sellValue or nil),
         vital=vital~=nil or nil,
         icon=potion and NHPotion.inventoryIcon(potion) or (item.kind=="dose" and NHInjectors.get(item.subtype).icon)
+            or (primaryDef and primaryDef.icon)
             or (ind and ind.icon) or (vital and vital.icon)
             or (wallet and wallet.icon) or (equipment and equipment.icon) or (NHLootBags.types[item.kind] or {}).icon
             or (NHStormProducts.types[item.kind] or {}).icon or item.icon or (item.sprite and item.sprite.image_file) or NHProducts.icons[item.kind],
@@ -769,6 +787,7 @@ local function inventory_view(showWarehouse)
     model.affinityPoints=function(species) return NHAffinity.points(state,species) end
     model.masteryText=function(kind) return NHStore.mastery.label(state,kind,lang) end
     model.bombardmentText=NHStore.mastery.bombardmentSummary(state,lang)
+    model.masteryOverview=NHStore.mastery.overview and NHStore.mastery.overview(state,lang) or nil
     model.essences={}
     for _,key in ipairs(NHEssences.order) do
         local kind=NHEssences.types[key]
@@ -815,6 +834,29 @@ local function inventory_view(showWarehouse)
                 for _,key in ipairs(NHMaterials.order) do addYield(key,NHMaterials.types[key]) end
                 for _,key in ipairs(NHEssences.order) do addYield(key,NHEssences.types[key]) end
             elseif reason then view.wand_salvage_reason=error_translations[reason] and tr(error_translations[reason],reason) or reason end
+        end
+        if showWarehouse and NHPrimaryWeapons and NHPrimaryWeapons.chassis[entry.item.kind] then
+            local q=NHPrimaryWeapons.salvageQuote(entry.item)
+            if q then
+                local yields={}
+                local function addRefund(key,def)
+                    if q.resources[key] and def then
+                        yields[#yields+1]={key=key,name=tr(def.zh,def.en),amount=q.resources[key],stock=state.resources[key] or 0}
+                    end
+                end
+                for _,key in ipairs(NHMaterials.order) do addRefund(key,NHMaterials.types[key]) end
+                for _,key in ipairs(NHEssences.order) do addRefund(key,NHEssences.types[key]) end
+                local canPay=state.bankGold>=q.goldFee
+                local canRecv=NHStore.canReceiveSalvage(state,q.resources)
+                view.primary_salvage={
+                    goldFee=q.goldFee,
+                    sellValue=q.sellValue,
+                    canPayGold=canPay,
+                    canReceive=canRecv,
+                    ready=canPay and canRecv,
+                    yields=yields,
+                }
+            end
         end
         view.trade=NHStore.supplyTrade.quote(entry.item)
         local amount,resource=NHStore.salvageYield(entry.item)
@@ -944,6 +986,10 @@ local function inventory_view(showWarehouse)
     local indGold,indItems=NHIndustrialGoods.totalWarehouseSellValue(state)
     model.industrialSummary={totalGold=indGold,totalItems=indItems}
     model.salvage_enabled=NHStore.level(state,"salvage")>0
+    model.weaponStationLevel=NHStore.level(state,"grenade")
+    model.warehouseWandFull=NHStore.freeSlot(state,"warehouse",nil,"primary_ar")==nil
+    model.resources={}
+    for k,v in pairs(state.resources or {}) do model.resources[k]=v end
     model.shopGoods={}
     local facility_names={}
     for _,project in ipairs(model.progression.expansion) do facility_names[project.id]=project.name end
@@ -1645,8 +1691,44 @@ local function workshop_action(player,action,index)
                 feedback(tr("拆解完成：","Dismantled: ")..table.concat(parts,tr("、",", ")))
             end
         end
+    elseif action=="craft_primary" and type(index)=="table" then
+        local forgedName
+        local ok=commit_edit(function(draft)
+            local success,slotOrErr,forged=NHStore.craftPrimary(draft,index)
+            if not success then return false,slotOrErr end
+            forgedName=NHPrimaryWeapons.displayName(forged,lang)
+            return true
+        end)
+        if ok then
+            feedback(tr("铸造完成："..(forgedName or "主武器").."，已存入魔杖库。",
+                "Forged: "..(forgedName or "Primary weapon").." delivered to Wand storage."))
+        end
+    elseif action=="salvage_primary" and type(index)=="table" then
+        local feePaid
+        local ok=commit_edit(function(draft)
+            local success,quoteOrErr=NHStore.salvagePrimary(draft,index)
+            if not success then return false,quoteOrErr end
+            feePaid=quoteOrErr.goldFee
+            return true
+        end)
+        if ok then
+            feedback(tr(("主武器已无损拆解（工费 %d 金），全部材料与精华已返还。"):format(feePaid or 0),
+                ("Primary weapon dismantled (%dg fee). All materials and essences refunded."):format(feePaid or 0)))
+        end
     elseif action=="salvage" and type(index)=="table" then
-        if index.mode=="wand_contents" then
+        if index.mode=="primary" then
+            local feePaid
+            local ok=commit_edit(function(draft)
+                local success,quoteOrErr=NHStore.salvagePrimary(draft,index)
+                if not success then return false,quoteOrErr end
+                feePaid=quoteOrErr.goldFee
+                return true
+            end)
+            if ok then
+                feedback(tr(("主武器已无损拆解（工费 %d 金），全部材料与精华已返还。"):format(feePaid or 0),
+                    ("Primary weapon dismantled (%dg fee). All materials and essences refunded."):format(feePaid or 0)))
+            end
+        elseif index.mode=="wand_contents" then
             commit_edit(NHStore.salvage,"法杖已拆解，材料与法术产物已入库。","Wand dismantled. Materials and spell yields stored.",index)
         elseif index.mode=="quick_incompatible_contents" then
             local matrixBonus
@@ -1795,7 +1877,11 @@ local function dispatch(player, action, index)
                 end)
                 if ok and infoRes then
                     if infoRes.emptied then NHLootContainers.syncEntityVisual(nearLoot.entity,state.lootContainers[nearLoot.cid],nearLoot.isShip) end
-                    status=""
+                    if infoRes.dest=="weaponPrimary" then
+                        feedback(tr("已直接装备至 [1] 主武器槽。","Equipped into [1] Primary bay."))
+                    else
+                        status=""
+                    end
                 end
             end
             return
@@ -1840,7 +1926,8 @@ local function dispatch(player, action, index)
             end
             return
         end
-        if type(index)~="table" or action=="buy_upgrade" or action=="craft" or action=="salvage"
+        if type(index)~="table" or action=="buy_upgrade" or action=="craft" or action=="craft_primary"
+            or action=="salvage" or action=="salvage_primary"
             or action=="bank_transfer" or action=="shop_buy" or action=="trade_material" or action=="industrial_trade"
             or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade"
             or action=="convert_spell" or action=="purge_material" then
@@ -2002,7 +2089,8 @@ local function dispatch(player, action, index)
                         and not NHRedRelics.types[index.kind] and not (NHVitalPickups and NHVitalPickups.types[index.kind]) then return end
                     kind=index.kind
                 elseif action=="move_firearm" then
-                    if not NHFirearms.items[index.kind] or NHFirearms.packs[index.kind] then return end
+                    local isPrimary=NHPrimaryWeapons and NHPrimaryWeapons.chassis[index.kind]~=nil
+                    if not isPrimary and (not NHFirearms.items[index.kind] or NHFirearms.packs[index.kind]) then return end
                     kind=index.kind
                 end
                 local moved=commit_edit(function(draft)
@@ -2285,9 +2373,9 @@ end
 
 local function pickup_feedback(dest,kind,autoDrawBay)
     if dest=="vital_used" then
-        feedback(tr("背包与安全箱已满，已原地激活。","Backpack & secure case full — activated immediately."))
+        feedback(tr("背包与安全箱已满，已原地激活。","Backpack & secure case full - activated immediately."))
     elseif autoDrawBay=="weaponSupport" then
-        feedback(tr("已装备重型支援武器，自动切入战术模式。","Heavy support weapon equipped — Tactical Mode active."))
+        feedback(tr("已装备重型支援武器，自动切入战术模式。","Heavy support weapon equipped - Tactical Mode active."))
     elseif dest=="gear" and NHTacticalWeapons and NHTacticalWeapons.isTacticalWeapon(kind) then
         local _,keyName=tacticalRuntime.toggleKeyCode()
         feedback(tr(("已挂载至战术武器槽（按 %s 切入战术模式）。"):format(keyName),
@@ -2779,7 +2867,7 @@ function OnWorldPostUpdate()
         if migrated>0 then
             model_cache=nil
             local _,keyName=tacticalRuntime.toggleKeyCode()
-            feedback(tr(("已将 %d 件随身模组武器迁入战术武器槽／模组物品栏，按 %s 切入战术模式使用。"):format(migrated,keyName),
+            feedback(tr(("已将 %d 件随身模组武器迁入战术武器槽/模组物品栏，按 %s 切入战术模式使用。"):format(migrated,keyName),
                 ("Migrated %d mod weapon(s) to tactical slots/storage. Press %s for Tactical Mode."):format(migrated,keyName)))
         end
     end
@@ -2798,6 +2886,8 @@ function OnWorldPostUpdate()
         onSpend=NHStore.mastery.earn,
         fireDown=tacticalCaptured and tacticalCaptured.fireDown,
         firePressed=tacticalCaptured and tacticalCaptured.firePressed,
+        rightDown=tacticalCaptured and tacticalCaptured.rightDown,
+        rightPressed=tacticalCaptured and tacticalCaptured.rightPressed,
         pressed=InputIsKeyJustDown(ammoKey),down=InputIsKeyDown and InputIsKeyDown(ammoKey),reload=InputIsKeyJustDown(21),keyName=string.char(65+ammoKey-4)})
     if not state then return end
     if not katanaUpdated then updateKatana() end
@@ -2881,7 +2971,7 @@ function OnWorldPostUpdate()
     local curStormCycle=NHMaterials.currentStormCycle()
     if state.marketSurge and state.marketSurge.cycle~=curStormCycle and last_surge_reset_cycle~=curStormCycle then
         last_surge_reset_cycle=curStormCycle
-        feedback(tr("周期风暴结束，材料市场稀缺溢价已重置。","Cycle storm ended — material market surge reset."))
+        feedback(tr("周期风暴结束，材料市场稀缺溢价已重置。","Cycle storm ended - material market surge reset."))
     end
     -- Discoveries made outside the hideout can unlock vanilla spells without changing its inventory.
     if case_open and (not was_case_open or (nearby and model_cache and not model_cache.near)) then model_cache=nil end
@@ -3048,6 +3138,7 @@ function OnWorldPostUpdate()
         model.ewWalletPaused=not wallet_now
         if not bank_synced then model.walletGold=nil end
         model.farm=NHFarm.view(state,lang,farm_time)
+        model.masteryOverview=NHStore.mastery.overview and NHStore.mastery.overview(state,lang) or nil
     end
     if opened and state.order then
         model.order_remaining=math.ceil((state.order.required-NHClock.observe(state,frame))/60)

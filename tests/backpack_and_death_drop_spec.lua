@@ -550,7 +550,7 @@ do
     for _, img in ipairs(uiImages) do
         if img.id >= 1001 and img.id < 1200 then slotTiles[#slotTiles + 1] = img end
     end
-    assert(#slotTiles == 6 + 6 + 2, "Expected 6 safe + 6 gear + 2 live weapon bay tiles, got " .. #slotTiles)
+    assert(#slotTiles == 6 + 6 + 3, "Expected 6 safe + 6 gear + 3 live weapon bay tiles, got " .. #slotTiles)
 
     -- 6b. Equipped Tier 3 backpack (24 slots) renders 24 live backpack tiles + 6 safe + 6 gear = 36 tiles!
     frame = 201
@@ -567,7 +567,7 @@ do
     for _, img in ipairs(uiImages) do
         if img.id >= 1001 and img.id < 1200 then slotTiles[#slotTiles + 1] = img end
     end
-    assert(#slotTiles == 24 + 6 + 6 + 2, "Expected 24 backpack + 6 safe + 6 gear + 2 live weapon bay tiles, got " .. #slotTiles)
+    assert(#slotTiles == 24 + 6 + 6 + 3, "Expected 24 backpack + 6 safe + 6 gear + 3 live weapon bay tiles, got " .. #slotTiles)
 
     -- Dragging backpack_1 from Safe (tile 25) onto Backpack slot 2 (tile 2) must NOT dispatch any drop action!
     local safe1Tile = slotTiles[25]

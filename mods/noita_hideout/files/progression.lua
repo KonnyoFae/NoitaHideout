@@ -21,10 +21,20 @@ define("medical","workshop","医疗工位","Medical station",1,{{"water",250},{"
     {effect={"制造医疗物品","Craft medical supplies"}})
 define("injector","workshop","针剂工位","Injector station",1,{{"water",250},{"oil",100}},
     {effect={"制造针剂","Craft injectors"}})
-define("grenade","workshop","武器工位","Weapon station",1,{{"gunpowder",150},{"oil",100}},
-    {effect={"制造七种战术发射器","Craft seven tactical launchers"}})
+define("grenade","workshop","武器工位","Weapon station",3,nil,{
+    tierCosts={
+        {{"gunpowder",150},{"oil",100}},
+        {{"gunpowder",300},{"oil",200},{"sand",200},{"mat_metal",30},{"mat_ceramic",30},{"mat_resin",20},{"mat_bioactive",20}},
+        {{"gunpowder",450},{"oil",300},{"sand",300},{"mat_metametal",4},{"mat_metaceramic",4},{"arcane_scrap",4},{"container_scrap",4}},
+    },
+    tierEffects={
+        {"七种战术发射器 · 枪匠台基础锻造（属性 Lv0-2 / A槽弹头）","Seven tactical launchers · Gunsmith basic forging (tracks Lv0-2 / Slot A cores)"},
+        {"枪匠台中阶锻造（属性 Lv3 / B槽弹道改造）","Gunsmith intermediate forging (tracks Lv3 / Slot B ballistics)"},
+        {"枪匠台高阶超材锻造（属性 Lv4-5 / C槽右键战术模块）","Gunsmith masterwork metamaterial forging (tracks Lv4-5 / Slot C tactical overrides)"},
+    },
+})
 define("salvage","workshop","拆解台","Salvage bench",1,{{"sand",250},{"oil",100}},
-    {effect={"回收碎片、提取精华和合成法术","Recover scrap, extract essences and craft spells"}})
+    {effect={"回收材料、提取精华、合成法术与主武器无损拆解","Recover materials, extract essences, craft spells and lossless primary weapon salvage"}})
 local function supportStation(id,zh,en,essence,tiers)
     define(id,"support",zh,en,3,nil,{essence=essence,tiers=tiers})
 end
@@ -42,7 +52,7 @@ supportStation("reinforcement","增援支援站","Reinforcement station","essenc
 supportStation("intel","情报支援站","Intelligence station","essence_force",{
     {"探查、设施雷达、狂暴之环","Recon, site radar and berserk field"},
     {"敌人雷达、活力之环、变形之环","Enemy radar, vitality and polymorph fields"},
-    {"随机空投集装箱、巨大黑洞／白洞","Random supply container airdrop and large black/white holes"}})
+    {"随机空投集装箱、巨大黑洞/白洞","Random supply container airdrop and large black/white holes"}})
 define("perk_pack","workshop","特质打包台","Perk packing",1,{{"slime",200},{"arcane_scrap",1}},
     {effect={"封装附近未拾取的免疫特质","Pack nearby immunity perks"}})
 define("safe","upgrade","随身安全箱","Secure case",10,{{"sand",250},{"slime",150}})
@@ -72,7 +82,7 @@ local material_names={
     empty_container={"仓库空容器","Empty containers in storage"},container_scrap={"炼金基质","Alchemical matrix"},
 }
 local function inventory(s,key)
-    if key=="arcane_scrap" or key=="container_scrap" or NHFarm.crops[key] or NHEssences.types[key] or NHStore.alchemyResources[key] then return s.resources end
+    if key=="arcane_scrap" or key=="container_scrap" or (NHMaterials and NHMaterials.types[key]) or NHFarm.crops[key] or NHEssences.types[key] or NHStore.alchemyResources[key] then return s.resources end
     return s.materials
 end
 
@@ -121,7 +131,7 @@ local function costs(s,entry,level,empty_count,lang)
                 if labelZh then name=zh and labelZh.."（合计）" or labelEn.." (total)" end
             end
         end
-        local resource=NHEssences.types[key] or NHStore.alchemyResources[key]
+        local resource=(NHMaterials and NHMaterials.types[key]) or NHEssences.types[key] or NHStore.alchemyResources[key]
         if resource then name=zh and resource.zh or resource.en
         elseif not name then name=material_names[key][zh and 1 or 2] end
         result[#result+1]={key=key,name=name,amount=amount,
@@ -140,6 +150,8 @@ local function costs(s,entry,level,empty_count,lang)
         add("arcane_scrap",({1,5,15})[tier])
         add("container_scrap",5)
         add(entry.essence,100*tier)
+    elseif entry.tierCosts then
+        for _,part in ipairs(entry.tierCosts[level+1] or {}) do add(part[1],part[2]) end
     else
         for _,part in ipairs(entry.cost) do add(part[1],part[2]*(level+1)) end
     end
@@ -216,6 +228,7 @@ local function description(s,entry,offset,lang)
     if entry.id=="perk_slots" then return (1+level)..(zh and " 个遗物插槽" or " relic sockets") end
     if level==0 then return zh and "未解锁" or "Locked" end
     if entry.tiers then return entry.tiers[level][zh and 1 or 2] end
+    if entry.tierEffects then return entry.tierEffects[level][zh and 1 or 2] end
     return entry.effect[zh and 1 or 2]..efficiency
 end
 

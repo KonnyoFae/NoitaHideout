@@ -2191,7 +2191,7 @@ local function testSpellRecipes(lang,sw,sh)
     for _,kind in ipairs({{"draw_many","多重施放","Multicast"},{"modifier","修正","Modifier"}}) do
         card.spellType=kind[1]
         render(model)
-        local full=lang=="zh" and kind[2].." → 法术仓库" or kind[3].." → Spell storage"
+        local full=lang=="zh" and kind[2].." -> 法术仓库" or kind[3].." -> Spell storage"
         assert(drawn[full] or tips[full],full)
     end
     local command,request=render(model,214)

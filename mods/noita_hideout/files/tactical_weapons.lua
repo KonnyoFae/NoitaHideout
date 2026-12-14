@@ -10,9 +10,14 @@ TW.bays = {"weaponPrimary", "weaponMulti", "weaponSupport"}
 TW.baySlots = {weaponPrimary = 7, weaponMulti = 8, weaponSupport = 9}
 TW.slotToBay = {[7] = "weaponPrimary", [8] = "weaponMulti", [9] = "weaponSupport"}
 
--- Reserved for future multi-class primary weapon line.
+-- Multi-class customizable primary weapons (Gunsmith line, bay slot 7).
+local primaryWeapons = NHPrimaryWeapons or dofile("mods/noita_hideout/files/primary_weapons.lua")
 TW.primaryOrder = {}
 TW.primaryTypes = {}
+for _, k in ipairs(primaryWeapons.order) do
+    TW.primaryOrder[#TW.primaryOrder + 1] = k
+    TW.primaryTypes[k] = true
+end
 
 -- Multi-role weapons (firearms, bow, battle staff, and katanas).
 TW.multiOrder = {
@@ -87,7 +92,11 @@ function TW.valid(item)
         local rounds = guns.rounds(item)
         return rounds ~= nil and rounds >= 1 and rounds <= guns.types[kind].capacity
     end
-    if TW.multiTypes[kind] or TW.primaryTypes[kind] then
+    if TW.primaryTypes[kind] then
+        local pw = NHPrimaryWeapons or dofile("mods/noita_hideout/files/primary_weapons.lua")
+        return pw.valid(item)
+    end
+    if TW.multiTypes[kind] then
         local firearms = NHFirearms or dofile("mods/noita_hideout/files/firearms.lua")
         if firearms.items[kind] and firearms.items[kind].magazine then
             return firearms.valid(item)

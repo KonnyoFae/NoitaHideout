@@ -1,0 +1,10 @@
+<Entity name="$nh_hideout_primary_sr" tags="wand,nh_primary_weapon,noita_hideout_primary_sr,teleportable_NOT">
+    <Base file="data/entities/base_item.xml">
+        <ItemComponent item_name="$nh_hideout_primary_sr" ui_description="$nh_hideout_primary_sr_desc" ui_sprite="mods/noita_hideout/files/items/primary_sr.png" preferred_inventory="QUICK" always_use_item_name_in_ui="1" uses_remaining="-2" />
+        <SpriteComponent image_file="mods/noita_hideout/files/items/primary_sr.png" has_special_scale="1" special_scale_x="0.18" special_scale_y="0.18" offset_x="29" offset_y="32" z_index="0.595" />
+    </Base>
+    <VariableStorageComponent _tags="nh_magazine" name="primary_sr" value_int="5" value_float="0" />
+    <VariableStorageComponent _tags="nh_primary_gene" name="nh_primary_gene" value_string="0|0|0|0|||" value_bool="0" />
+    <AbilityComponent use_gun_script="0" click_to_use="0" ui_name="$nh_hideout_primary_sr" sprite_file="mods/noita_hideout/files/items/primary_sr.png" mana="5" mana_max="5" mana_charge_speed="0" rotate_in_hand="1" throw_as_item="0" />
+    <HotspotComponent _tags="shoot_pos" offset.x="12.1" offset.y="-1.8" />
+</Entity>

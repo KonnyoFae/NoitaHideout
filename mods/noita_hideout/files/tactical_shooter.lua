@@ -40,11 +40,11 @@ function S.decayBloom()
     return bloom
 end
 
--- Poses a tactical firearm / bow / battle_staff at player_arm_r "hand" hotspot
--- and returns aim vector + exact world muzzle coordinates.
-function S.poseFirearm(player, gun, kind)
+-- Poses a tactical firearm / bow / battle_staff / primary weapon at player_arm_r "hand" hotspot
+-- and returns aim vector + exact world muzzle coordinates (+ optional recoil pitch & axial kick).
+function S.poseFirearm(player, gun, kind, poseOpts)
     if not player or not gun or not EntityGetIsAlive(gun) then return end
-    if NHFirearms then
+    if NHFirearms and not (NHPrimaryWeapons and NHPrimaryWeapons.chassis[kind]) then
         if kind == "battle_staff" then
             NHFirearms.repairStaff(gun, player)
         else
@@ -69,10 +69,42 @@ function S.poseFirearm(player, gun, kind)
         dx, dy = (facing and facing < 0) and -1 or 1, 0
     end
     local flip = dx < 0 and -1 or 1
-    local angle = math.atan2(dy, dx)
-    local sprite = EntityGetFirstComponentIncludingDisabled(gun, "SpriteComponent", "enabled_in_hand")
+    local baseAngle = math.atan2(dy, dx)
+    local pitchRad = poseOpts and poseOpts.pitchRad or 0
+    local kickPx = poseOpts and poseOpts.kickPx or 0
+    local angle = baseAngle + pitchRad
+    local pdx, pdy = math.cos(angle), math.sin(angle)
+    local gx = hx - pdx * kickPx
+    local gy = hy - pdy * kickPx
+
+    local sprites
+    if EntityGetComponentIncludingDisabled then
+        sprites = EntityGetComponentIncludingDisabled(gun, "SpriteComponent", "enabled_in_hand")
+    end
+    if not sprites or #sprites == 0 then
+        local one = EntityGetFirstComponentIncludingDisabled(gun, "SpriteComponent", "enabled_in_hand")
+        sprites = one and { one } or {}
+    end
     if EntityHasTag(gun, "nh_tactical_held") then
-        if sprite then
+        local isPrimary = EntityHasTag(gun, "nh_primary_weapon")
+        local armZ, bodyZ
+        if isPrimary then
+            if arm and EntityGetIsAlive(arm) then
+                local armSp = EntityGetFirstComponentIncludingDisabled(arm, "SpriteComponent")
+                armZ = armSp and ComponentGetValue2(armSp, "z_index")
+            end
+            local bodySp = EntityGetFirstComponentIncludingDisabled(player, "SpriteComponent", "character")
+            bodyZ = bodySp and ComponentGetValue2(bodySp, "z_index")
+        end
+        local primaryIdx, primaryCount = 0, 0
+        if isPrimary then
+            for _, sprite in ipairs(sprites) do
+                if ComponentHasTag and ComponentHasTag(sprite, "nh_primary_layer") then
+                    primaryCount = primaryCount + 1
+                end
+            end
+        end
+        for _, sprite in ipairs(sprites) do
             ComponentSetValue2(sprite, "update_transform", true)
             ComponentSetValue2(sprite, "update_transform_rotation", true)
             if not ComponentGetValue2(sprite, "has_special_scale") then
@@ -83,15 +115,28 @@ function S.poseFirearm(player, gun, kind)
             local absY = math.abs(ComponentGetValue2(sprite, "special_scale_y") or 1)
             if absY < 0.001 then absY = 1 end
             ComponentSetValue2(sprite, "special_scale_y", absY * flip)
+            if isPrimary and primaryCount > 0 and ComponentHasTag and ComponentHasTag(sprite, "nh_primary_layer") then
+                primaryIdx = primaryIdx + 1
+                -- Keep all layered weapon sprites strictly BEHIND player_arm_r (hand in front!)
+                -- and strictly IN FRONT OF player body, preserving exact back-to-front layer order.
+                local baseArm = type(armZ) == "number" and armZ or 0.59
+                local rawGap = (type(bodyZ) == "number" and bodyZ > baseArm) and (bodyZ - baseArm) or 0.01
+                local gap = math.min(0.02, rawGap)
+                local step = (gap * 0.70) / math.max(1, primaryCount)
+                local layerZ = baseArm + gap * 0.85 - (primaryIdx - 1) * step
+                ComponentSetValue2(sprite, "z_index", layerZ)
+            end
         end
-        EntitySetTransform(gun, hx, hy, angle, 1, 1)
-        EntityApplyTransform(gun, hx, hy, angle, 1, 1)
+        EntitySetTransform(gun, gx, gy, angle, 1, 1)
+        EntityApplyTransform(gun, gx, gy, angle, 1, 1)
     else
-        EntityApplyTransform(gun, hx, hy, angle, 1, flip)
-        if sprite and ComponentGetValue2(sprite, "has_special_scale") then
-            local sy = ComponentGetValue2(sprite, "special_scale_y")
-            if sy and sy * flip < 0 then
-                ComponentSetValue2(sprite, "special_scale_y", -sy)
+        EntityApplyTransform(gun, gx, gy, angle, 1, flip)
+        for _, sprite in ipairs(sprites) do
+            if ComponentGetValue2(sprite, "has_special_scale") then
+                local sy = ComponentGetValue2(sprite, "special_scale_y")
+                if sy and sy * flip < 0 then
+                    ComponentSetValue2(sprite, "special_scale_y", -sy)
+                end
             end
         end
     end
@@ -104,9 +149,9 @@ function S.poseFirearm(player, gun, kind)
             forward, side = ox, oy
         end
     end
-    local tipX = hx + dx * forward - dy * (side * flip)
-    local tipY = hy + dy * forward + dx * (side * flip)
-    return dx, dy, tipX, tipY, distance
+    local tipX = gx + pdx * forward - pdy * (side * flip)
+    local tipY = gy + pdy * forward + pdx * (side * flip)
+    return dx, dy, tipX, tipY, distance, hx, hy
 end
 
 local function attachGuidance(proj, trajectory, mode)

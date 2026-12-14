@@ -6,7 +6,7 @@ mod_settings = {
     {
         id = "ew_rescue_mode",
         ui_name = "EW 联机救援方式（房主） / EW rescue mode (host)",
-        ui_description = "重启联机后全房生效。增援模式下死亡后直接等待空投；原生模式下由队友击败替身复活。\nApplies to the lobby on restart. Wait for a drop pod in reinforcement mode, or defeat the Notplayer to revive in EW mode.",
+        ui_description = "重启联机后全房生效。增援模式下死亡后直接等待空投，原生模式下由队友击败替身复活。\nApplies to the lobby on restart. Wait for a drop pod in reinforcement mode, or defeat the Notplayer to revive in EW mode.",
         value_default = "pod",
         values = {{"pod","呼叫增援 / Call Reinforcements"},{"native","EW 原生救援 / EW revival"}},
         scope = MOD_SETTING_SCOPE_RUNTIME_RESTART,
@@ -36,7 +36,7 @@ mod_settings = {
     {
         category_id = "development",
         ui_name = "开发与测试 / Development and testing",
-        ui_description = "测试入口默认隐藏；开启不会重置已有存档。 / Test tools are hidden by default; enabling them does not reset your save.",
+        ui_description = "测试入口默认隐藏，开启不会重置已有存档。 / Test tools are hidden by default; enabling them does not reset your save.",
         foldable = true,
         _folded = true,
         settings = {

@@ -738,7 +738,7 @@ local function scan(player,project,pay,report)
             local zh=GameTextGet and (GameTextGet("$nh_hideout_locale")=="zh" or GameTextGet("$current_language")=="简体中文" or GameTextGet("$current_language")=="完全汉化")
             if GamePrintImportant then
                 if zh then GamePrintImportant("空投集装箱已着陆",def.zh.." · 靠近按 E 启动解锁！")
-                else GamePrintImportant("Supply container landed",def.en.." — press E to unlock!") end
+                else GamePrintImportant("Supply container landed",def.en.." - press E to unlock!") end
             end
         elseif entity then
             EntityKill(entity)

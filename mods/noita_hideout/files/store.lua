@@ -15,6 +15,7 @@ NHFirearms=dofile("mods/noita_hideout/files/firearms.lua")
 NHKatanas=dofile("mods/noita_hideout/files/katanas.lua")
 NHBackpacks=dofile("mods/noita_hideout/files/backpacks.lua")
 NHGuns=dofile("mods/noita_hideout/files/guns.lua")
+NHPrimaryWeapons=dofile("mods/noita_hideout/files/primary_weapons.lua")
 NHTacticalWeapons=dofile("mods/noita_hideout/files/tactical_weapons.lua")
 NHDeathDrop=dofile("mods/noita_hideout/files/death_drop.lua")
 NHShields=dofile("mods/noita_hideout/files/shields.lua")
@@ -163,6 +164,7 @@ for _,kind in ipairs(NHFirearms.order) do
     NHStore.itemCategories[kind]=NHFirearms.items[kind].magazine and "wand" or "equipment"
 end
 for _,kind in ipairs(NHKatanas.order) do NHStore.itemCategories[kind]=NHKatanas.types[kind].warehouseCategory or "wand" end
+for _,kind in ipairs(NHPrimaryWeapons.order) do NHStore.itemCategories[kind]="wand" end
 function NHStore.category(kind)
     return NHStore.itemCategories[kind] or "supplies"
 end
@@ -185,7 +187,8 @@ function NHStore.organizeWarehouse(s,request)
     for i,row in ipairs(s.warehouse) do
         local item=row.item
         if NHStore.category(item.kind)==category then
-            local variant=item.card and item.card.id or item.variant or item.subtype or item.species or item.relic or item.name
+            local variant=item.card and item.card.id or item.variant or item.subtype or item.species or item.relic
+                or (item.build and NHPrimaryWeapons.encodeGene(item.build)) or item.name
             collect(row,item.kind,variant,item.tier,row.slot or i)
         end
     end
@@ -375,7 +378,9 @@ local function validate(s)
     progression.validate(s,whole)
     NHFarm.validate(s,whole)
     local function validateConsumable(item)
-        if NHKatanas.types[item.kind] then
+        if NHPrimaryWeapons.chassis[item.kind] then
+            assert(NHPrimaryWeapons.valid(item),"Invalid primary weapon")
+        elseif NHKatanas.types[item.kind] then
             assert(NHKatanas.valid(item),"Invalid katana")
         elseif NHFirearms.items[item.kind] then
             assert(NHFirearms.valid(item),"Invalid firearm equipment")
@@ -1676,6 +1681,9 @@ function NHStore.backpackRiskValue(s)
                 total=total+NHVitalPickups.sellValue(item)
             elseif stormSellValues[item.kind] then
                 total=total+stormSellValues[item.kind]*(NHStormProducts.count(item.count) or 1)
+            elseif NHPrimaryWeapons and NHPrimaryWeapons.chassis[item.kind] then
+                local q=NHPrimaryWeapons.salvageQuote(item)
+                if q then total=total+math.max(0,(q.sellValue or 0)-(q.goldFee or 0)) end
             elseif NHStore.supplyTrade then
                 local q=NHStore.supplyTrade.quote(item)
                 if q and q.allGold then total=total+q.allGold end
@@ -2033,6 +2041,9 @@ function NHStore.salvage(state,request)
         for resource,amount in pairs(yields) do state.resources[resource]=(state.resources[resource] or 0)+amount end
         return true
     end
+    if NHPrimaryWeapons.chassis[row.item.kind] and (mode==nil or mode=="primary" or mode=="scrap") then
+        return NHStore.salvagePrimary(state,request)
+    end
     if row.item.kind=="potion" and (mode==nil or mode=="scrap" or mode=="store_contents") then
         local yields,nextProgress,_,bonus=NHStore.containerSalvageYields(state,row.item,mode)
         if not yields then
@@ -2132,4 +2143,51 @@ function NHStore.craft(state,id)
     local changed,done=NHStore.advanceProduction(state,{run=state.runSerial,
         orderId=state.order.id,progress=state.order.required})
     return changed and done
+end
+
+-- Gunsmith procedural primary weapon forging (instant atomic deduction & delivery).
+function NHStore.craftPrimary(state,request)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    if type(request)~="table" or not NHPrimaryWeapons.chassis[request.kind] then
+        return false,"Unknown primary weapon chassis."
+    end
+    local stationLv=NHStore.level(state,"grenade")
+    if stationLv<1 then return false,"Facility is locked." end
+    local build=NHPrimaryWeapons.normalizeBuild(request.build)
+    local okBuild,buildErr=NHPrimaryWeapons.canBuildAtLevel(build,stationLv)
+    if not okBuild then return false,buildErr end
+    local resCost=NHPrimaryWeapons.buildCost(request.kind,build)
+    for k,qty in pairs(resCost or {}) do
+        if (state.resources[k] or 0)<qty then return false,"Not enough workshop resources." end
+    end
+    local slot=NHStore.freeSlot(state,"warehouse",nil,request.kind)
+    if not slot then return false,"Product storage is full." end
+    if state.nextItemId>=max_safe_integer then return false,"Item ID limit reached." end
+    NHStore.deductStock(state.resources,resCost)
+    local item=NHPrimaryWeapons.item(request.kind,build)
+    stockItem(state,slot,item)
+    return true,slot,item
+end
+
+-- Lossless primary weapon salvage gated by Salvage Bench (5% material sell-value gold fee -> 100% refund).
+function NHStore.salvagePrimary(state,request)
+    if NHStore.level(state,"salvage")==0 then return false,"Facility is locked." end
+    if type(request)~="table" or not NHPrimaryWeapons.chassis[request.kind] then
+        return false,"Unsupported salvage item."
+    end
+    local index=NHStore.slotIndex(state,"warehouse",request.slot,request.kind)
+    local row=index and state.warehouse[index]
+    if not row or row.id~=request.id or row.item.kind~=request.kind then return false,"Inventory slot changed." end
+    if request.revision~=nil and request.revision~=state.revision then return false,"Inventory slot changed." end
+    local quote=NHPrimaryWeapons.salvageQuote(row.item)
+    if not quote then return false,"Unsupported salvage item." end
+    if state.bankGold<quote.goldFee then return false,"Not enough stored gold." end
+    if not NHStore.canReceiveSalvage(state,quote.resources) then return false,"Resource storage is full." end
+    local paid,payErr=NHStore.spendGold(state,quote.goldFee)
+    if not paid then return false,payErr end
+    table.remove(state.warehouse,index)
+    for resource,amount in pairs(quote.resources) do
+        state.resources[resource]=(state.resources[resource] or 0)+amount
+    end
+    return true,quote
 end

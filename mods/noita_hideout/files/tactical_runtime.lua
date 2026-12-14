@@ -181,6 +181,7 @@ function M.destroyHeld(player)
         end
     end
     if NHProducts and NHProducts.resetMount then NHProducts.resetMount() end
+    if NHPrimaryCombat and NHPrimaryCombat.clear then NHPrimaryCombat.clear(owner) end
     clearHeldMetadata()
     shooter.reset()
 end
@@ -205,6 +206,24 @@ local function mirrorEntityToRow(entity, row, kind)
                 item.count = 1
                 return true, false
             end
+        end
+        return false, false
+    end
+    if TW.isPrimaryWeapon(kind) then
+        local mag = EntityGetFirstComponentIncludingDisabled(entity, "VariableStorageComponent", "nh_magazine")
+        if mag then
+            local rounds = ComponentGetValue2(mag, "value_int")
+            local carry = ComponentGetValue2(mag, "value_float")
+            local changed = false
+            if type(rounds) == "number" and rounds >= 0 and item.rounds ~= rounds then
+                item.rounds = rounds
+                changed = true
+            end
+            if type(carry) == "number" and carry >= 0 and (item.ammoCarry or 0) ~= carry then
+                item.ammoCarry = carry
+                changed = true
+            end
+            return changed, false
         end
         return false, false
     end
@@ -442,6 +461,7 @@ function M.exitMode(state, player)
     bay = nil
     captured = nil
     M.destroyHeld(player)
+    if NHPrimaryCombat and NHPrimaryCombat.reset then NHPrimaryCombat.reset(player) end
     M.restoreVanillaGuards()
     if player and not wasBlocked then lockVanillaActiveItem(player) end
     M.restoreVanillaHand(player)
@@ -457,6 +477,7 @@ end
 function M.suspendForPause(state, player)
     if state and player then M.syncLiveToState(state, player) end
     M.destroyHeld(player)
+    if NHPrimaryCombat and NHPrimaryCombat.reset then NHPrimaryCombat.reset(player) end
     M.restoreVanillaGuards()
     if player and not wasBlocked then lockVanillaActiveItem(player) end
     M.restoreVanillaHand(player)
@@ -475,6 +496,7 @@ function M.reset(player)
     pendingNotice = nil
     dirty = false
     M.destroyHeld(player)
+    if NHPrimaryCombat and NHPrimaryCombat.reset then NHPrimaryCombat.reset(player) end
     M.restoreVanillaGuards()
     M.restoreVanillaHand(player)
     vanillaHandsHidden = false
@@ -684,8 +706,12 @@ local function prepareTacticalEntity(entity)
     if ability and EntitySetComponentIsEnabled then
         EntitySetComponentIsEnabled(entity, ability, false)
     end
-    local sprite = EntityGetFirstComponentIncludingDisabled(entity, "SpriteComponent", "enabled_in_hand")
-    if sprite then
+    local sprites = EntityGetComponentIncludingDisabled and EntityGetComponentIncludingDisabled(entity, "SpriteComponent", "enabled_in_hand")
+    if not sprites or #sprites == 0 then
+        local one = EntityGetFirstComponentIncludingDisabled(entity, "SpriteComponent", "enabled_in_hand")
+        sprites = one and { one } or {}
+    end
+    for _, sprite in ipairs(sprites) do
         ComponentSetValue2(sprite, "update_transform", true)
         ComponentSetValue2(sprite, "update_transform_rotation", true)
         if EntityHasTag(entity, "nh_katana") then
@@ -713,7 +739,7 @@ function M.syncHeld(state, player, blocked)
     local row = state[bay]
     local kind = row.item.kind
     local epoch = row.epoch or 0
-    local cfg = row.item.configured or ""
+    local cfg = row.item.configured or (row.item.build and NHPrimaryWeapons and NHPrimaryWeapons.encodeGene(row.item.build) or "")
 
     local needsRebuild = not alive(held)
         or heldOwner ~= player
@@ -825,17 +851,24 @@ function M.view(state, player, ammoView, katanaView)
         local item = row and row.item or nil
         local kind = item and item.kind or nil
         local meta = TW.bayMeta[bayField]
-        local icon, maxRounds, rounds, remaining
+        local icon, maxRounds, rounds, remaining, build
         if kind then
+            local primary = NHPrimaryWeapons and NHPrimaryWeapons.chassis[kind]
             local gun = NHGuns and NHGuns.types[kind]
             local firearm = NHFirearms and NHFirearms.items[kind]
             local katana = NHKatanas and NHKatanas.types[kind]
-            icon = (gun and (gun.displaySprite or item.icon))
+            icon = (primary and primary.icon)
+                or (gun and (gun.displaySprite or item.icon))
                 or (firearm and firearm.icon)
                 or (katana and katana.icon)
                 or (NHProducts and NHProducts.icons[kind])
                 or item.icon
-            if gun then
+            if primary then
+                local st = NHPrimaryWeapons.stats(kind, item.build)
+                rounds = item.rounds or 0
+                maxRounds = st.magazine
+                build = item.build
+            elseif gun then
                 remaining = item.remaining or 0
                 maxRounds = gun.capacity
             elseif firearm and firearm.magazine then
@@ -858,9 +891,10 @@ function M.view(state, player, ammoView, katanaView)
             en = meta.en,
             shortZh = meta.shortZh,
             shortEn = meta.shortEn,
-            reserved = bayField == "weaponPrimary" and not kind,
+            reserved = false,
             active = active and bay == bayField,
             kind = kind,
+            build = build,
             family = TW.family(kind),
             icon = icon,
             rounds = rounds,
@@ -881,6 +915,7 @@ function M.view(state, player, ammoView, katanaView)
         bloom = shooter.bloom(),
         slots = slots,
         ammo = ammoView,
+        primary = ammoView and ammoView.primary or nil,
         katana = katanaView,
         supportRemaining = activeKind and TW.isSupportWeapon(activeKind) and activeRow.item.remaining or nil,
         supportCapacity = activeKind and TW.isSupportWeapon(activeKind) and NHGuns.types[activeKind].capacity or nil,

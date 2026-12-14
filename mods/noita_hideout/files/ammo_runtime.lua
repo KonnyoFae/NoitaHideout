@@ -1,4 +1,5 @@
 local mastery=dofile("mods/noita_hideout/files/weapon_mastery.lua")
+local primaryCombat=NHPrimaryCombat or dofile("mods/noita_hideout/files/primary_combat.lua")
 local R={}
 local catalog=(NHFirearms and NHFirearms.modes.catalog) or dofile("mods/noita_hideout/files/weapons/catalog.lua")
 local controllers={}
@@ -39,8 +40,9 @@ function R.bind(s)
     if GlobalsGetValue(targetKey,"")~=key then GlobalsSetValue(targetKey,key) end
 end
 
-function R.reset()
+function R.reset(player)
     clearHeld()
+    if primaryCombat then primaryCombat.reset(player) end
     R.bind(nil)
 end
 
@@ -88,6 +90,11 @@ end
 
 function R.update(s,player,commit,input)
     local gun=activeWeapon(player,input)
+    if gun and EntityHasTag(gun,"nh_primary_weapon") then
+        clearHeld()
+        return primaryCombat.update(s,player,gun,commit,input),nil
+    end
+    if primaryCombat then primaryCombat.clear(player) end
     local blade=gun and EntityHasTag(gun,"nh_katana") and NHKatanas.types[NHKatanas.kind(gun)]
     if blade and not blade.magazine then blade=nil end
     if not gun or (not blade and not EntityHasTag(gun,"nh_firearm")) then

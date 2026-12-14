@@ -19,7 +19,7 @@ function M.describe(health,lang)
     elseif ratio>=0.8 then
         result.attention=true
         result.title=tr("个人档案空间偏紧","Personal save is nearing capacity")
-        detail[#detail+1]=tr("可取出仓库物品腾出空间；接近上限时先备份存档。","Withdraw stored items to free space; back up the save as it approaches the limit.")
+        detail[#detail+1]=tr("可取出仓库物品腾出空间，接近上限时先备份存档。","Withdraw stored items to free space; back up the save as it approaches the limit.")
     else
         result.title=tr("最近一次存档检查通过","Latest save check passed")
     end

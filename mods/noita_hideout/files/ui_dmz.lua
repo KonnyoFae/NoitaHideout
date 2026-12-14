@@ -25,6 +25,15 @@ function M.rect(gui, id, x, y, w, h, r, g, b, alpha, z)
     GuiImage(gui, id, x, y, M.pixel, alpha or 1, w, h)
 end
 
+function M.border(gui, baseId, x, y, w, h, r, g, b, alpha, z)
+    if w <= 2 or h <= 2 then return end
+    local a = alpha or 0.85
+    M.rect(gui, baseId,     x,         y,         w, 1,     r, g, b, a, z)
+    M.rect(gui, baseId + 1, x,         y + h - 1, w, 1,     r, g, b, a, z)
+    M.rect(gui, baseId + 2, x,         y + 1,     1, h - 2, r, g, b, a, z)
+    M.rect(gui, baseId + 3, x + w - 1, y + 1,     1, h - 2, r, g, b, a, z)
+end
+
 -- Renders a translucent dark-glass nine-piece panel with an optional 1px tactical accent stripe at top.
 function M.panel(gui, id, x, y, w, h, alpha, accent, z)
     GuiZSetForNextWidget(gui, z or -79)

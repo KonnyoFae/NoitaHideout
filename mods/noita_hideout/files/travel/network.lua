@@ -163,8 +163,19 @@ local function register(id)
 end
 
 -- Check the head, shoulders and feet on both sides of a standing player.
-local function landingAt(x,y,up,down)
-    local hit,_,floor=RaytracePlatforms(x,y-up,x,y+down)
+-- Probes from a low air point first (avoiding indoor ceilings) before trying `y - up`
+-- (catching uphill terrain slopes).
+local function probeFloorAt(x,y,up,down,checkFn)
+    local sx,sy=checkFn(x,y-4,y+down)
+    if sx then return sx,sy end
+    if up>4 then
+        sx,sy=checkFn(x,y-up,y+down)
+        if sx then return sx,sy end
+    end
+end
+
+local function strictFloorCheck(x,startY,endY)
+    local hit,_,floor=RaytracePlatforms(x,startY,x,endY)
     if not hit or not floor then return end
     for side=-4,4,2 do
         if RaytraceSurfacesAndLiquiform(x+side,floor-20,x+side,floor-1)
@@ -172,21 +183,85 @@ local function landingAt(x,y,up,down)
     end
     return x,floor-6
 end
-local function landing(x,y)
-    for _,dx in ipairs({0,10,-10,20,-20,32,-32}) do
-        local sx,sy=landingAt(x+dx,y,8,48)
+
+-- Tolerates natural terrain slopes (+/-4px across shoulder width) and shallow <=4px
+-- surface liquids/powders (storm rain, blood, snow) while strictly rejecting solid walls
+-- and deep liquid pools.
+local function relaxedFloorCheck(x,startY,endY)
+    local hit,_,floor=RaytracePlatforms(x,startY,x,endY)
+    if not hit or not floor then return end
+    local solidRay=RaytraceSurfaces or RaytraceSurfacesAndLiquiform
+    local minFloor=floor
+    local floors={}
+    for side=-4,4,2 do
+        local sHit,_,fSide=RaytracePlatforms(x+side,floor-4,x+side,floor+5)
+        if not sHit or not fSide or math.abs(fSide-floor)>4 then return end
+        floors[side]=fSide
+        if fSide<minFloor then minFloor=fSide end
+    end
+    for side=-4,4,2 do
+        local fSide=floors[side]
+        if solidRay(x+side,minFloor-18,x+side,fSide-1) then return end
+        if RaytraceSurfacesAndLiquiform(x+side,minFloor-18,x+side,minFloor-5) then return end
+    end
+    return x,minFloor-6
+end
+
+local function landingAt(x,y,up,down,relaxed)
+    local sx,sy=probeFloorAt(x,y,up,down,strictFloorCheck)
+    if sx then return sx,sy end
+    if relaxed then return probeFloorAt(x,y,up,down,relaxedFloorCheck) end
+end
+
+local function landing(x,y,relaxed)
+    local offsets={0,10,-10,20,-20,32,-32}
+    for _,dx in ipairs(offsets) do
+        local sx,sy=landingAt(x+dx,y,8,48,false)
         if sx then return sx,sy end
     end
+    if relaxed then
+        for _,dx in ipairs(offsets) do
+            local sx,sy=landingAt(x+dx,y,20,56,true)
+            if sx then return sx,sy end
+        end
+    end
 end
-local function nearbyLanding(x,y,radius)
-    -- Deep End's entrance can be a steep slope. The only level foothold may
-    -- lie between the seven ordinary samples, or slightly above the console.
+
+local function nearbyLanding(x,y,radius,relaxed)
+    -- Steep slopes or broken ground may hide the only standable foothold
+    -- between the seven ordinary samples, or slightly uphill from the console.
     for dx=0,radius do
-        local sx,sy=landingAt(x+dx,y,32,64)
+        local sx,sy=landingAt(x+dx,y,32,64,false)
         if sx then return sx,sy end
         if dx>0 then
-            sx,sy=landingAt(x-dx,y,32,64)
+            sx,sy=landingAt(x-dx,y,32,64,false)
             if sx then return sx,sy end
+        end
+    end
+    if relaxed then
+        for dx=0,radius do
+            local sx,sy=landingAt(x+dx,y,32,64,true)
+            if sx then return sx,sy end
+            if dx>0 then
+                sx,sy=landingAt(x-dx,y,32,64,true)
+                if sx then return sx,sy end
+            end
+        end
+    end
+end
+
+-- Safe fallback strictly for placing a hovering return portal beside a living player
+-- when surrounding terrain is steep, flooded, or tightly enclosed.
+local function portalAnchorNear(x,y,side)
+    local solidRay=RaytraceSurfaces or RaytraceSurfacesAndLiquiform
+    for _,dx in ipairs({side*20,-side*20,side*12,-side*12,0}) do
+        local cx=x+dx
+        if DoesWorldExistAt(cx-8,y-14,cx+8,y+12)
+            and not solidRay(cx-3,y-10,cx+3,y-2)
+            and not solidRay(cx+3,y-10,cx-3,y-2) then
+            local hit,_,floor=RaytracePlatforms(cx,y-4,cx,y+24)
+            local gy=(hit and floor and not solidRay(cx,floor-12,cx,floor-2)) and (floor-6) or y
+            return cx,gy
         end
     end
 end
@@ -366,12 +441,25 @@ local function transit(player,data,frame)
         if deepReturn then
             if terminal and (frame%15==0 or frame>=deadline)
                 and DoesWorldExistAt(tx-85,ty-33,tx+85,ty+69) then
-                sx,sy=landing(tx+12,ty)
-                if not sx then sx,sy=nearbyLanding(tx,ty,80) end
+                sx,sy=landing(tx+12,ty,true)
+                if not sx then sx,sy=nearbyLanding(tx,ty,80,true) end
+            end
+        elseif inbound then
+            sx,sy=landing(tx,ty,true)
+            if not sx then
+                -- Mothership infirmary is already verified solid-decked by ensureCabin;
+                -- tolerate spilled liquids/powders on the deck if solid headroom is clear.
+                local solidRay=RaytraceSurfaces or RaytraceSurfacesAndLiquiform
+                local hit,_,floor=RaytracePlatforms(tx,ty-4,tx,ty+24)
+                if hit and floor and not solidRay(tx-3,floor-18,tx-3,floor-2)
+                    and not solidRay(tx+3,floor-18,tx+3,floor-2) then
+                    sx,sy=tx,floor-6
+                end
             end
         else
             if outbound(kind) then tx=tx+12 end
-            sx,sy=landing(tx,ty)
+            sx,sy=landing(tx,ty,true)
+            if not sx and outbound(kind) then sx,sy=nearbyLanding(tx,ty,48,true) end
         end
         if sx then
             move(player,sx,sy)
@@ -433,9 +521,14 @@ local function returnGate(player,terminal)
     local x,y=EntityGetTransform(player)
     local tx=EntityGetTransform(terminal)
     local side=x<tx and -1 or 1
-    local gx,gy=landing(x+side*27,y)
-    if not gx then gx,gy=landing(x-side*27,y) end
-    if not gx and cabin.deep and EntityHasTag(terminal,"nh_home_terminal") then gx,gy=nearbyLanding(x,y,40) end
+    -- Prefer clean dry level ground 27px aside, then tolerate natural slopes / thin rain puddles,
+    -- then scan nearby ground, and finally anchor near the living player if enclosed/flooded.
+    local gx,gy=landing(x+side*27,y,false)
+    if not gx then gx,gy=landing(x-side*27,y,false) end
+    if not gx then gx,gy=landing(x+side*27,y,true) end
+    if not gx then gx,gy=landing(x-side*27,y,true) end
+    if not gx then gx,gy=nearbyLanding(x,y,44,true) end
+    if not gx then gx,gy=portalAnchorNear(x,y,side) end
     if not gx then say("blocked"); return end
     openGate(gx,gy-3,"ship",infirmaryX,infirmaryY,near(x,y,gx,gy-3,12))
 end
