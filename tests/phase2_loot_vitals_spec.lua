@@ -223,7 +223,7 @@ local function makePlayer(x, y, hp, maxHp, maxHpCap)
 end
 
 -- === 1. Industrial Goods Catalog, Zero-Arbitrage & Disk Assets ===
-assert(#NHIndustrialGoods.order == 18, "Expected 18 industrial goods")
+assert(#NHIndustrialGoods.order == 32, "Expected 32 loot/industrial goods")
 assert(NHIndustrialGoods.stackLimit == 20, "Uniform stack limit must be 20")
 for _, id in ipairs(NHIndustrialGoods.order) do
     local def = NHIndustrialGoods.types[id]

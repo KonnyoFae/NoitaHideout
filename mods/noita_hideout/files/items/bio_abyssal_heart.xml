@@ -1,0 +1,10 @@
+<Entity name="深渊巨兽心脏" tags="noita_hideout_bio_abyssal_heart,nh_industrial_good,item_pickup,item_physics,teleportable_NOT">
+    <Base file="mods/noita_hideout/files/items/base.xml">
+        <PhysicsImageShapeComponent image_file="mods/noita_hideout/files/items/ind_collider.png" />
+        <SpriteComponent image_file="mods/noita_hideout/files/items/bio_abyssal_heart.png" offset_x="12" offset_y="12" has_special_scale="1" special_scale_x="0.6667" special_scale_y="0.6667" />
+        <ItemComponent item_name="深渊巨兽心脏" uses_remaining="1" ui_sprite="mods/noita_hideout/files/items/bio_abyssal_heart.png" ui_description="战利品（史诗）· 可出售换金或拆解为炼金基质与奥术物质。" />
+        <UIInfoComponent name="深渊巨兽心脏" />
+        <AbilityComponent ui_name="深渊巨兽心脏" />
+    </Base>
+    <LuaComponent script_item_picked_up="mods/noita_hideout/files/bag_pickup.lua" execute_every_n_frame="-1" />
+</Entity>

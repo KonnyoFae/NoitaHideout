@@ -1,0 +1,10 @@
+<Entity name="碎裂符文石片" tags="noita_hideout_arc_rune_shard,nh_industrial_good,item_pickup,item_physics,teleportable_NOT">
+    <Base file="mods/noita_hideout/files/items/base.xml">
+        <PhysicsImageShapeComponent image_file="mods/noita_hideout/files/items/ind_collider.png" />
+        <SpriteComponent image_file="mods/noita_hideout/files/items/arc_rune_shard.png" offset_x="12" offset_y="12" has_special_scale="1" special_scale_x="0.6667" special_scale_y="0.6667" />
+        <ItemComponent item_name="碎裂符文石片" uses_remaining="1" ui_sprite="mods/noita_hideout/files/items/arc_rune_shard.png" ui_description="战利品（普通）· 可出售换金或拆解为陶瓷与活性。" />
+        <UIInfoComponent name="碎裂符文石片" />
+        <AbilityComponent ui_name="碎裂符文石片" />
+    </Base>
+    <LuaComponent script_item_picked_up="mods/noita_hideout/files/bag_pickup.lua" execute_every_n_frame="-1" />
+</Entity>

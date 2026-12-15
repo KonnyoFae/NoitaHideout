@@ -37,6 +37,7 @@ define("toolbox", "工业工具箱", "Industrial toolbox", 3, 2, { 0.92, 0.56, 0
     metaMats = { "mat_metametal", "mat_metaceramic" },
     metaRange = { 1, 2 },
     indRarities = { 1, 1, 1, 2, 2, 3 },
+    lootPool = "industrial",
     supplyChance = 20,
     supplies = { "bandage", "medkit", "flare_gun", "magic_tube" },
 })
@@ -48,6 +49,7 @@ define("chem_crate", "化工材料箱", "Chemical crate", 3, 2, { 0.38, 0.84, 0.
     metaMats = { "container_scrap", "mat_metaceramic" },
     metaRange = { 1, 3 },
     indRarities = { 1, 2, 2, 2, 3, 3 },
+    lootPool = "chem",
     supplyChance = 18,
     supplies = { "bandage", "medkit", "field_surgery_kit" },
     injectorChance = 12,
@@ -61,6 +63,7 @@ define("med_case", "医疗应急箱", "Medical case", 3, 2, { 0.94, 0.38, 0.44 }
     metaMats = { "container_scrap" },
     metaRange = { 1, 2 },
     indRarities = { 1, 2, 2, 3 },
+    lootPool = "med",
     supplyChance = 55,
     supplies = { "medkit", "tactical_medkit", "field_surgery_kit", "tactical_surgery_kit", "bandage" },
     injectorChance = 32,
@@ -76,6 +79,7 @@ define("elec_cabinet", "电子机柜", "Electronics cabinet", 4, 2, { 0.36, 0.78
     metaMats = { "mat_metametal", "mat_metaceramic", "arcane_scrap" },
     metaRange = { 2, 5 },
     indRarities = { 2, 3, 3, 3, 4, 4, 5 },
+    lootPool = "industrial",
     supplyChance = 15,
     supplies = { "shield_charger", "improved_shield_charger", "ammo_pack", "improved_ammo_pack" },
     tarotChance = 12,
@@ -90,6 +94,7 @@ define("mil_safe", "军用保险箱", "Military safe", 4, 2, { 1.00, 0.82, 0.32 
     metaMats = { "mat_metametal", "mat_metaceramic", "arcane_scrap", "container_scrap" },
     metaRange = { 3, 7 },
     indRarities = { 3, 3, 4, 4, 4, 5, 5 },
+    lootPool = "industrial",
     supplyChance = 24,
     supplies = { "improved_shield_charger", "advanced_shield_charger", "improved_ammo_pack", "advanced_ammo_pack", "tactical_medkit", "advanced_medkit" },
     tarotChance = 10,
@@ -228,6 +233,136 @@ define("enemy_pack_3", "首领战备箱", "Boss tactical chest", 4, 2, { 1.00, 0
     minItems = 2,
 })
 
+-- Faction-themed auto-absorb combat supply variants (ammo rig refill & cross-cell shield repair).
+M.supplyVariants = {
+    default = {
+        zh = "散装弹药", en = "Loose ammo", flashZh = "弹", flashEn = "Am",
+        icon = "mods/noita_hideout/files/items/loose_ammo.png",
+        scrap = { "mat_metal", "mat_bioactive" },
+    },
+    robot_ammo = {
+        zh = "充能弹芯", en = "Power-cell ammo", flashZh = "芯", flashEn = "Cl",
+        icon = "mods/noita_hideout/files/items/robot_ammo.png",
+        scrap = { "mat_metal", "mat_ceramic" },
+    },
+    bio_ammo = {
+        zh = "烈性体液", en = "Volatile ichor", flashZh = "液", flashEn = "Ic",
+        icon = "mods/noita_hideout/files/items/bio_ammo.png",
+        scrap = { "mat_bioactive", "mat_resin" },
+    },
+    mage_ammo = {
+        zh = "浓缩魔尘", en = "Arcane dust", flashZh = "尘", flashEn = "Du",
+        icon = "mods/noita_hideout/files/items/mage_ammo.png",
+        scrap = { "mat_resin", "mat_ceramic" },
+    },
+    battery_default = {
+        zh = "废旧电池", en = "Used battery", flashZh = "盾", flashEn = "Sh",
+        icon = "mods/noita_hideout/files/items/used_battery.png",
+        scrap = { "mat_ceramic", "mat_metal" },
+    },
+    robot_battery = {
+        zh = "高能电容芯", en = "Capacitor core", flashZh = "盾", flashEn = "Sh",
+        icon = "mods/noita_hideout/files/items/robot_battery.png",
+        scrap = { "mat_ceramic", "mat_metal" },
+    },
+    bio_battery = {
+        zh = "活性甲壳", en = "Living carapace", flashZh = "甲", flashEn = "Cp",
+        icon = "mods/noita_hideout/files/items/bio_battery.png",
+        scrap = { "mat_resin", "mat_bioactive" },
+    },
+    mage_battery = {
+        zh = "残余魔晶", en = "Mana crystal", flashZh = "晶", flashEn = "Cr",
+        icon = "mods/noita_hideout/files/items/mage_battery.png",
+        scrap = { "mat_ceramic", "mat_resin" },
+    },
+}
+
+function M.supplyVariantInfo(slotType, variant)
+    local key = variant
+    if not key or not M.supplyVariants[key] then
+        key = (slotType == "used_battery") and "battery_default" or "default"
+    end
+    return M.supplyVariants[key]
+end
+
+-- Phase 3 Faction Loot Pool Overrides for enemy_pack_1 / 2 / 3.
+M.factions = {
+    bio = {
+        accent = { 0.42, 0.90, 0.46 },
+        titles = {
+            enemy_pack_1 = { "生物遗骸", "Creature remains" },
+            enemy_pack_2 = { "异兽甲壳囊", "Elite carapace pod" },
+            enemy_pack_3 = { "巨兽生机核", "Leviathan bio-core" },
+        },
+        ammoVariant = "bio_ammo", ammoMult = 1.0,
+        batteryVariant = "bio_battery", batteryMult = 1.0,
+        stdMats = { "mat_bioactive", "mat_resin" },
+        metaMats = { "container_scrap", "arcane_scrap" },
+        supplies = { "bandage", "medkit", "tactical_medkit", "field_surgery_kit" },
+        injectors = { "healing", "quick_heal", "haste" },
+        lootPool = "bio",
+        primaryChance = 0,
+    },
+    hiisi = {
+        accent = { 0.80, 0.84, 0.48 },
+        titles = {
+            enemy_pack_1 = { "席西战备包", "Hiisi field pack" },
+            enemy_pack_2 = { "席西突击背囊", "Hiisi assault rucksack" },
+            enemy_pack_3 = { "席西首领战备箱", "Hiisi commander chest" },
+        },
+        ammoVariant = "default", ammoMult = 1.35,
+        batteryVariant = "battery_default", batteryMult = 0.85,
+        stdMats = { "mat_metal", "mat_bioactive", "mat_resin" },
+        metaMats = { "mat_metametal", "arcane_scrap" },
+        supplies = { "ammo_pack", "improved_ammo_pack", "bandage", "medkit", "tactical_medkit", "flare_gun", "supply_pack" },
+        lootPool = "hiisi",
+        primaryBonus = 3,
+    },
+    robot = {
+        accent = { 0.34, 0.82, 1.00 },
+        titles = {
+            enemy_pack_1 = { "机械残骸", "Automaton salvage" },
+            enemy_pack_2 = { "军用机兵核心箱", "Automaton core crate" },
+            enemy_pack_3 = { "首领反应堆舱", "Boss reactor vault" },
+        },
+        ammoVariant = "robot_ammo", ammoMult = 1.0,
+        batteryVariant = "robot_battery", batteryMult = 1.35, batteryChanceBonus = 20,
+        stdMats = { "mat_metal", "mat_ceramic" },
+        metaMats = { "mat_metametal", "mat_metaceramic" },
+        supplies = { "shield_charger", "improved_shield_charger", "advanced_shield_charger", "ammo_pack", "improved_ammo_pack" },
+        injectors = { "shield", "regen_mana" },
+        lootPool = "robot",
+    },
+    mage = {
+        accent = { 0.78, 0.52, 1.00 },
+        titles = {
+            enemy_pack_1 = { "奥术法囊", "Arcane satchel" },
+            enemy_pack_2 = { "秘法典籍匣", "Arcane reliquary" },
+            enemy_pack_3 = { "大法师奥术金匣", "Archmage vault chest" },
+        },
+        ammoVariant = "mage_ammo", ammoMult = 0.90,
+        batteryVariant = "mage_battery", batteryMult = 1.10,
+        stdMats = { "mat_ceramic", "mat_resin" },
+        metaMats = { "arcane_scrap", "container_scrap" },
+        metaChanceBonus = 15,
+        supplies = { "magic_tube", "shield_charger", "improved_shield_charger", "field_surgery_kit" },
+        injectors = { "healing", "regen_mana", "shield", "fire", "frost", "haste" },
+        injectorChanceBonus = 14,
+        tarotChanceBonus = 8,
+        lootPool = "mage",
+        primaryChance = 0,
+    },
+}
+
+function M.displayMeta(kind, faction)
+    local def = M.types[kind] or M.types.toolbox
+    local f = def.isEnemyPack and faction and M.factions[faction]
+    if f and f.titles and f.titles[def.id] then
+        return f.titles[def.id][1], f.titles[def.id][2], f.accent or def.accent
+    end
+    return def.zh, def.en, def.accent
+end
+
 local function revealFramesFor(rarity)
     local r = NHIndustrialGoods and NHIndustrialGoods.rarities[rarity]
     return r and r.revealFrames or 15
@@ -293,46 +428,68 @@ end
 function M.generate(kind, seedBase, qualityBoost, faction)
     local def = M.types[kind] or M.types.toolbox
     local p = def.profile
+    local fOv = (def.isEnemyPack and faction and M.factions[faction]) or nil
     local roll = makeRoller(seedBase)
     local boost = qualityBoost or 0
     local slots = {}
 
-    -- 0) Rapid auto-absorb combat supplies (loose_ammo & used_battery) for enemy loot packs
-    if p.looseAmmo and roll(1, 100) <= p.looseAmmo.chance then
-        local count = roll(p.looseAmmo.slots[1], p.looseAmmo.slots[2])
-        local totalPts = roll(p.looseAmmo.range[1], p.looseAmmo.range[2]) + boost * 10
-        local left = totalPts
-        for si = 1, count do
-            if #slots >= def.capacity or left <= 0 then break end
-            local amt = (si == count) and left or math.max(1, math.floor(left / (count - si + 1)))
-            left = left - amt
-            slots[#slots + 1] = {
-                type = "loose_ammo",
-                amount = amt,
-                remaining = amt,
-                rarity = 1,
-                revealFrames = 9,
-                revealed = false,
-                taken = false,
-            }
+    local stdMats = (fOv and fOv.stdMats) or p.stdMats
+    local metaMats = (fOv and fOv.metaMats) or p.metaMats
+    local metaChance = (p.metaChance or 0) + ((fOv and fOv.metaChanceBonus) or 0)
+    local supplies = (fOv and fOv.supplies) or p.supplies
+    local injectors = (fOv and fOv.injectors) or p.injectors
+    local injectorChance = (p.injectorChance or 0) + ((fOv and fOv.injectorChanceBonus) or 0)
+    local tarotChance = (p.tarotChance or 0) + ((fOv and fOv.tarotChanceBonus) or 0)
+    local lootPool = (fOv and fOv.lootPool) or p.lootPool
+
+    -- 0) Rapid auto-absorb combat supplies (faction-themed loose_ammo & used_battery)
+    if p.looseAmmo then
+        local aChance = math.min(100, p.looseAmmo.chance + ((fOv and fOv.ammoChanceBonus) or 0))
+        if roll(1, 100) <= aChance then
+            local count = roll(p.looseAmmo.slots[1], p.looseAmmo.slots[2])
+            local rawPts = roll(p.looseAmmo.range[1], p.looseAmmo.range[2]) + boost * 10
+            local totalPts = math.max(1, math.floor(rawPts * ((fOv and fOv.ammoMult) or 1.0) + 0.5))
+            local aVariant = (fOv and fOv.ammoVariant) or "default"
+            local left = totalPts
+            for si = 1, count do
+                if #slots >= def.capacity or left <= 0 then break end
+                local amt = (si == count) and left or math.max(1, math.floor(left / (count - si + 1)))
+                left = left - amt
+                slots[#slots + 1] = {
+                    type = "loose_ammo",
+                    variant = aVariant ~= "default" and aVariant or nil,
+                    amount = amt,
+                    remaining = amt,
+                    rarity = 1,
+                    revealFrames = 9,
+                    revealed = false,
+                    taken = false,
+                }
+            end
         end
     end
-    if p.usedBattery and roll(1, 100) <= p.usedBattery.chance then
-        local count = roll(p.usedBattery.slots[1], p.usedBattery.slots[2])
-        local cellUnits = (NHShields and NHShields.cell) or 60000
-        for _ = 1, count do
-            if #slots >= def.capacity then break end
-            local centi = roll(p.usedBattery.range[1], p.usedBattery.range[2]) + boost * 15
-            local units = math.max(1, math.floor(centi * cellUnits / 100 + 0.5))
-            slots[#slots + 1] = {
-                type = "used_battery",
-                amount = units,
-                remaining = units,
-                rarity = 2,
-                revealFrames = 9,
-                revealed = false,
-                taken = false,
-            }
+    if p.usedBattery then
+        local bChance = math.min(100, p.usedBattery.chance + ((fOv and fOv.batteryChanceBonus) or 0))
+        if roll(1, 100) <= bChance then
+            local count = roll(p.usedBattery.slots[1], p.usedBattery.slots[2])
+            local cellUnits = (NHShields and NHShields.cell) or 60000
+            local bVariant = (fOv and fOv.batteryVariant) or "battery_default"
+            local bMult = (fOv and fOv.batteryMult) or 1.0
+            for _ = 1, count do
+                if #slots >= def.capacity then break end
+                local centi = roll(p.usedBattery.range[1], p.usedBattery.range[2]) + boost * 15
+                local units = math.max(1, math.floor(centi * bMult * cellUnits / 100 + 0.5))
+                slots[#slots + 1] = {
+                    type = "used_battery",
+                    variant = bVariant ~= "battery_default" and bVariant or nil,
+                    amount = units,
+                    remaining = units,
+                    rarity = 2,
+                    revealFrames = 9,
+                    revealed = false,
+                    taken = false,
+                }
+            end
         end
     end
 
@@ -350,9 +507,9 @@ function M.generate(kind, seedBase, qualityBoost, faction)
 
     -- 1) Material package slots (physical inside container, auto-absorbed into fieldMaterials on reveal!)
     for _ = 1, matCount do
-        local isMeta = roll(1, 100) <= math.min(95, (p.metaChance or 0) + boost * 15)
-        if isMeta and p.metaMats and #p.metaMats > 0 then
-            local matKey = p.metaMats[roll(1, #p.metaMats)]
+        local isMeta = roll(1, 100) <= math.min(95, metaChance + boost * 15)
+        if isMeta and metaMats and #metaMats > 0 then
+            local matKey = metaMats[roll(1, #metaMats)]
             local amt = roll(p.metaRange[1], p.metaRange[2]) + boost
             slots[#slots + 1] = {
                 type = "material",
@@ -365,7 +522,7 @@ function M.generate(kind, seedBase, qualityBoost, faction)
                 taken = false,
             }
         else
-            local matKey = p.stdMats[roll(1, #p.stdMats)]
+            local matKey = stdMats[roll(1, #stdMats)]
             local amt = roll(p.stdRange[1], p.stdRange[2]) + boost * 8
             slots[#slots + 1] = {
                 type = "material",
@@ -383,8 +540,9 @@ function M.generate(kind, seedBase, qualityBoost, faction)
     -- 2) Physical Loot / Supply / Collectible item slots
     local redSpawned = false
     local primaryQueued = false
-    if p.primaryChance and NHPrimaryWeapons and NHPrimaryWeapons.generateLoot then
-        local pChance = math.min(20, p.primaryChance + (boost > 0 and (p.primaryBoostChance or 0) or 0))
+    local basePrimary = (fOv and fOv.primaryChance ~= nil) and fOv.primaryChance or (p.primaryChance or 0)
+    if basePrimary > 0 and NHPrimaryWeapons and NHPrimaryWeapons.generateLoot then
+        local pChance = math.min(20, basePrimary + ((fOv and fOv.primaryBonus) or 0) + (boost > 0 and (p.primaryBoostChance or 0) or 0))
         primaryQueued = roll(1, 100) <= pChance
     end
     local function primaryRng() return (roll(1, 1000000) - 1) / 1000000 end
@@ -413,7 +571,7 @@ function M.generate(kind, seedBase, qualityBoost, faction)
             item = NHVitalPickups.itemRecord(vk)
             rarity = 5
         end
-        if not item and p.tarotChance and roll(1, 100) <= p.tarotChance and NHTarot and NHCompanions then
+        if not item and tarotChance > 0 and roll(1, 100) <= tarotChance and NHTarot and NHCompanions then
             local sp = NHTarot.order[roll(1, #NHTarot.order)]
             item = NHCompanions.withCount({ species = sp, remaining = NHCompanions.cardCapacity(sp) }, 1)
             rarity = 4
@@ -428,23 +586,25 @@ function M.generate(kind, seedBase, qualityBoost, faction)
             item = makeSupplyItem(bk)
             rarity = makeItemRarity(item)
         end
-        if not item and p.injectorChance and roll(1, 100) <= p.injectorChance and NHInjectors then
-            local sub = p.injectors[roll(1, #p.injectors)]
+        if not item and injectorChance > 0 and injectors and #injectors > 0 and roll(1, 100) <= injectorChance and NHInjectors then
+            local sub = injectors[roll(1, #injectors)]
             local idef = NHInjectors.get(sub)
             if idef then
                 item = { kind = "dose", subtype = sub, remaining = NHStore.doseDurability, count = 1, icon = idef.icon }
                 rarity = 3
             end
         end
-        if not item and p.supplyChance and roll(1, 100) <= p.supplyChance and p.supplies and #p.supplies > 0 then
-            local sk = p.supplies[roll(1, #p.supplies)]
+        if not item and p.supplyChance and roll(1, 100) <= p.supplyChance and supplies and #supplies > 0 then
+            local sk = supplies[roll(1, #supplies)]
             item = makeSupplyItem(sk)
             rarity = makeItemRarity(item)
         end
         if not item and NHIndustrialGoods then
             local tier = p.indRarities[roll(1, #p.indRarities)]
             tier = math.min(5, tier + (boost > 0 and roll(1, 100) <= 35 and 1 or 0))
-            local pool = NHIndustrialGoods.byRarity[tier]
+            local pool = (NHIndustrialGoods.poolFor and lootPool)
+                and NHIndustrialGoods.poolFor(lootPool, tier)
+                or NHIndustrialGoods.byRarity[tier]
             if pool and #pool > 0 then
                 local ik = pool[roll(1, #pool)]
                 local qty = tier <= 2 and roll(1, 3) or (tier == 3 and roll(1, 2) or 1)
@@ -491,6 +651,9 @@ function M.validate(s, whole)
             assert(type(slot) == "table" and (slot.type == "material" or slot.type == "item" or slot.type == "loose_ammo" or slot.type == "used_battery"), "Invalid loot container slot")
             assert(whole(slot.rarity or 1) and (slot.rarity or 1) >= 1 and (slot.rarity or 1) <= 6, "Invalid loot rarity")
             assert(whole(slot.revealFrames or 15) and (slot.revealFrames or 15) >= 1, "Invalid loot reveal duration")
+            if slot.variant ~= nil then
+                assert(type(slot.variant) == "string" and M.supplyVariants[slot.variant] ~= nil, "Invalid supply slot variant")
+            end
             if slot.type == "material" then
                 assert(NHMaterials and NHMaterials.types[slot.matKey] ~= nil and whole(slot.amount) and whole(slot.remaining), "Invalid material loot slot")
             elseif slot.type == "loose_ammo" or slot.type == "used_battery" then
@@ -692,17 +855,19 @@ end
 
 local function scrapLooseAmmo(draft, slot)
     local orig = slot.remaining or 0
-    if orig <= 0 then slot.taken = true; return 0, 0, 0 end
-    local metalNeed = math.max(1, math.floor(orig / 10))
-    local bioNeed = math.max(1, math.floor(orig / 12))
-    local accM, accB = 0, 0
+    local vInfo = M.supplyVariantInfo("loose_ammo", slot.variant)
+    local m1, m2 = vInfo.scrap[1] or "mat_metal", vInfo.scrap[2] or "mat_bioactive"
+    if orig <= 0 then slot.taken = true; return 0, 0, 0, m1, m2 end
+    local need1 = math.max(1, math.floor(orig / 10))
+    local need2 = math.max(1, math.floor(orig / 12))
+    local acc1, acc2 = 0, 0
     if NHMaterials and NHMaterials.addField then
-        accM = NHMaterials.addField(draft, "mat_metal", metalNeed)
-        accB = NHMaterials.addField(draft, "mat_bioactive", bioNeed)
+        acc1 = NHMaterials.addField(draft, m1, need1)
+        acc2 = NHMaterials.addField(draft, m2, need2)
     end
     slot.remaining = 0
     slot.taken = true
-    return orig, accM, accB
+    return orig, acc1, acc2, m1, m2
 end
 
 local function absorbUsedBattery(draft, slot)
@@ -733,18 +898,20 @@ end
 
 local function scrapUsedBattery(draft, slot)
     local orig = slot.remaining or 0
-    if orig <= 0 then slot.taken = true; return 0, 0, 0 end
+    local vInfo = M.supplyVariantInfo("used_battery", slot.variant)
+    local m1, m2 = vInfo.scrap[1] or "mat_ceramic", vInfo.scrap[2] or "mat_metal"
+    if orig <= 0 then slot.taken = true; return 0, 0, 0, m1, m2 end
     local cell = (NHShields and NHShields.cell) or 60000
-    local cerNeed = math.max(1, math.floor(orig / (cell * 0.25) + 0.5))
-    local metNeed = math.max(1, math.floor(orig / (cell * 0.35) + 0.5))
-    local accC, accM = 0, 0
+    local need1 = math.max(1, math.floor(orig / (cell * 0.25) + 0.5))
+    local need2 = math.max(1, math.floor(orig / (cell * 0.35) + 0.5))
+    local acc1, acc2 = 0, 0
     if NHMaterials and NHMaterials.addField then
-        accC = NHMaterials.addField(draft, "mat_ceramic", cerNeed)
-        accM = NHMaterials.addField(draft, "mat_metal", metNeed)
+        acc1 = NHMaterials.addField(draft, m1, need1)
+        acc2 = NHMaterials.addField(draft, m2, need2)
     end
     slot.remaining = 0
     slot.taken = true
-    return orig, accC, accM
+    return orig, acc1, acc2, m1, m2
 end
 
 -- Commits revealing slot `slotIndex` of container `cid`.
@@ -771,6 +938,7 @@ function M.commitReveal(draft, info, slotIndex)
         local accepted, overflow = absorbLooseAmmo(draft, slot)
         return true, {
             kind = "loose_ammo",
+            variant = slot.variant,
             accepted = accepted,
             overflow = overflow,
             hasRig = draft.gearRig ~= nil,
@@ -781,6 +949,7 @@ function M.commitReveal(draft, info, slotIndex)
         local accepted, overflow, sh = absorbUsedBattery(draft, slot)
         return true, {
             kind = "used_battery",
+            variant = slot.variant,
             accepted = accepted,
             overflow = overflow,
             hasShield = draft.gearShield ~= nil,
@@ -874,17 +1043,17 @@ function M.takeSlot(draft, info, slotIndex, preferredDest, preferredSlot)
     elseif slot.type == "loose_ammo" then
         local accepted, overflow = absorbLooseAmmo(draft, slot)
         if accepted > 0 then
-            return true, { kind = "loose_ammo", accepted = accepted, overflow = overflow, emptied = finalizeIfEmptied(draft, info, rec) }
+            return true, { kind = "loose_ammo", variant = slot.variant, accepted = accepted, overflow = overflow, emptied = finalizeIfEmptied(draft, info, rec) }
         end
-        local scrapped, accM, accB = scrapLooseAmmo(draft, slot)
-        return true, { kind = "loose_ammo_scrap", scrapped = scrapped, metal = accM, bio = accB, emptied = finalizeIfEmptied(draft, info, rec) }
+        local scrapped, acc1, acc2, m1, m2 = scrapLooseAmmo(draft, slot)
+        return true, { kind = "loose_ammo_scrap", variant = slot.variant, scrapped = scrapped, metal = acc1, bio = acc2, mat1 = m1, qty1 = acc1, mat2 = m2, qty2 = acc2, emptied = finalizeIfEmptied(draft, info, rec) }
     elseif slot.type == "used_battery" then
         local accepted, overflow, sh = absorbUsedBattery(draft, slot)
         if accepted > 0 then
-            return true, { kind = "used_battery", accepted = accepted, overflow = overflow, shield = sh, emptied = finalizeIfEmptied(draft, info, rec) }
+            return true, { kind = "used_battery", variant = slot.variant, accepted = accepted, overflow = overflow, shield = sh, emptied = finalizeIfEmptied(draft, info, rec) }
         end
-        local scrapped, accC, accM = scrapUsedBattery(draft, slot)
-        return true, { kind = "used_battery_scrap", scrapped = scrapped, ceramic = accC, metal = accM, emptied = finalizeIfEmptied(draft, info, rec) }
+        local scrapped, acc1, acc2, m1, m2 = scrapUsedBattery(draft, slot)
+        return true, { kind = "used_battery_scrap", variant = slot.variant, scrapped = scrapped, ceramic = acc1, metal = acc2, mat1 = m1, qty1 = acc1, mat2 = m2, qty2 = acc2, emptied = finalizeIfEmptied(draft, info, rec) }
     end
     local ok, destOrErr, destSlot = storeLootItem(draft, slot.item, preferredDest, preferredSlot)
     if not ok then return false, destOrErr end
@@ -913,9 +1082,9 @@ function M.lootAll(draft, info)
                     movedItems = movedItems + 1
                 end
                 if not slot.taken and slot.remaining > 0 then
-                    local _, accM, accB = scrapLooseAmmo(draft, slot)
-                    if accM > 0 then matTotals.mat_metal = (matTotals.mat_metal or 0) + accM end
-                    if accB > 0 then matTotals.mat_bioactive = (matTotals.mat_bioactive or 0) + accB end
+                    local _, acc1, acc2, m1, m2 = scrapLooseAmmo(draft, slot)
+                    if acc1 > 0 then matTotals[m1] = (matTotals[m1] or 0) + acc1 end
+                    if acc2 > 0 then matTotals[m2] = (matTotals[m2] or 0) + acc2 end
                     movedItems = movedItems + 1
                 end
             elseif slot.type == "used_battery" then
@@ -925,9 +1094,9 @@ function M.lootAll(draft, info)
                     if sh then shieldEv = sh end
                 end
                 if not slot.taken and slot.remaining > 0 then
-                    local _, accC, accM = scrapUsedBattery(draft, slot)
-                    if accC > 0 then matTotals.mat_ceramic = (matTotals.mat_ceramic or 0) + accC end
-                    if accM > 0 then matTotals.mat_metal = (matTotals.mat_metal or 0) + accM end
+                    local _, acc1, acc2, m1, m2 = scrapUsedBattery(draft, slot)
+                    if acc1 > 0 then matTotals[m1] = (matTotals[m1] or 0) + acc1 end
+                    if acc2 > 0 then matTotals[m2] = (matTotals[m2] or 0) + acc2 end
                     movedItems = movedItems + 1
                 end
             else

@@ -43,7 +43,9 @@ function death(damage_type, message, responsible, drop_items)
     local isBoss = drops.isBoss(mob, maxHp)
     local pack, tarot, red = drops.rollPack(maxHp, isBoss, bonus, sample, rerolls)
     if pack then
-        local ent = EntityLoad(files .. "loot_containers/" .. pack .. ".xml", x, y - 3)
+        local faction = drops.detectFaction(mob)
+        local visualSeed = math.floor(x) * 31 + math.floor(y) * 17 + mob + GameGetFrameNum()
+        local ent = EntityLoad(drops.packEntityFile(pack, faction, visualSeed), x, y - 3)
         if ent and ent ~= 0 then
             local seq = (GlobalsGetValue and (tonumber(GlobalsGetValue("nh_ep_seq", "0")) or 0) or 0) + 1
             if GlobalsSetValue then GlobalsSetValue("nh_ep_seq", tostring(seq)) end
@@ -53,7 +55,7 @@ function death(damage_type, message, responsible, drop_items)
             local meta = EntityGetFirstComponentIncludingDisabled(ent, "VariableStorageComponent", "nh_container_meta")
             if meta then ComponentSetValue2(meta, "value_string", cid) end
             local fComp = EntityGetFirstComponentIncludingDisabled(ent, "VariableStorageComponent", "nh_ep_faction")
-            if fComp then ComponentSetValue2(fComp, "value_string", drops.detectFaction(mob)) end
+            if fComp then ComponentSetValue2(fComp, "value_string", faction) end
             local vel = EntityGetFirstComponentIncludingDisabled(ent, "VelocityComponent", "nh_ep_vel")
             if vel then
                 local vx = ((math.floor(x) * 13 + mob * 7 + GameGetFrameNum()) % 31) - 15

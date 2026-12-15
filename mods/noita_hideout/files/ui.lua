@@ -36,7 +36,7 @@ local warehouse_tabs = {
     {id=80,key="materials",zh="物料",en="Materials",shortEn="Mats"},
     {id=82,key="essences",zh="精华",en="Essences",shortEn="Ess."},
     {id=83,key="collection",zh="藏品",en="Collection",shortEn="Cards"},
-    {id=84,key="industrial",zh="工业品",en="Industrial",shortZh="工业",shortEn="Ind."},
+    {id=84,key="industrial",zh="战利品",en="Loot",shortZh="战利",shortEn="Loot"},
 }
 local workshop_folded=true
 local travelSession
@@ -403,7 +403,7 @@ local function item_details(slot,model,tr)
             string.format("%s [%s] ×%d",tr(ind.zh,ind.en),tr(r.zh,r.en),count),
             string.format(tr("出售价 %d 金（整组 %d 金）","Sell %dg (stack %dg)"),ind.sellPrice,ind.sellPrice*count),
             tr("单件拆解：","Dismantles: ")..table.concat(parts,tr("、",", ")),
-            tr("单格上限 20 · 工业品库可出售或拆解","Stack limit 20 · Sell or dismantle in Industrial stash"),
+            tr("单格上限 20 · 战利品库可出售或拆解","Stack limit 20 - Sell or dismantle in Loot stash"),
         }
     end
     local vital=NHVitalPickups and NHVitalPickups.types[slot.kind]
@@ -513,7 +513,7 @@ local function item_details(slot,model,tr)
         local lines={tr(bag.zh,bag.en).." ×"..(slot.count or 1),tr("右键打开，奖励落在脚边","Right-click to open at your feet"),
             tr("必得 %d 金和一件物品","Always drops %d gold and one item"):format(bag.gold*10)}
         if chance.industrial and chance.industrial>0 then
-            lines[#lines+1]=tr("工业品 %d%% · 另附随机模组材料入仓","Industrial %d%% · Plus mod materials"):format(chance.industrial)
+            lines[#lines+1]=tr("战利品 %d%% · 另附随机模组材料入仓","Loot %d%% - Plus mod materials"):format(chance.industrial)
         end
         lines[#lines+1]=tr("食物 %d%% · 医疗 %d%%","Food %d%% · Medical %d%%"):format(chance.food,chance.medical)
         lines[#lines+1]=tr("工具 %d%% · 针剂 %d%%","Tool %d%% · Injector %d%%"):format(chance.tool,chance.dose)
@@ -1412,7 +1412,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         local def=NHIndustrialGoods.types[salvage.kind]
         local r=NHIndustrialGoods.rarities[def.rarity]
         local count=salvage.count or 1
-        label(body,tr("工业品处理","Industrial goods"),gold)
+        label(body,tr("战利品处理","Loot processing"),gold)
         scroll_body("salvage/ind/"..def.id,body+13,12)
         label(body+13,string.format("%s [%s] ×%d",tr(def.zh,def.en),tr(r.zh,r.en),count),r.color)
         local y=body+27
@@ -2533,10 +2533,10 @@ function NHUI._drawIndustrialSellAll(model, leftX, sortX, footerY, scale, tr, dr
     if GuiButton(gui, 7082, leftX, footerY, caption, btnScale) and totalGold > 0 and not dragActive then
         dispatch("industrial_trade", { mode = "sell_all" })
     end
-    GuiTooltip(gui, tr("一键出售全部工业品","Sell all industrial goods"),
+    GuiTooltip(gui, tr("一键出售全部战利品","Sell all loot"),
         totalGold > 0
-            and tr("出售工业品库中全部 %d 件物品，共入账 +%s 金。","Sell all %d industrial goods for +%s gold."):format(totalItems, NHUI._formatGold(totalGold))
-            or tr("工业品库当前为空。","No industrial goods in storage."))
+            and tr("出售战利品库中全部 %d 件物品，共入账 +%s 金。","Sell all %d loot items for +%s gold."):format(totalItems, NHUI._formatGold(totalGold))
+            or tr("战利品库当前为空。","No loot items in storage."))
 end
 
 -- Bottom-Right Extraction & Logistics Strip docked directly ABOVE the Storm Cycle Timer bar.
@@ -2873,10 +2873,11 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
                         dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, dmz.colors.accentGold, 0.78, -88)
                     end
                     if isHov and not source then
+                        local shint = sl.scrapHint or tr("金属与活性", "metal and bio")
                         hoverTip = {
                             string.format("%s x%d", sl.name, sl.remaining),
-                            tr("弹挂已满或未装备弹挂，余量暂留格内", "Ammo rig full or unequipped - spare ammo kept here"),
-                            tr("左键重试补充，或拆解为金属与活性材料以清包", "Click to retry refill or scrap into metal and bio"),
+                            tr("弹挂已满或未装备弹挂，余量暂留格内", "Ammo rig full or unequipped - spare kept here"),
+                            tr("左键重试补充，或拆解为%s材料以清包", "Click to retry refill or scrap into %s"):format(shint),
                         }
                         if not fresh and not drag and InputIsMouseButtonJustDown(1) then
                             dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
@@ -2891,10 +2892,11 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
                         dmz.highlight(gui, 7580 + i, cellX, cellY, qw * scale, qh * scale, dmz.colors.accentCyan, 0.78, -88)
                     end
                     if isHov and not source then
+                        local shint = sl.scrapHint or tr("陶瓷与金属", "ceramic and metal")
                         hoverTip = {
                             string.format("%s (%s %s)", sl.name, sl.cellsText or "0.40", tr("格盾", "cells")),
-                            tr("护盾已满或未装备护盾，余量暂留格内", "Shield full or unequipped - spare battery kept here"),
-                            tr("左键重试充能，或拆解为陶瓷与金属材料以清包", "Click to retry charge or scrap into ceramic and metal"),
+                            tr("护盾已满或未装备护盾，余量暂留格内", "Shield full or unequipped - spare kept here"),
+                            tr("左键重试充能，或拆解为%s材料以清包", "Click to retry charge or scrap into %s"):format(shint),
                         }
                         if not fresh and not drag and InputIsMouseButtonJustDown(1) then
                             dispatch("take_container_slot", { cid = lc.cid, slotIndex = i })
@@ -3444,7 +3446,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                     dismantle_mode=not dismantle_mode and warehouse_tab
                     salvage_target=nil
                 end
-                GuiTooltip(gui,caption,indTab and tr("左键出售单件工业品，按住 Shift 出售整组。右键可查看拆解选项。","Click to sell 1 industrial item, Shift-click for stack. Right-click to dismantle.")
+                GuiTooltip(gui,caption,indTab and tr("左键出售单件战利品，按住 Shift 出售整组。右键可查看拆解选项。","Click to sell 1 loot item, Shift-click for stack. Right-click to dismantle.")
                     or supplies and tr("左键出售普通消耗品，或将风暴产物转为资源。按住 Shift 处理整组。","Click to sell a supply or convert a storm product to resources. Hold Shift for the stack.")
                     or model.salvage_enabled and (wandTab and tr("左键拆解整杖和其中的法术。","Click to dismantle the wand and its spells.")
                         or spellTab and tr("左键提取整叠法术，失效法术也会被回收。","Click to extract a stack, including incompatible spells.")

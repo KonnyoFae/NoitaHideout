@@ -1923,13 +1923,25 @@ local function dispatch(player, action, index)
                     if infoRes.dest=="weaponPrimary" then
                         feedback(tr("已直接装备至 [1] 主武器槽。","Equipped into [1] Primary bay."))
                     elseif infoRes.kind=="loose_ammo" then
-                        feedback(tr("已补充备弹 +%d。","Refilled +%d ammo reserve."):format(infoRes.accepted or 0))
+                        local vi=NHLootContainers.supplyVariantInfo("loose_ammo",infoRes.variant)
+                        feedback(tr("已吸收%s，补充备弹 +%d。","Absorbed %s (+%d ammo reserve)."):format(tr(vi.zh,vi.en),infoRes.accepted or 0))
                     elseif infoRes.kind=="loose_ammo_scrap" then
-                        feedback(tr("多余散装弹药已拆解（金属 +%d、活性 +%d）。","Scrapped spare ammo (+%d metal, +%d bio)."):format(infoRes.metal or 0,infoRes.bio or 0))
+                        local vi=NHLootContainers.supplyVariantInfo("loose_ammo",infoRes.variant)
+                        local m1=NHMaterials.types[infoRes.mat1 or "mat_metal"]
+                        local m2=NHMaterials.types[infoRes.mat2 or "mat_bioactive"]
+                        feedback(tr("多余%s已拆解（%s +%d、%s +%d）。","Scrapped spare %s (+%d %s, +%d %s)."):format(
+                            tr(vi.zh,vi.en), m1 and tr(m1.zh,m1.en) or "", infoRes.qty1 or infoRes.metal or 0,
+                            m2 and tr(m2.zh,m2.en) or "", infoRes.qty2 or infoRes.bio or 0))
                     elseif infoRes.kind=="used_battery" then
-                        feedback(tr("废旧电池已充入 %.2f 格护盾。","Restored %.2f shield cells."):format((infoRes.accepted or 0)/(NHShields.cell or 60000)))
+                        local vi=NHLootContainers.supplyVariantInfo("used_battery",infoRes.variant)
+                        feedback(tr("已吸收%s，充入 %.2f 格护盾。","Absorbed %s (+%.2f shield cells)."):format(tr(vi.zh,vi.en),(infoRes.accepted or 0)/(NHShields.cell or 60000)))
                     elseif infoRes.kind=="used_battery_scrap" then
-                        feedback(tr("多余废旧电池已拆解（陶瓷 +%d、金属 +%d）。","Scrapped spare battery (+%d ceramic, +%d metal)."):format(infoRes.ceramic or 0,infoRes.metal or 0))
+                        local vi=NHLootContainers.supplyVariantInfo("used_battery",infoRes.variant)
+                        local m1=NHMaterials.types[infoRes.mat1 or "mat_ceramic"]
+                        local m2=NHMaterials.types[infoRes.mat2 or "mat_metal"]
+                        feedback(tr("多余%s已拆解（%s +%d、%s +%d）。","Scrapped spare %s (+%d %s, +%d %s)."):format(
+                            tr(vi.zh,vi.en), m1 and tr(m1.zh,m1.en) or "", infoRes.qty1 or infoRes.ceramic or 0,
+                            m2 and tr(m2.zh,m2.en) or "", infoRes.qty2 or infoRes.metal or 0))
                     else
                         status=""
                     end
@@ -3117,6 +3129,7 @@ function OnWorldPostUpdate()
     local nearLootInfo=NHLootContainers.observe(state,player)
     if nearLootInfo then
         local cdef=NHLootContainers.types[nearLootInfo.kind]
+        local lootTitleZh,lootTitleEn,lootAccent=NHLootContainers.displayMeta(nearLootInfo.kind,nearLootInfo.faction)
         if opened and case_open then
             if not (state.lootContainers and state.lootContainers[nearLootInfo.cid]) then
                 commit_edit(function(draft)
@@ -3148,19 +3161,21 @@ function OnWorldPostUpdate()
                             NHLootContainers.addFlash(nearLootInfo.cid,readySlot,tr("材料满","Full"),true)
                         end
                     elseif revRes.kind=="loose_ammo" then
+                        local vi=NHLootContainers.supplyVariantInfo("loose_ammo",revRes.variant)
                         if revRes.accepted>0 then
-                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,"+"..tostring(revRes.accepted)..tr("弹","Am"),revRes.overflow>0)
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,"+"..tostring(revRes.accepted)..tr(vi.flashZh,vi.flashEn),revRes.overflow>0)
                             if GamePlaySound then GamePlaySound("data/audio/Desktop/animals.bank","animals/shotgun_cock",px,py) end
                         else
                             NHLootContainers.addFlash(nearLootInfo.cid,readySlot,revRes.hasRig and tr("弹挂满","Full") or tr("无弹挂","No rig"),true)
                         end
                     elseif revRes.kind=="used_battery" then
+                        local vi=NHLootContainers.supplyVariantInfo("used_battery",revRes.variant)
                         if revRes.accepted>0 then
                             model.shield=shieldRuntime.sync(state,player)
                             if revRes.shield then
                                 NHShieldFeedback.emit(player,revRes.shield.full and "full_charge" or (revRes.shield.crossedCell and "cell_full" or "recharge_start"),revRes.shield)
                             end
-                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,string.format("+%.1f%s",revRes.accepted/(NHShields.cell or 60000),tr("盾","Sh")),revRes.overflow>0)
+                            NHLootContainers.addFlash(nearLootInfo.cid,readySlot,string.format("+%.1f%s",revRes.accepted/(NHShields.cell or 60000),tr(vi.flashZh,vi.flashEn)),revRes.overflow>0)
                         else
                             NHLootContainers.addFlash(nearLootInfo.cid,readySlot,revRes.hasShield and tr("护盾满","Full") or tr("无护盾","No shld"),true)
                         end
@@ -3198,14 +3213,22 @@ function OnWorldPostUpdate()
                         sv.remaining=sl.remaining
                         sv.capFull=sl.revealed and not sl.taken and sl.remaining>0
                     elseif sl.type=="loose_ammo" then
-                        sv.name=tr("散装弹药","Loose ammo")
-                        sv.icon="mods/noita_hideout/files/items/loose_ammo.png"
+                        local vi=NHLootContainers.supplyVariantInfo("loose_ammo",sl.variant)
+                        local m1=NHMaterials.types[vi.scrap[1] or "mat_metal"]
+                        local m2=NHMaterials.types[vi.scrap[2] or "mat_bioactive"]
+                        sv.name=tr(vi.zh,vi.en)
+                        sv.icon=vi.icon
+                        sv.scrapHint=(m1 and tr(m1.zh,m1.en) or "")..tr("与"," and ")..(m2 and tr(m2.zh,m2.en) or "")
                         sv.amount=sl.amount
                         sv.remaining=sl.remaining
                         sv.capFull=sl.revealed and not sl.taken and sl.remaining>0
                     elseif sl.type=="used_battery" then
-                        sv.name=tr("废旧电池","Used battery")
-                        sv.icon="mods/noita_hideout/files/items/used_battery.png"
+                        local vi=NHLootContainers.supplyVariantInfo("used_battery",sl.variant)
+                        local m1=NHMaterials.types[vi.scrap[1] or "mat_ceramic"]
+                        local m2=NHMaterials.types[vi.scrap[2] or "mat_metal"]
+                        sv.name=tr(vi.zh,vi.en)
+                        sv.icon=vi.icon
+                        sv.scrapHint=(m1 and tr(m1.zh,m1.en) or "")..tr("与"," and ")..(m2 and tr(m2.zh,m2.en) or "")
                         sv.amount=sl.amount
                         sv.remaining=sl.remaining
                         sv.cellsText=string.format("%.2f",(sl.remaining or 0)/(NHShields.cell or 60000))
@@ -3218,8 +3241,9 @@ function OnWorldPostUpdate()
                 model.nearLoot={
                     cid=nearLootInfo.cid,
                     kind=nearLootInfo.kind,
-                    name=tr(cdef.zh,cdef.en),
-                    accent=cdef.accent,
+                    faction=nearLootInfo.faction,
+                    name=tr(lootTitleZh,lootTitleEn),
+                    accent=lootAccent,
                     cols=cdef.cols,
                     rows=cdef.rows,
                     slots=slotViews,
@@ -3231,7 +3255,7 @@ function OnWorldPostUpdate()
             end
         else
             NHLootContainers.resetScan()
-            model.nearLoot={cid=nearLootInfo.cid,name=tr(cdef.zh,cdef.en),nearbyCount=nearLootInfo.nearbyCount or 1}
+            model.nearLoot={cid=nearLootInfo.cid,name=tr(lootTitleZh,lootTitleEn),nearbyCount=nearLootInfo.nearbyCount or 1}
         end
     else
         NHLootContainers.resetScan()

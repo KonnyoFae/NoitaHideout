@@ -5,6 +5,7 @@
 local M = {
     order = {},
     byRarity = { {}, {}, {}, {}, {} },
+    byPool = {},
     types = {},
     stackLimit = 20,
     rarities = {
@@ -19,8 +20,9 @@ local M = {
 
 local itemRoot = "mods/noita_hideout/files/items/"
 
-local function define(id, rarity, zh, en, sellPrice, dismantle)
+local function define(id, rarity, zh, en, sellPrice, dismantle, pools)
     local r = M.rarities[rarity]
+    local poolList = pools or { "industrial" }
     local def = {
         id = id,
         kind = id,
@@ -31,41 +33,72 @@ local function define(id, rarity, zh, en, sellPrice, dismantle)
         en = en,
         sellPrice = sellPrice,
         dismantle = dismantle,
+        pools = poolList,
         icon = itemRoot .. id .. ".png",
         file = itemRoot .. id .. ".xml",
     }
     M.order[#M.order + 1] = id
     M.byRarity[rarity][#M.byRarity[rarity] + 1] = id
+    for _, p in ipairs(poolList) do
+        M.byPool[p] = M.byPool[p] or { {}, {}, {}, {}, {} }
+        M.byPool[p][rarity][#M.byPool[p][rarity] + 1] = id
+    end
     M.types[id] = def
 end
 
+-- === Original 18 Industrial / Hiisi / Robot / Arcane Tech Valuables ===
 -- T1 Common (White): 50 ~ 70g
-define("ind_gears",        1, "废旧齿轮组", "Scrap gear set",     50,  { mat_metal = 4 })
-define("ind_ceramic_tube", 1, "绝缘瓷管",   "Ceramic insulator",  60,  { mat_ceramic = 5 })
-define("ind_polymer_seal", 1, "密封聚合物", "Polymer seal",       60,  { mat_resin = 5 })
-define("ind_bio_catalyst", 1, "工业催化剂", "Bio catalyst",       70,  { mat_bioactive = 6 })
+define("ind_gears",        1, "废旧齿轮组", "Scrap gear set",     50,  { mat_metal = 4 },     { "industrial", "hiisi", "robot" })
+define("ind_ceramic_tube", 1, "绝缘瓷管",   "Ceramic insulator",  60,  { mat_ceramic = 5 },   { "industrial", "robot", "chem" })
+define("ind_polymer_seal", 1, "密封聚合物", "Polymer seal",       60,  { mat_resin = 5 },     { "industrial", "hiisi", "chem", "med" })
+define("ind_bio_catalyst", 1, "工业催化剂", "Bio catalyst",       70,  { mat_bioactive = 6 }, { "industrial", "hiisi", "chem", "med" })
 
 -- T2 Uncommon (Green): 160 ~ 220g
-define("ind_rangefinder",    2, "光学测距镜", "Optical rangefinder", 160, { mat_metal = 8, mat_ceramic = 6 })
-define("ind_capacitor_bank", 2, "战术电容组", "Tactical capacitor",  180, { mat_metal = 8, mat_resin = 8 })
-define("ind_cold_box",       2, "医用冷链盒", "Medical cold box",    200, { mat_bioactive = 10, mat_resin = 8 })
-define("ind_hydraulic_pump", 2, "希西液压泵", "Hiisi hydraulic pump",220, { mat_metal = 12, mat_ceramic = 8 })
+define("ind_rangefinder",    2, "光学测距镜", "Optical rangefinder", 160, { mat_metal = 8, mat_ceramic = 6 },  { "industrial", "hiisi", "robot" })
+define("ind_capacitor_bank", 2, "战术电容组", "Tactical capacitor",  180, { mat_metal = 8, mat_resin = 8 },    { "industrial", "robot", "hiisi" })
+define("ind_cold_box",       2, "医用冷链盒", "Medical cold box",    200, { mat_bioactive = 10, mat_resin = 8 },{ "industrial", "hiisi", "med", "chem" })
+define("ind_hydraulic_pump", 2, "希西液压泵", "Hiisi hydraulic pump",220, { mat_metal = 12, mat_ceramic = 8 }, { "industrial", "hiisi", "robot" })
 
 -- T3 Rare (Blue): 420 ~ 620g
-define("ind_data_disc",    3, "加密数据碟", "Encrypted data disc",  420, { mat_metametal = 1, mat_metal = 18 })
-define("ind_gyroscope",    3, "航空陀螺仪", "Aero gyroscope",       480, { mat_metaceramic = 1, mat_ceramic = 22 })
-define("ind_spectrometer", 3, "炼金光谱仪", "Alchemy spectrometer", 560, { container_scrap = 1, mat_resin = 25 })
-define("ind_mana_wafer",   3, "魔能微导片", "Mana micro-wafer",     620, { arcane_scrap = 1, mat_bioactive = 28 })
+define("ind_data_disc",    3, "加密数据碟", "Encrypted data disc",  420, { mat_metametal = 1, mat_metal = 18 },    { "industrial", "hiisi", "robot" })
+define("ind_gyroscope",    3, "航空陀螺仪", "Aero gyroscope",       480, { mat_metaceramic = 1, mat_ceramic = 22 },{ "industrial", "robot", "hiisi" })
+define("ind_spectrometer", 3, "炼金光谱仪", "Alchemy spectrometer", 560, { container_scrap = 1, mat_resin = 25 },  { "industrial", "chem", "mage", "robot" })
+define("ind_mana_wafer",   3, "魔能微导片", "Mana micro-wafer",     620, { arcane_scrap = 1, mat_bioactive = 28 }, { "industrial", "mage", "robot" })
 
 -- T4 Epic (Purple): 1,100 ~ 1,500g
-define("ind_quantum_oscillator", 4, "量子稳定晶振", "Quantum oscillator", 1100, { mat_metametal = 3, mat_metaceramic = 2 })
-define("ind_hiisi_cipher",       4, "希西机密密钥", "Hiisi cipher key",   1300, { mat_metametal = 3, arcane_scrap = 3 })
-define("ind_dark_relic_shard",   4, "暗金法器残片", "Dark relic shard",   1500, { arcane_scrap = 4, container_scrap = 3 })
+define("ind_quantum_oscillator", 4, "量子稳定晶振", "Quantum oscillator", 1100, { mat_metametal = 3, mat_metaceramic = 2 },  { "industrial", "robot" })
+define("ind_hiisi_cipher",       4, "希西机密密钥", "Hiisi cipher key",   1300, { mat_metametal = 3, arcane_scrap = 3 },     { "industrial", "hiisi" })
+define("ind_dark_relic_shard",   4, "暗金法器残片", "Dark relic shard",   1500, { arcane_scrap = 4, container_scrap = 3 },   { "industrial", "mage" })
 
 -- T5 Legendary (Gold): 2,800 ~ 4,600g
-define("ind_magnet_core",          5, "军用核磁核心", "Military NMR core",  2800, { mat_metametal = 7, mat_metaceramic = 6 })
-define("ind_alchemical_astrolabe", 5, "古代炼金星盘", "Ancient astrolabe",  3600, { arcane_scrap = 8, container_scrap = 8 })
-define("ind_imperial_chalice",     5, "帝国黄金圣杯", "Imperial gold chalice", 4600, { mat_metametal = 5, mat_metaceramic = 5, arcane_scrap = 5, container_scrap = 5 })
+define("ind_magnet_core",          5, "军用核磁核心", "Military NMR core",     2800, { mat_metametal = 7, mat_metaceramic = 6 },                          { "industrial", "robot", "hiisi" })
+define("ind_alchemical_astrolabe", 5, "古代炼金星盘", "Ancient astrolabe",     3600, { arcane_scrap = 8, container_scrap = 8 },                           { "industrial", "mage" })
+define("ind_imperial_chalice",     5, "帝国黄金圣杯", "Imperial gold chalice", 4600, { mat_metametal = 5, mat_metaceramic = 5, arcane_scrap = 5, container_scrap = 5 }, { "industrial", "hiisi", "mage" })
+
+-- === 8 Bio / Creature Faction Valuables (T1 -> T5) ===
+define("bio_chitin",           1, "异兽几丁质甲壳", "Creature chitin plate", 55,   { mat_resin = 3, mat_bioactive = 2 },                             { "bio" })
+define("bio_venom_sac",        1, "浓缩毒液腺体",   "Concentrated venom sac",65,   { mat_bioactive = 5 },                                            { "bio", "chem" })
+define("bio_amber_resin",      2, "共生琥珀胶囊",   "Symbiotic amber pod",   170,  { mat_resin = 10, mat_bioactive = 6 },                            { "bio", "chem" })
+define("bio_silk_gland",       2, "高韧蛛丝腺",     "Tensile silk gland",    190,  { mat_resin = 12, mat_bioactive = 6 },                            { "bio" })
+define("bio_mutagen_core",     3, "活性畸变菌核",   "Mutagenic fungal core", 480,  { container_scrap = 1, mat_bioactive = 22 },                      { "bio", "chem", "med" })
+define("bio_worm_fang",        3, "噬岩蠕虫尖牙",   "Rock-eater worm fang",  560,  { mat_metaceramic = 1, mat_resin = 24 },                          { "bio" })
+define("bio_abyssal_heart",    4, "深渊巨兽心脏",   "Abyssal beast heart",   1250, { container_scrap = 3, arcane_scrap = 2, mat_bioactive = 20 },    { "bio" })
+define("bio_primordial_pearl", 5, "太古生命结晶",   "Primordial life pearl", 3200, { container_scrap = 8, arcane_scrap = 6 },                        { "bio" })
+
+-- === 6 Mage / Arcane / Undead Faction Valuables (T1 -> T4) ===
+define("arc_rune_shard",       1, "碎裂符文石片",   "Cracked rune shard",    60,   { mat_ceramic = 4, mat_bioactive = 1 },                           { "mage" })
+define("arc_wax_seal",         1, "炼金封蜡卷轴",   "Sealed alchemy scroll", 65,   { mat_resin = 4, mat_ceramic = 2 },                               { "mage" })
+define("arc_focus_lens",       2, "聚魔棱镜",       "Arcane focus prism",    185,  { mat_ceramic = 10, mat_resin = 6 },                              { "mage" })
+define("arc_ectoplasm_vial",   2, "幽冥灵质瓶",     "Ectoplasm phial",       210,  { mat_bioactive = 10, mat_ceramic = 8 },                          { "mage", "chem" })
+define("arc_spell_grimoire",   3, "残破禁术典籍",   "Tattered grimoire",     540,  { arcane_scrap = 1, mat_resin = 24 },                             { "mage" })
+define("arc_soul_phylactery",  4, "秘法魂匣",       "Arcane phylactery",     1380, { arcane_scrap = 4, container_scrap = 2 },                        { "mage" })
+
+function M.poolFor(poolName, rarity)
+    local byR = poolName and M.byPool[poolName]
+    local list = byR and byR[rarity]
+    if list and #list > 0 then return list end
+    return M.byRarity[rarity] or {}
+end
 
 function M.count(n)
     if n == nil then return 1 end

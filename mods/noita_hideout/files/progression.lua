@@ -206,7 +206,7 @@ local function description(s,entry,offset,lang)
         local amount=NHStore.warehouseCapacity(s,entry.category)+offset*(is_bulk and 8 or 24)
         if is_bulk then return amount..(zh and " 种物料" or " material types") end
         if entry.category=="collection" then
-            return amount..(zh and (" 格（工业品库同步 %d 格）"):format(amount*2) or (" slots (industrial %d slots)"):format(amount*2))
+            return amount..(zh and (" 格（战利品库同步 %d 格）"):format(amount*2) or (" slots (loot %d slots)"):format(amount*2))
         end
         return amount..(zh and " 格" or " slots")
     end

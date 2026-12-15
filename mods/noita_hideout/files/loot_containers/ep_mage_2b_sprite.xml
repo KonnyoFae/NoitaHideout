@@ -1,0 +1,4 @@
+<Sprite filename="mods/noita_hideout/files/loot_containers/ep_mage_2b.png" offset_x="25" offset_y="53" default_animation="closed">
+    <RectAnimation name="closed" pos_x="0" pos_y="0" frame_width="50" frame_height="56" frame_count="1" frames_per_row="1" frame_wait="1" loop="1" />
+    <RectAnimation name="open" pos_x="50" pos_y="0" frame_width="50" frame_height="56" frame_count="1" frames_per_row="1" frame_wait="1" loop="1" />
+</Sprite>

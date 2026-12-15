@@ -1,0 +1,4 @@
+<Sprite filename="mods/noita_hideout/files/loot_containers/ep_robot_1b.png" offset_x="27" offset_y="65" default_animation="closed">
+    <RectAnimation name="closed" pos_x="0" pos_y="0" frame_width="55" frame_height="68" frame_count="1" frames_per_row="1" frame_wait="1" loop="1" />
+    <RectAnimation name="open" pos_x="55" pos_y="0" frame_width="55" frame_height="68" frame_count="1" frames_per_row="1" frame_wait="1" loop="1" />
+</Sprite>

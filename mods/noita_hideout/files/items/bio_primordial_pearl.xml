@@ -1,0 +1,10 @@
+<Entity name="太古生命结晶" tags="noita_hideout_bio_primordial_pearl,nh_industrial_good,item_pickup,item_physics,teleportable_NOT">
+    <Base file="mods/noita_hideout/files/items/base.xml">
+        <PhysicsImageShapeComponent image_file="mods/noita_hideout/files/items/ind_collider.png" />
+        <SpriteComponent image_file="mods/noita_hideout/files/items/bio_primordial_pearl.png" offset_x="12" offset_y="12" has_special_scale="1" special_scale_x="0.6667" special_scale_y="0.6667" />
+        <ItemComponent item_name="太古生命结晶" uses_remaining="1" ui_sprite="mods/noita_hideout/files/items/bio_primordial_pearl.png" ui_description="战利品（传奇）· 可出售换金或拆解为大量超材料。" />
+        <UIInfoComponent name="太古生命结晶" />
+        <AbilityComponent ui_name="太古生命结晶" />
+    </Base>
+    <LuaComponent script_item_picked_up="mods/noita_hideout/files/bag_pickup.lua" execute_every_n_frame="-1" />
+</Entity>

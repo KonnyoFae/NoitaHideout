@@ -1,0 +1,10 @@
+<Entity name="$nh_loot_ep_bio_2a" tags="nh_loot_container,nh_enemy_pack,nh_loot_ep_bio_2a,teleportable_NOT">
+    <SpriteComponent image_file="mods/noita_hideout/files/loot_containers/ep_bio_2a_sprite.xml" rect_animation="closed"
+        has_special_scale="1" special_scale_x="0.44" special_scale_y="0.44" z_index="0.5" />
+    <SimplePhysicsComponent _tags="nh_ep_phys" can_go_up="0" />
+    <VelocityComponent _tags="nh_ep_vel" gravity_y="320" air_friction="1.6" terminal_velocity="260" liquid_drag="2.4" updates_velocity="1" />
+    <VariableStorageComponent _tags="nh_container_meta" name="enemy_pack_2" value_string="" value_int="0" />
+    <VariableStorageComponent _tags="nh_ep_faction" name="faction" value_string="bio" />
+    <VariableStorageComponent _tags="nh_ep_settle" name="settle" value_int="0" value_float="0" />
+    <LuaComponent _tags="nh_ep_settle_tick" script_source_file="mods/noita_hideout/files/loot_containers/enemy_pack_settle.lua" execute_every_n_frame="6" />
+</Entity>

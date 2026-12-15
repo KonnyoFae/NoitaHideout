@@ -101,6 +101,23 @@ function NHNative.registerTranslations()
         {"nh_loot_enemy_pack_1","Light loot pack","轻型战利品包"},
         {"nh_loot_enemy_pack_2","Tactical loot rucksack","战术战利品背囊"},
         {"nh_loot_enemy_pack_3","Boss tactical chest","首领战备箱"},
+        {"nh_loot_ep_hiisi_1b","Hiisi ammo satchel","席西弹药挂袋"},
+        {"nh_loot_ep_hiisi_2b","Hiisi squad crate","席西军规弹药箱"},
+        {"nh_loot_ep_bio_1a","Creature chitin pod","异兽甲壳囊"},
+        {"nh_loot_ep_bio_1b","Silk-bound cocoon","蛛丝猎物茧"},
+        {"nh_loot_ep_bio_2a","Elite carapace remains","精英骨甲遗骸"},
+        {"nh_loot_ep_bio_2b","Amber spore pod","琥珀孢子菌囊"},
+        {"nh_loot_ep_bio_3","Leviathan bio-core","巨兽生机核囊"},
+        {"nh_loot_ep_robot_1a","Damaged servo box","破损伺服机箱"},
+        {"nh_loot_ep_robot_1b","Drone power canister","小型储能罐"},
+        {"nh_loot_ep_robot_2a","Automaton core crate","军用机兵核心箱"},
+        {"nh_loot_ep_robot_2b","Turret ammo pod","炮塔弹药组件"},
+        {"nh_loot_ep_robot_3","Boss reactor vault","首领反应堆舱"},
+        {"nh_loot_ep_mage_1a","Alchemist satchel","炼金皮质法囊"},
+        {"nh_loot_ep_mage_1b","Carved rune coffer","青石符文匣"},
+        {"nh_loot_ep_mage_2a","Arcane grimoire box","镶金秘法典籍匣"},
+        {"nh_loot_ep_mage_2b","Necrotic reliquary","幽冥圣骨遗盒"},
+        {"nh_loot_ep_mage_3","Archmage vault chest","大法师奥术金匣"},
         {"nh_supply_container_industrial","Industrial supply container","工业建材集装箱"},
         {"nh_supply_container_military","Military supply container","战术军械集装箱"},
         {"nh_supply_container_medical","Medical supply container","医疗冷链集装箱"},
@@ -250,8 +267,8 @@ function NHNative.registerTranslations()
                 "右键补满护盾和弹挂，获得充能器、弹药盒及"..tableName.zh.."的普通随机奖励。"}
         else
             local c=bag.chances
-            local indLineEn=c.industrial and (" Industrial %d%% /"):format(c.industrial) or ""
-            local indLineZh=c.industrial and (" 工业品 %d%% /"):format(c.industrial) or ""
+            local indLineEn=c.industrial and (" Loot %d%% /"):format(c.industrial) or ""
+            local indLineZh=c.industrial and (" 战利品 %d%% /"):format(c.industrial) or ""
             local matLineEn=bag.materialBurst and " Plus random mod materials." or ""
             local matLineZh=bag.materialBurst and " 另附随机模组材料入仓。" or ""
             labels[#labels+1]={"nh_hideout_"..id.."_desc",

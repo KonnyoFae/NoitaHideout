@@ -337,9 +337,13 @@ for level,kind in ipairs(NHLootBags.packKinds) do
         assert(created[1]==root.."items/"..bag.charger..".xml" and created[2]==root.."items/"..bag.ammo..".xml")
         assert(#created==#expected+2)
         if level==1 and chance<100 then
-            -- Satchel mixes industrial goods + lighter food/med while basic supply box stays combat-weighted.
-            if chance==1 then assert(expected[2]:find("items/ind_",1,true)) end
-            assert(not created[4]:find("items/ind_",1,true))
+            -- Satchel mixes loot/valuables (ind_/bio_/arc_) + lighter food/med while basic supply box stays combat-weighted.
+            local function isValuablePath(p)
+                local id=p and p:match("items/([%w_]+)%.xml$")
+                return id and NHIndustrialGoods and NHIndustrialGoods.types[id]~=nil
+            end
+            if chance==1 then assert(isValuablePath(expected[2])) end
+            assert(not isValuablePath(created[4]))
         else
             for i,path in ipairs(expected) do assert(created[i+2]==path) end
         end

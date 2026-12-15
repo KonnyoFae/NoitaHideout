@@ -34,29 +34,106 @@ function D.isBoss(entity, maxHp)
     return false
 end
 
--- Phase 3 extension hook: records enemy faction metadata onto spawned loot packs.
+-- Official Noita GenomeDataComponent herd_id -> faction mapping.
+local herdFaction = {
+    -- Bio / Creatures / Spiders / Slimes / Fungi / Worms
+    spider = "bio", slimes = "bio", slimes_friendly = "bio", ant = "bio", rat = "bio",
+    bat = "bio", bigbat = "bio", fly = "bio", worm = "bio", fungus = "bio",
+    flower = "bio", eel = "bio", wolf = "bio", deer = "bio", elk = "bio",
+    sheep = "bio", duck = "bio", frog = "bio", fish = "bio", maggot = "bio",
+    helpless = "bio", nest = "bio", zombie = "bio", boss_dragon = "bio",
+    -- Hiisi / Mercenaries
+    orcs = "hiisi", healer = "hiisi",
+    -- Robots / Turrets / Constructs
+    robot = "robot", trap = "robot",
+    -- Mages / Alchemists / Ghosts / Undead / Arcane
+    mage = "mage", mage_swapper = "mage", ghost = "mage", ghost_boss = "mage",
+    ghoul = "mage", curse = "mage", fire = "mage", ice = "mage",
+    boss_limbs = "mage", necromancer = "mage", crystal = "mage", apparition = "mage",
+}
+
+-- Accurate enemy faction classifier: prioritizes Noita GenomeDataComponent.herd_id,
+-- with tag and entity filename fallback for custom/modded entities.
 function D.detectFaction(entity)
     if not entity or entity == 0 then return "generic" end
+    if EntityHasTag and EntityHasTag(entity, "robot") then return "robot" end
     local fn = (EntityGetFilename and EntityGetFilename(entity) or ""):lower()
-    if (EntityHasTag and EntityHasTag(entity, "robot"))
-        or fn:find("robot", 1, true) or fn:find("tank", 1, true) or fn:find("turret", 1, true)
-        or fn:find("drone", 1, true) or fn:find("mecha", 1, true) then
+    if fn:find("boss_robot", 1, true) then return "robot" end
+    if fn:find("boss_dragon", 1, true) then return "bio" end
+    if HerdIdToString and EntityGetFirstComponentIncludingDisabled then
+        local genome = EntityGetFirstComponentIncludingDisabled(entity, "GenomeDataComponent")
+        if genome then
+            local herdId = ComponentGetValue2(genome, "herd_id")
+            local herd = herdId and HerdIdToString(herdId)
+            if herd and herdFaction[herd] then return herdFaction[herd] end
+        end
+    end
+    if fn:find("robot", 1, true) or fn:find("tank", 1, true) or fn:find("turret", 1, true)
+        or fn:find("drone", 1, true) or fn:find("mecha", 1, true) or fn:find("roboguard", 1, true)
+        or fn:find("necrobot", 1, true) or fn:find("spearbot", 1, true) or fn:find("flamer", 1, true)
+        or fn:find("icer", 1, true) or fn:find("lasergun", 1, true) or fn:find("missilecrab", 1, true) then
         return "robot"
     end
     if fn:find("hiisi", 1, true) or fn:find("shotgunner", 1, true) or fn:find("sniper", 1, true)
-        or fn:find("scavenger", 1, true) or fn:find("miner", 1, true) or fn:find("gunner", 1, true) then
+        or fn:find("scavenger", 1, true) or fn:find("miner", 1, true) or fn:find("gunner", 1, true)
+        or fn:find("goblin", 1, true) then
         return "hiisi"
     end
     if fn:find("wizard", 1, true) or fn:find("mage", 1, true) or fn:find("alchemist", 1, true)
-        or fn:find("necro", 1, true) or fn:find("phantom", 1, true) or fn:find("shaman", 1, true) then
+        or fn:find("necro", 1, true) or fn:find("phantom", 1, true) or fn:find("ghost", 1, true)
+        or fn:find("skull", 1, true) or fn:find("wraith", 1, true) or fn:find("shaman", 1, true)
+        or fn:find("enlightened", 1, true) or fn:find("monk", 1, true) or fn:find("statue", 1, true)
+        or fn:find("boss_centipede", 1, true) or fn:find("boss_pit", 1, true) then
         return "mage"
     end
-    if fn:find("slime", 1, true) or fn:find("acid", 1, true) or fn:find("fungus", 1, true)
+    if fn:find("longleg", 1, true) or fn:find("lukki", 1, true) or fn:find("spitter", 1, true)
+        or fn:find("slime", 1, true) or fn:find("acid", 1, true) or fn:find("fungus", 1, true)
         or fn:find("blob", 1, true) or fn:find("worm", 1, true) or fn:find("spider", 1, true)
-        or fn:find("bat", 1, true) or fn:find("rat", 1, true) or fn:find("fly", 1, true) then
+        or fn:find("bat", 1, true) or fn:find("rat", 1, true) or fn:find("fly", 1, true)
+        or fn:find("ant", 1, true) or fn:find("frog", 1, true) or fn:find("maggot", 1, true)
+        or fn:find("tentacler", 1, true) or fn:find("flower", 1, true) or fn:find("firebug", 1, true)
+        or fn:find("minipit", 1, true) or fn:find("zombie", 1, true) then
         return "bio"
     end
     return "generic"
+end
+
+D.packVisuals = {
+    generic = {
+        enemy_pack_1 = { "enemy_pack_1" },
+        enemy_pack_2 = { "enemy_pack_2" },
+        enemy_pack_3 = { "enemy_pack_3" },
+    },
+    hiisi = {
+        enemy_pack_1 = { "enemy_pack_1", "ep_hiisi_1b" },
+        enemy_pack_2 = { "enemy_pack_2", "ep_hiisi_2b" },
+        enemy_pack_3 = { "enemy_pack_3" },
+    },
+    bio = {
+        enemy_pack_1 = { "ep_bio_1a", "ep_bio_1b" },
+        enemy_pack_2 = { "ep_bio_2a", "ep_bio_2b" },
+        enemy_pack_3 = { "ep_bio_3" },
+    },
+    robot = {
+        enemy_pack_1 = { "ep_robot_1a", "ep_robot_1b" },
+        enemy_pack_2 = { "ep_robot_2a", "ep_robot_2b" },
+        enemy_pack_3 = { "ep_robot_3" },
+    },
+    mage = {
+        enemy_pack_1 = { "ep_mage_1a", "ep_mage_1b" },
+        enemy_pack_2 = { "ep_mage_2a", "ep_mage_2b" },
+        enemy_pack_3 = { "ep_mage_3" },
+    },
+}
+
+function D.packEntityFile(packKind, faction, seed)
+    local byFaction = D.packVisuals[faction] or D.packVisuals.generic
+    local list = (byFaction and byFaction[packKind]) or { packKind }
+    local idx = 1
+    if #list > 1 then
+        idx = (math.abs(math.floor(seed or 0)) % #list) + 1
+    end
+    return "mods/noita_hideout/files/loot_containers/" .. list[idx] .. ".xml"
 end
 
 local LOG175 = math.log10(175)
