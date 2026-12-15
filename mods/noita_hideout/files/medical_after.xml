@@ -1,0 +1,8 @@
+<Entity name="nh_medical_after" tags="nh_medical_after">
+    <InheritTransformComponent />
+    <VariableStorageComponent _tags="nh_med_after" name="medkit" value_int="20" value_float="6" value_string="0.35:0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/medical_after_tick.lua" execute_every_n_frame="60" />
+    <UIIconComponent name="$nh_hideout_medkit" description="$nh_hideout_medkit_desc"
+        icon_sprite_file="mods/noita_hideout/files/items/medkit.png" is_perk="0"
+        display_in_hud="1" display_above_head="0" />
+</Entity>

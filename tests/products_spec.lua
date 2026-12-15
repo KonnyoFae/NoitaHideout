@@ -33,6 +33,10 @@ function EntityLoad(path,x,y)
         or path=="mods/noita_hideout/files/effect_food_mana.xml" or path=="mods/noita_hideout/files/effect_food_levitation.xml" then
         e.tag="noita_hideout_effect_"..path:match("effect_(.+)%.xml")
         e.GameEffectComponent={frames=7200}
+    elseif path=="mods/noita_hideout/files/medical_after.xml" then
+        e.tag="nh_medical_after"
+        e.VariableStorageComponent={name="",value_int=0,value_float=0,value_string="0:0"}
+        e.UIIconComponent={name="",icon_sprite_file=""}
     elseif path:find("/muzzle_flashes/",1,true) then
         e.flash=true
     elseif path==shotpath or path:match("^mods/noita_hideout/files/projectiles/[%w_]+%.xml$") then
@@ -150,7 +154,7 @@ local medical=adapters.medkit.adapter
 selected=assert(medical.restore({kind="medkit"},0,0))
 local kit=selected
 assert(adapters.medkit.match(kit))
-assert(not NHProducts.use(player,kit) and medical.capture(kit).remaining==8)
+assert(not NHProducts.use(player,kit) and medical.capture(kit).remaining==100)
 health.hp=0.2
 inventory_open=true
 assert(not NHProducts.use(player,kit))
@@ -158,27 +162,27 @@ inventory_open=false
 selected=nil
 assert(not NHProducts.use(player,kit))
 selected=kit
-assert(treat(kit) and math.abs(health.hp-0.35)<0.00001)
+assert(treat(kit) and math.abs(health.hp-0.40)<0.00001)
 local record=assert(medical.capture(kit))
-assert(record.remaining==7 and record.kind=="medkit")
-record.remaining=2 -- also exercise the last two uses
+assert(record.remaining==83 and record.kind=="medkit")
+record.remaining=10 -- exercise proportional small heal + zero-waste final tail
 EntityKill(kit)
 kit=assert(medical.restore(record,3,4))
 selected=kit
 health.hp=0.9
-assert(treat(kit) and health.hp==1)
+assert(treat(kit) and math.abs(health.hp-1)<0.00001)
 assert(not NHProducts.use(player,kit) and medical.capture(kit).remaining==1)
 health.hp=0.95
-assert(treat(kit) and health.hp==1 and not entities[kit])
-for _,bad in ipairs({0,9,1.5,"2"}) do
+assert(treat(kit) and math.abs(health.hp-0.96)<0.00001 and not entities[kit])
+for _,bad in ipairs({0,101,1.5,"2"}) do
     assert(not medical.restore({kind="medkit",remaining=bad},0,0))
 end
 omit_component="ItemComponent"
 assert(not medical.restore({kind="medkit",remaining=3},0,0) and not entities[new_id])
 omit_component=nil
 
-for _,test in ipairs({{kind="tactical_medkit",charges=6,fraction=0.25},
-        {kind="advanced_medkit",charges=6,fraction=0.40}}) do
+for _,test in ipairs({{kind="tactical_medkit",charges=100,fraction=0.35,cost=23},
+        {kind="advanced_medkit",charges=100,fraction=0.55,cost=25}}) do
     local adapter=adapters[test.kind].adapter
     local fresh=NHMedkits.item(test.kind)
     local pack=assert(adapter.restore(fresh,0,0))
@@ -191,13 +195,17 @@ for _,test in ipairs({{kind="tactical_medkit",charges=6,fraction=0.25},
     health.hp=2
     assert(treat(pack) and math.abs(health.hp-(2+40*test.fraction))<1e-8)
     local worn=adapter.capture(pack)
-    assert(worn.kind==test.kind and worn.remaining==test.charges-1)
+    assert(worn.kind==test.kind and worn.remaining==test.charges-test.cost)
     EntityKill(pack)
     pack=assert(adapter.restore(worn,0,0))
     selected=pack
     health.hp,health.max_hp=1,4 -- maximum HP can change between uses of the same item
     assert(treat(pack) and math.abs(health.hp-(1+4*test.fraction))<1e-8)
-    for uses=test.charges-2,1,-1 do
+    assert(adapter.capture(pack).remaining==test.charges-test.cost*2)
+    EntityKill(pack)
+    pack=assert(adapter.restore({kind=test.kind,remaining=3},0,0))
+    selected=pack
+    for uses=3,1,-1 do
         assert(adapter.capture(pack).remaining==uses)
         health.hp=3.99
         assert(treat(pack) and health.hp==4)
@@ -288,27 +296,28 @@ assert(rolls.capture(bandage).count==1,"an old physical bandage represents one r
 health.hp=health.max_hp
 assert(not NHProducts.use(player,bandage) and entities[bandage])
 health.hp=0.5
-assert(treat(bandage) and math.abs(health.hp-0.7)<1e-8 and not entities[bandage])
+assert(treat(bandage) and math.abs(health.hp-0.9)<1e-8 and rolls.capture(bandage).remaining==80)
+EntityKill(bandage)
 
 local bundle=assert(rolls.restore({kind="bandage",count=1},1,2))
 selected=bundle
 health.hp=health.max_hp
-assert(not NHProducts.use(player,bundle) and rolls.capture(bundle).remaining==8)
+assert(not NHProducts.use(player,bundle) and rolls.capture(bundle).remaining==100)
 health.hp,health.max_hp=1,10
 assert(NHProducts.use(player,bundle))
 selected=nil
-assert(NHSurgery.update(player)=="interrupted" and rolls.capture(bundle).remaining==8 and health.hp==1)
+assert(NHSurgery.update(player)=="interrupted" and rolls.capture(bundle).remaining==100 and health.hp==1)
 selected=bundle
-assert(treat(bundle) and math.abs(health.hp-1.5)<1e-8)
+assert(treat(bundle) and math.abs(health.hp-2.0)<1e-8)
 local partial=assert(rolls.capture(bundle))
-assert(partial.count==1 and partial.remaining==7 and entities[bundle].ItemComponent.uses_remaining==7)
+assert(partial.count==1 and partial.remaining==80 and entities[bundle].ItemComponent.uses_remaining==80)
 EntityKill(bundle)
 bundle=assert(rolls.restore(partial,3,4))
 selected=bundle
-for n=7,1,-1 do
+for n=80,20,-20 do
     assert(rolls.capture(bundle).remaining==n and treat(bundle))
 end
-assert(not entities[bundle] and math.abs(health.hp-5)<1e-8)
+assert(not entities[bundle] and math.abs(health.hp-6)<1e-8)
 for _,bad in ipairs({0,-1,1.5,2147483648,"8",false}) do
     assert(not rolls.restore({kind="bandage",count=bad},0,0))
 end

@@ -251,7 +251,11 @@ function NHNative.registerTranslations()
         local d=injectors.get(id)
         local key="nh_hideout_"..d.filename
         labels[#labels+1]={key,d.en,d.zh}
-        labels[#labels+1]={key.."_desc","Five uses. Each grants "..d.enEffect..".","每支可使用五次。每针效果："..d.zhEffect.."。"}
+        labels[#labels+1]={key.."_desc","100% durability. "..d.enEffect..".","100% 耐久。"..d.zhEffect.."。"}
+        if id=="fire" then
+            labels[#labels+1]={"nh_hideout_dose_fire",d.en,d.zh}
+            labels[#labels+1]={"nh_hideout_dose_fire_desc","100% durability. "..d.enEffect..".","100% 耐久。"..d.zhEffect.."。"}
+        end
     end
     local bags=NHLootBags or dofile("mods/noita_hideout/files/loot_bags.lua")
     for id,bag in pairs(bags.types) do

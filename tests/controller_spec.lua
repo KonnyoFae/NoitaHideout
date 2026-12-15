@@ -178,10 +178,13 @@ function EntityLoad(path,x,y)
         EntityAddTag(next_id,"nh_remote_station")
         EntityAddComponent2(next_id,"VariableStorageComponent",{_tags="nh_remote_deadline",value_int=0})
     end
-    if file=="stimulant_healing" or file=="stimulant_healing_2" or file=="stimulant_regen_mana" then
-        EntityAddComponent2(next_id,"VariableStorageComponent",{value_int=60,value_float=file=="stimulant_healing_2" and 1 or 2})
-        if file=="stimulant_regen_mana" then EntityAddComponent2(next_id,"GameEffectComponent",{effect="MANA_REGENERATION",frames=-1}) end
-    elseif file:match("^stimulant") then EntityAddComponent2(next_id,"GameEffectComponent",{frames=3600})
+    if file:match("^stimulant") then
+        EntityAddComponent2(next_id,"VariableStorageComponent",{_tags="nh_inj_state",name="",value_int=3600,value_float=0,value_string=""})
+        EntityAddComponent2(next_id,"GameEffectComponent",{frames=3600})
+    elseif file=="medical_after" then
+        EntityAddTag(next_id,"nh_medical_after")
+        EntityAddComponent2(next_id,"VariableStorageComponent",{_tags="nh_med_after",name="",value_int=0,value_float=0,value_string="0:0"})
+        EntityAddComponent2(next_id,"UIIconComponent",{name="",icon_sprite_file=""})
     elseif file:match("^dose_") then
         EntityAddTag(next_id,"noita_hideout_dose")
         EntityAddComponent2(next_id,"ItemComponent",{item_name=file,ui_sprite=file..".png"})
@@ -321,23 +324,26 @@ tick(nil,nil,nil,"right")
 assert(EntityGetIsAlive(dose))
 tick()
 fail_effect=true
-tick(nil,nil,nil,"right")
-assert(EntityGetIsAlive(dose) and #EntityGetWithTag("noita_hideout_stimulant")==0)
+tick(nil,nil,nil,"right"); advance(48)
+assert(EntityGetIsAlive(dose) and #EntityGetWithTag("noita_hideout_stimulant")==0 and NHDoses.remaining(state(),dose)==100)
 tick()
 fail_effect,fail_commit=false,true
-tick(nil,nil,nil,"right")
-assert(EntityGetIsAlive(dose) and #EntityGetWithTag("noita_hideout_stimulant")==0)
+tick(nil,nil,nil,"right"); advance(48)
+assert(EntityGetIsAlive(dose) and #EntityGetWithTag("noita_hideout_stimulant")==0 and NHDoses.remaining(state(),dose)==100)
 tick()
 fail_commit=false
 tick(nil,nil,nil,"right")
 tick(nil,nil,nil,"right")
-assert(EntityGetIsAlive(dose) and NHDoses.remaining(state(),dose)==4)
+advance(47)
+assert(EntityGetIsAlive(dose) and NHDoses.remaining(state(),dose)==75)
 tick()
-tick(nil,nil,nil,"right")
-assert(NHDoses.remaining(state(),dose)==3)
-for left=2,1,-1 do tick(); tick(nil,nil,nil,"right"); assert(NHDoses.remaining(state(),dose)==left) end
+tick(nil,nil,nil,"right"); advance(48)
+assert(NHDoses.remaining(state(),dose)==50)
 tick()
-tick(nil,nil,nil,"right")
+tick(nil,nil,nil,"right"); advance(48)
+assert(NHDoses.remaining(state(),dose)==25)
+tick()
+tick(nil,nil,nil,"right"); advance(48)
 assert(not EntityGetIsAlive(dose) and #EntityGetWithTag("noita_hideout_stimulant")==1 and starter().doses==1)
 boot()
 assert(state().runSerial==1 and starter().doses==1)
@@ -676,15 +682,18 @@ end
 local first_product
 local products={
     {recipe="medical",kind="medkit",name="Medkit",stock="resources",ingredients={mat_bioactive=12,mat_resin=8},inputCount=2},
-    {recipe="injector",kind="dose",name="Fire injector",stock="resources",ingredients={active_herb=2,essence_fire=6},inputCount=2},
+    {recipe="injector",kind="dose",name="Elemental insulator",stock="resources",ingredients={active_herb=2,essence_fire=6,mat_ceramic=10,mat_bioactive=8},inputCount=4},
     {recipe="grenade",kind="magic_tube",name="Cement launcher",stock="resources",ingredients={mat_ceramic=12,mat_resin=10,mat_metal=8},inputCount=3},
 }
 do
     local prep=state()
-    prep.resources.mat_bioactive=(prep.resources.mat_bioactive or 0)+12
-    prep.resources.mat_resin=(prep.resources.mat_resin or 0)+18
-    prep.resources.mat_ceramic=(prep.resources.mat_ceramic or 0)+12
+    prep.resources.mat_bioactive=(prep.resources.mat_bioactive or 0)+45
+    prep.resources.mat_resin=(prep.resources.mat_resin or 0)+38
+    prep.resources.mat_ceramic=(prep.resources.mat_ceramic or 0)+42
     prep.resources.mat_metal=(prep.resources.mat_metal or 0)+8
+    prep.materials.water=(prep.materials.water or 0)+400
+    prep.materials.oil=(prep.materials.oil or 0)+250
+    prep.materials.slime=(prep.materials.slime or 0)+200
     assert(NHStore.commit(prep))
     boot()
     inventory_open=true
@@ -692,6 +701,7 @@ do
 end
 for n,expected in ipairs(products) do
     tick(nil,"buy_upgrade",{id=expected.recipe,level=0})
+    if expected.recipe=="injector" then tick(nil,"buy_upgrade",{id="injector",level=1}) end
     local recipe=assert(has_project(tick().recipes,expected.recipe))
     assert(recipe.unlocked and recipe.ready and recipe.category==expected_category[expected.recipe])
     assert(recipe.name==expected.name and #recipe.inputs==expected.inputCount)
@@ -714,7 +724,7 @@ for n,expected in ipairs(products) do
     assert(state().finished==n and #state().warehouse==n)
     local crafted=assert(tick().warehouse.supplies[reserved])
     assert(crafted.kind==expected.kind)
-    if n<3 then assert(crafted.remaining==(n==1 and 8 or 5)) end
+    if n<3 then assert(crafted.remaining==100) end
     if n==1 then first_product={slot=reserved,id=crafted.id} end
     OnPlayerDied()
     OnPlayerDied()
@@ -758,7 +768,7 @@ do
         for _,inp in ipairs(recipe.inputs) do
             if inp.name==NHEssences.types[test[2]].en then essInput=inp end
         end
-        assert(#recipe.inputs==(test[1]=="injector" and 2 or 3) and essInput)
+        assert(#recipe.inputs==(test[1]=="injector" and 4 or 3) and essInput)
         assert(essInput.available==0 and essInput.amount==test[3])
     end
     for expected,uses in ipairs({0,2,20}) do
@@ -1149,7 +1159,7 @@ do
     local pyramidMasts=EntityGetAllChildren(pyramid,"nh_beacon_mast")
     assert(#pyramidMasts==1 and EntityHasTag(pyramidMasts[1],"noita_hideout_beacon_tall"))
     -- Recall from desert; choose the snowy cliff from the real inventory dispatch.
-    for i=1,37 do tick(10) end
+    for i=1,37 do tick(11) end
     local gate=assert(EntityGetWithTag("nh_travel_gate")[1])
     visit(EntityGetTransform(gate))
     local cabin=dofile("mods/noita_hideout/files/travel/cabin.lua")
@@ -1163,7 +1173,7 @@ do
     visit(gx,gy)
     local px,py=EntityGetTransform(player)
     assert(math.abs(px-cx)<=44 and py==-41 and world["nh_travel.trip"]=="" and tick().near)
-    for i=1,37 do tick(10) end
+    for i=1,37 do tick(11) end
     visit(EntityGetTransform(assert(EntityGetWithTag("nh_travel_gate")[1])))
     visit(sx,sy-6)
     inventory_open=true
@@ -1193,7 +1203,7 @@ do
     tick(nil,"travel_to",groups[2].routes[1].index); inventory_open=false; tick(); visit(gx,gy)
     px,py=EntityGetTransform(player)
     assert(math.abs(px-east-8660)<=44 and py==13 and tick().near)
-    for i=1,37 do tick(10) end
+    for i=1,37 do tick(11) end
     visit(EntityGetTransform(assert(EntityGetWithTag("nh_travel_gate")[1])))
     px,py=EntityGetTransform(player)
     assert(cabin.inside(px,py) and world["nh_travel.trip"]=="")
@@ -1454,7 +1464,7 @@ local function testShop()
     local settled=tick()
     assert(settled.bankGold==185 and wallet.money==80 and wallet.money_spent==0)
     assert(state().materials.water==250 and settled.warehouse.supplies[1].kind=="medkit")
-    assert(settled.warehouse.supplies[2].kind=="dose" and settled.warehouse.supplies[2].remaining==5)
+    assert(settled.warehouse.supplies[2].kind=="dose" and settled.warehouse.supplies[2].remaining==100)
     local recent=state()
     assert(NHStore.spendGold(recent,181) and NHStore.commit(recent))
     assert(has_project(settled.shopGoods,"water").ready)
@@ -1743,7 +1753,7 @@ local function testFarmController()
     boot()
     view=tick()
     assert(view.warehouse.supplies[1].count==3)
-    assert(view.warehouse.supplies[2].kind=="medkit" and view.warehouse.supplies[2].remaining==8)
+    assert(view.warehouse.supplies[2].kind=="medkit" and view.warehouse.supplies[2].remaining==100)
     assert(not state().resources.herb and has_project(view.recipes,"field_medkit").inputs[2].available==3)
     advance(125)
     local elapsed=NHFarm.observe(state(),frame)
@@ -1901,7 +1911,7 @@ do
     new_world()
     local s=state()
     local bag=s.pouches[s.starterPouchId]
-    for i,kind in ipairs({"lightning","frost","healing"}) do assert(NHStore.putPouchDose(bag,5,i+1,kind)) end
+    for i,kind in ipairs({"lightning","frost","healing"}) do assert(NHStore.putPouchDose(bag,100,i+1,kind)) end
     assert(NHStore.commit(s))
     boot()
     local effects={}
@@ -1918,31 +1928,32 @@ do
         inventory_open,held=false,syringe
         tick()
         tick() -- release the inventory's closing click before using the held item
-        tick(nil,nil,nil,"right")
+        local firstPlan=NHInjectors.computeUse(kind,100)
+        tick(nil,nil,nil,"right"); advance(firstPlan.castFrames)
         effects[kind]=assert(EntityGetWithTag(d.tag)[1],kind)
-        assert(EntityGetParent(effects[kind])==player and NHDoses.remaining(state(),syringe)==4)
-        local timer=kind=="healing" and "VariableStorageComponent" or "GameEffectComponent"
-        local field=kind=="healing" and "value_int" or "frames"
-        local component=EntityGetFirstComponentIncludingDisabled(effects[kind],timer)
-        ComponentSetValue2(component,field,1)
+        assert(EntityGetParent(effects[kind])==player and NHDoses.remaining(state(),syringe)==100-firstPlan.spend)
+        local stateComp=EntityGetFirstComponentIncludingDisabled(effects[kind],"VariableStorageComponent","nh_inj_state")
+        ComponentSetValue2(stateComp,"value_int",15)
         tick()
-        tick(nil,nil,nil,"right")
-        assert(#EntityGetWithTag(d.tag)==1 and ComponentGetValue2(component,field)==(kind=="healing" and 60 or 3600))
-        tick()
-        tick(nil,nil,nil,"right")
-        assert(NHDoses.remaining(state(),syringe)==2)
-        for j=1,2 do tick(); tick(nil,nil,nil,"right") end
+        local rem2=NHDoses.remaining(state(),syringe)
+        local secondPlan=NHInjectors.computeUse(kind,rem2)
+        tick(nil,nil,nil,"right"); advance(secondPlan.castFrames)
+        assert(#EntityGetWithTag(d.tag)==1 and ComponentGetValue2(stateComp,"value_int")==secondPlan.effectiveFrames)
+        while EntityGetIsAlive(syringe) do
+            local remN=NHDoses.remaining(state(),syringe)
+            local p=NHInjectors.computeUse(kind,remN)
+            tick(); tick(nil,nil,nil,"right"); advance(p.castFrames)
+        end
         assert(not EntityGetIsAlive(syringe))
     end
     for _,effect in pairs(effects) do assert(EntityGetIsAlive(effect)) end
     local health=EntityAddComponent2(player,"DamageModelComponent",{hp=1,max_hp=5})
     function GetUpdatedEntityID() return effects.healing end
-    for tickNo=1,60 do
-        dofile("mods/noita_hideout/files/bread_regeneration.lua")
-        assert(math.abs(health.hp-(1+0.05*math.floor(tickNo/2)))<1e-8)
+    for tickNo=1,20 do
+        dofile("mods/noita_hideout/files/injector_tick.lua")
+        assert(math.abs(health.hp-(1+5*0.0020*tickNo))<1e-6)
     end
-    assert(not EntityGetIsAlive(effects.healing))
-    print("Controller: four distinct injectors, refresh, concurrent protection and 30% of maximum HP per healing dose passed.")
+    print("Controller: four distinct reworked injectors, refresh, concurrent protection and hemostatic regen passed.")
 end
 
 local function testLivestockController()
@@ -2071,7 +2082,7 @@ local function testGelPoolProduction()
         if row.item.kind=="dose" then dose=row end
         if row.item.species=="slime" then card=row end
     end
-    assert(dose and dose.item.remaining==5 and card and card.item.remaining==80)
+    assert(dose and dose.item.remaining==100 and card and card.item.remaining==80)
     boot()
     entities[player].x=227
     inventory_open=true
@@ -2081,10 +2092,12 @@ local function testGelPoolProduction()
     tick(nil,"open_container",{pouchId=pouch.id,safeSlot=pouch.slot,container="safe"})
     tick(nil,"pack_dose",{pouchId=pouch.id,container="warehouse",safeSlot=dose.slot,targetCell=4})
     local cell=assert(starter().cells[4])
-    assert(cell.remaining==5 and (cell.subtype or "fire")==dose.item.subtype)
+    assert(cell.remaining==100 and (cell.subtype or "fire")==dose.item.subtype)
+    local gpPlan=NHInjectors.computeUse(dose.item.subtype,100)
     tick(nil,"use_inventory",{container="pouch",pouchId=pouch.id,cell=4,kind="dose",
-        count=1,remaining=5,subtype=dose.item.subtype})
-    assert(starter().cells[4].remaining==4)
+        count=1,remaining=100,subtype=dose.item.subtype})
+    advance(gpPlan.castFrames)
+    assert(starter().cells[4].remaining==100-gpPlan.spend)
 end
 testGelPoolProduction()
 
@@ -2453,24 +2466,24 @@ local function testTieredMedkits()
         assert(input.name==ingredient and input.available==count and input.amount==1)
         assert(input.detail:find("fewest charges",1,true))
     end
-    checkRecipe("tactical_medkit",60,6,25,2,4,"Medkit (1/8)",2)
+    checkRecipe("tactical_medkit",60,100,35,2,4,"Medkit (1/100)",2)
     tick(nil,"craft",{id="tactical_medkit"})
     assert(not state().order and state().resources.essence_healing==3 and state().resources.herb==8)
-    assert(tick().warehouse.supplies[1].remaining==8)
+    assert(tick().warehouse.supplies[1].remaining==100)
     local built=state()
     local tactical=assert(tick().warehouse.supplies[2])
-    assert(tactical.kind=="tactical_medkit" and tactical.remaining==6 and tactical.count==4)
+    assert(tactical.kind=="tactical_medkit" and tactical.remaining==100 and tactical.count==4)
     for _,row in ipairs(built.warehouse) do
         if row.id==tactical.id then row.item.remaining=5 end
     end
     assert(NHStore.commit(built))
     boot()
-    checkRecipe("advanced_medkit",180,6,40,3,8,"Tactical medkit (5/6)",4)
+    checkRecipe("advanced_medkit",180,100,55,3,8,"Tactical medkit (5/100)",4)
     tick(nil,"craft",{id="advanced_medkit"})
     assert(not state().order and not state().resources.essence_healing and not state().resources.herb)
     boot()
     local advanced=tick().warehouse.supplies[3]
-    assert(advanced.kind=="advanced_medkit" and advanced.remaining==6 and advanced.count==4 and state().finished==2)
+    assert(advanced.kind=="advanced_medkit" and advanced.remaining==100 and advanced.count==4 and state().finished==2)
 end
 testTieredMedkits()
 print("Controller: worn kits upgrade for fixed prices and both higher tiers arrive with full charges.")
@@ -2489,10 +2502,10 @@ local function testSurgeryFromWorkshop()
     boot()
     inventory_open=true
     local recipe=assert(has_project(tick().recipes,"field_surgery_kit"))
-    assert(recipe.ready and recipe.medkit.castFrames==180 and recipe.medkit.healPercent==20)
+    assert(recipe.ready and recipe.medkit.castFrames==180 and recipe.medkit.healPercent==25)
     tick(nil,"craft",{id=recipe.id})
     local built=tick().warehouse.supplies[1]
-    assert(built.kind==recipe.id and built.remaining==8 and built.count==4)
+    assert(built.kind==recipe.id and built.remaining==100 and built.count==4)
     tick(nil,"secure_withdraw",{container="warehouse",kind=built.kind,storedId=built.id,safeSlot=1,
         parent=quick,lane="tool",xslot=1,yslot=0})
     for _,slot in ipairs(tick().native_slots) do
@@ -2519,9 +2532,9 @@ local function testSurgeryFromWorkshop()
     health.hp=0.9
     assert(tick().surgery.elapsed==101 and health.mIsOnFire and buff.frames==7200)
     health.hp=0.8
-    assert(advance(78).surgery.elapsed==179 and entities[held].comps.ItemComponent.uses_remaining==32)
+    assert(advance(78).surgery.elapsed==179 and entities[held].comps.ItemComponent.uses_remaining==400)
     local kit=held
-    assert(not tick().surgery and EntityGetIsAlive(kit) and entities[kit].comps.ItemComponent.uses_remaining==31 and health.hp==8.8)
+    assert(not tick().surgery and EntityGetIsAlive(kit) and entities[kit].comps.ItemComponent.uses_remaining==372 and math.abs(health.hp-10.8)<1e-6)
     assert(not health.mIsOnFire and health.mFireFramesLeft==0 and EntityGetIsAlive(food) and buff.frames==7200)
 end
 testSurgeryFromWorkshop()
@@ -2539,10 +2552,10 @@ local function testInventoryRightClick()
     end
     local bandage=stock("warehouse",1,"bandage",4)
     local secure=stock("safe",1,"bandage",3)
-    local carried=stock("warehouse",2,"medkit",nil,2)
-    local kit=stock("warehouse",3,"field_surgery_kit",nil,1)
+    local carried=stock("warehouse",2,"medkit",nil,18)
+    local kit=stock("warehouse",3,"field_surgery_kit",nil,20)
     local grenade=stock("warehouse",4,"fire_grenade",8)
-    local movedKit=stock("warehouse",5,"field_surgery_kit",nil,1)
+    local movedKit=stock("warehouse",5,"field_surgery_kit",nil,20)
     local function stored(ref)
         local s=state()
         local index=NHStore.slotIndex(s,ref.container,ref.slot,ref.kind)
@@ -2578,11 +2591,11 @@ local function testInventoryRightClick()
     advance(61)
     right(bandage)
     assert(advance(29).surgery.elapsed==29 and health.hp==1)
-    assert(not tick().surgery and health.hp==3 and stored(bandage).count==4 and stored(bandage).remaining==7)
-    right(bandage) -- The HUD still describes the eight-roll stack.
-    assert(health.hp==3 and stored(bandage).count==4 and stored(bandage).remaining==7)
+    assert(not tick().surgery and health.hp==5 and stored(bandage).count==4 and stored(bandage).remaining==80)
+    right(bandage) -- The HUD still describes the 100% stack.
+    assert(health.hp==5 and stored(bandage).count==4 and stored(bandage).remaining==80)
     right(secure)
-    assert(not advance(30).surgery and health.hp==5 and stored(secure).count==3 and stored(secure).remaining==7)
+    assert(not advance(30).surgery and health.hp==9 and stored(secure).count==3 and stored(secure).remaining==80)
 
     local native=withdraw(carried,1)
     local unused=EntityLoad("dummy.xml",227,-85)
@@ -2591,24 +2604,24 @@ local function testInventoryRightClick()
     health.hp=1
     right(native)
     local charges=EntityGetFirstComponentIncludingDisabled(native.entity,"ItemComponent")
-    assert(not advance(60).surgery and health.hp==7 and charges.uses_remaining==1 and held==unused)
+    assert(not advance(60).surgery and health.hp==9 and charges.uses_remaining==1 and held==unused)
     ComponentSetValue2(charges,"inventory_slot",2,0)
     right(native)
-    assert(health.hp==7 and charges.uses_remaining==1 and held==unused)
+    assert(health.hp==9 and charges.uses_remaining==1 and held==unused)
 
     right(kit)
-    assert(tick().surgery and stored(kit).remaining==1)
+    assert(tick().surgery and stored(kit).remaining==20)
     EntitySetTransform(player,1000,-85)
-    assert(not tick().surgery and stored(kit).remaining==1 and health.hp==7)
+    assert(not tick().surgery and stored(kit).remaining==20 and health.hp==9)
     EntitySetTransform(player,227,-85)
     right(kit)
-    assert(advance(179).surgery.elapsed==179 and health.hp==7)
-    assert(not tick().surgery and not stored(kit) and health.hp==15 and held==unused)
+    assert(advance(179).surgery.elapsed==179 and health.hp==9)
+    assert(not tick().surgery and not stored(kit) and health.hp==19 and held==unused)
     right(movedKit)
     assert(tick().surgery)
     local movedNative=withdraw(movedKit,1)
-    assert(not tick().surgery and not stored(movedKit) and health.hp==15)
-    assert(EntityGetFirstComponentIncludingDisabled(movedNative.entity,"ItemComponent").uses_remaining==1)
+    assert(not tick().surgery and not stored(movedKit) and health.hp==19)
+    assert(EntityGetFirstComponentIncludingDisabled(movedNative.entity,"ItemComponent").uses_remaining==20)
 
     local oldValue,oldLoad,oldShoot=ComponentGetValue2,EntityLoad,GameShootProjectile
     local ax,ay,shots,shotEntity=-3,4,0,nil
@@ -2931,8 +2944,9 @@ do
     fail_commit=false
     assert(state().warehouse[1].item.count==6 and entities[heldBox].comps.ItemComponent.uses_remaining==3)
     shiftClick("warehouse")
-    assert(state().warehouse[1].item.count==5 and entities[heldBox].comps.ItemComponent.uses_remaining==4)
-    assert(entities[pack].comps.ItemComponent.uses_remaining==5)
+    assert(state().warehouse[1].item.count==5 and state().safe[1].item.kind=="loot_case" and state().safe[1].item.count==1)
+    assert(entities[heldBox].comps.ItemComponent.uses_remaining==3 and entities[pack].comps.ItemComponent.uses_remaining==5)
+    shiftClick("safe") -- return loot_case so safe slot 1 is free for explicit Shift+Interact pickup test below
 
     inventory_open=false
     EntityKill(ground)
@@ -2993,7 +3007,7 @@ do
     open("use_inventory",ref)
     local dose=assert(EntityGetWithTag("noita_hideout_dose")[1])
     local left,subtype=NHDoses.remaining(state(),dose)
-    assert(left==5 and subtype=="regen_mana" and state().warehouse[1].item.count==1)
+    assert(left==100 and subtype=="regen_mana" and state().warehouse[1].item.count==1)
     assert(#EntityGetWithTag("noita_hideout_salvage_bell")==1)
     local source={container="warehouse",kind="loot_case",safeSlot=1,storedId=row.id,parent=quick,lane="tool",xslot=0,yslot=0}
     tick(nil,"secure_withdraw",source)
@@ -3006,10 +3020,12 @@ do
     assert(NHDoses.reconcile(state(),player) and #EntityGetWithTag("noita_hideout_dose")==2)
     GamePickUpInventoryItem(player,dose)
     held=dose
-    for expected=4,0,-1 do
+    while EntityGetIsAlive(dose) do
+        local remD=NHDoses.remaining(state(),dose)
+        local p=NHInjectors.computeUse("regen_mana",remD)
         tick()
         tick(nil,nil,nil,"right")
-        if expected>0 then assert(NHDoses.remaining(state(),dose)==expected) end
+        advance(p.castFrames)
     end
     assert(not EntityGetIsAlive(dose))
     ProceduralRandomi=rng
@@ -3355,8 +3371,7 @@ do
     NHUI.quickTarget=function() return {key="warehouse",safeSlot=ch.slot,kind=ch.item.kind,entity=ch.id} end
     tick(225,nil,nil,"left")
     assert(state().warehouse[1].item.count==2 and state().gearCharger.item.count==1)
-    local spare=assert(GameGetAllInventoryItems(player)[1])
-    GameKillInventoryItem(player,spare)
+    assert(state().rig[1] and state().rig[1].item.kind=="shield_charger" and #GameGetAllInventoryItems(player)==0)
     assert(dm.damage_multipliers.ice==0 and dm.damage_multipliers.poison==0 and EntityHasTag(player,"polymorphable_NOT"))
     local hook=assert(EntityGetFirstComponentIncludingDisabled(player,"LuaComponent","nh_shield_damage"))
     local shieldModule=dofile("mods/noita_hideout/files/shield_runtime.lua")

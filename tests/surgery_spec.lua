@@ -54,7 +54,7 @@ local function assertInterrupted(current)
     assert(not cast.update(current) and used==0 and cleanses==0)
 end
 
-for _,tier in ipairs({{"field_surgery_kit",180,.2},{"tactical_surgery_kit",240,.35},{"advanced_surgery_kit",300,.5}}) do
+for _,tier in ipairs({{"field_surgery_kit",180,.25},{"tactical_surgery_kit",240,.40},{"advanced_surgery_kit",300,.60}}) do
     setup(tier[1])
     assert(not cast.start(player,nil) and not cast.start(player,999))
     health.hp,negative=20,true
@@ -100,7 +100,7 @@ assert(cast.update(player)=="completed" and not negative and cleanses==1 and use
 setup("advanced_surgery_kit")
 health.hp,health.max_hp,negative,curseMaximum=2,3,true,8
 assert(cast.start(player,item)); frame=frame+300
-assert(cast.update(player)=="completed" and health.hp==6 and cleanses==1 and used==1)
+assert(cast.update(player)=="completed" and math.abs(health.hp-6.8)<1e-8 and cleanses==1 and used==1)
 setup("tactical_surgery_kit")
 health.hp=39; assert(cast.start(player,item)); frame=frame+240
 assert(cast.update(player)=="completed" and health.hp==40 and used==1)
@@ -115,7 +115,7 @@ health.hp,health.max_hp=10,20 -- Hearty rescales HP without dealing damage.
 frame=frame+1
 assert(not cast.update(player) and cast.view().elapsed==1)
 frame=frame+179
-assert(cast.update(player)=="completed" and health.hp==14)
+assert(cast.update(player)=="completed" and health.hp==15)
 
 setup("tactical_surgery_kit")
 assert(cast.start(player,item))
@@ -145,7 +145,7 @@ slot_x=2
 assert(cast.start(player,item,location) and cast.view())
 frame=frame+180
 assert(cast.update(player)=="completed" and open and held==81 and not carried_parent)
-assert(used==1 and cleanses==1 and not negative and health.hp==9)
+assert(used==1 and cleanses==1 and not negative and health.hp==11)
 
 -- Stored surgery keeps the record until payment succeeds on the final frame.
 setup("tactical_surgery_kit")
@@ -174,5 +174,5 @@ present,accept=true,true
 assert(cast.begin(player,kind,available,pay) and cast.view())
 frame=frame+240
 assert(cast.update(player)=="completed" and not cast.update(player))
-assert(attempts==2 and quantity==0 and cleanses==1 and not negative and health.hp==15 and used==0 and held==81)
+assert(attempts==2 and quantity==0 and cleanses==1 and not negative and health.hp==17 and used==0 and held==81)
 print("Inventory surgery: open inventory, exact slot, lost source, failed payment and single successful treatment.")

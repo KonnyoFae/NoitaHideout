@@ -26,7 +26,15 @@ local pen=NHLivestock.view(s,"en",start)[1]
 local period=NHLivestock.species.gel_pool.period
 assert(period==4*60*60 and pen.species=="gel_pool" and pen.adults==1 and pen.nextAt==start+period)
 assert(pen.capacity==2 and NHLivestock.freePen(s,"gel_pool") and not NHStore.buyGood(s,{id="gel_pool"}))
-local fireSeed=3 -- First cycle awards the fire injector in the expanded catalog.
+local fireSeed
+for candidate=1,500 do
+    local s1=candidate*48271%2147483647
+    if s1%100<NHGelPool.bonusChance then
+        local s2=s1*48271%2147483647
+        if NHInjectors.order[1+s2%#NHInjectors.order]=="fire" then fireSeed=candidate; break end
+    end
+end
+assert(fireSeed)
 s.gelBonus={seed=fireSeed,pending={}}
 s.summons={gel_pool=100,pending={}}
 assert(NHStore.commit(s))
@@ -41,7 +49,7 @@ local function warehouseItem(state,slot,kind)
     return state.warehouse[assert(NHStore.slotIndex(state,"warehouse",slot,kind))].item
 end
 local dose=warehouseItem(s,1,"dose")
-assert(dose.subtype=="fire" and dose.remaining==5 and dose.count==1)
+assert(dose.subtype=="fire" and dose.remaining==100 and dose.count==1)
 assert(warehouseItem(s,1,"summon_card").species=="slime" and NHStore.commit(s))
 assert(NHFarm.sync(stale,start+period) and not NHStore.commit(stale))
 s=load()
@@ -59,7 +67,7 @@ for seed=1,1000 do
     hits=hits+give
     if give==1 then
         local medicine=warehouseItem(trial,1,"dose")
-        assert(NHInjectors.types[medicine.subtype] and medicine.remaining==5 and medicine.count==1)
+        assert(NHInjectors.types[medicine.subtype] and medicine.remaining==100 and medicine.count==1)
         types[medicine.subtype]=true
     end
 end
@@ -103,7 +111,7 @@ assert(not NHStore.slotIndex(s,"warehouse",2,"dose") and s.resources.spice==NHSt
 failHead=false
 assert(NHStore.commit(s))
 s=load()
-assert(warehouseItem(s,2,"dose").remaining==5 and warehouseItem(s,2,"dose").subtype=="fire")
+assert(warehouseItem(s,2,"dose").remaining==100 and warehouseItem(s,2,"dose").subtype=="fire")
 assert(warehouseItem(s,1,"dose").remaining==2 and not next(s.gelBonus.pending) and not s.gelBonus.spice)
 assert(s.resources.spice==NHStore.maxResourceAmount and s.gelBonus.seed==consumedSeed)
 local dest=NHFarm.view(s,"zh",s.farm.time)

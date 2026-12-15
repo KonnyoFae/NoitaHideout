@@ -1,6 +1,9 @@
 <Entity name="noita_hideout_dose_rage" tags="noita_hideout_stimulant_rage">
     <InheritTransformComponent />
-    <GameEffectComponent effect="BERSERK" frames="1800" exclusivity_group="0" />
+    <VariableStorageComponent _tags="nh_inj_state" name="rage" value_int="3600" value_float="20" value_string="" />
+    <GameEffectComponent effect="CRITICAL_HIT_BOOST" frames="3600" exclusivity_group="0" />
+    <GameEffectComponent effect="MOVEMENT_FASTER" frames="3600" exclusivity_group="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/injector_tick.lua" execute_every_n_frame="15" execute_on_removed="1" />
     <UIIconComponent name="$nh_hideout_dose_rage" description="$nh_hideout_dose_rage_desc"
         icon_sprite_file="mods/noita_hideout/files/items/dose_rage.png" is_perk="0"
         display_in_hud="1" display_above_head="0" />

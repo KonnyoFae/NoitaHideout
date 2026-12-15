@@ -15,6 +15,13 @@ function damage_about_to_be_received(damage,x,y,responsible,critical)
     if damage>0 and tacDash and ComponentGetValue2(tacDash,"value_int")>GameGetFrameNum() then return 0,0 end
     if damage>0 and EntityHasTag(player,"nh_rewind_armed")
         and dofile_once("mods/noita_hideout/files/rewind_watch.lua").blockHit(player,damage) then return 0,0 end
+    if damage>0 then
+        local inj=NHInjectors or dofile_once("mods/noita_hideout/files/injectors.lua")
+        if inj and inj.damageFactor then
+            local factor=inj.damageFactor(player)
+            if factor<0.999 then damage=damage*factor end
+        end
+    end
     if ew.localBody(player) then rescue.lifePriority(player) end
     return damage,critical
 end
@@ -48,6 +55,8 @@ function damage_received(damage)
         reactor.hit(player,before,after)
     end
     if ComponentGetValue2(model,"hp")<=0 then
+        local inj=NHInjectors or dofile_once("mods/noita_hideout/files/injectors.lua")
+        if inj and inj.tryExtraLife and inj.tryExtraLife(player,model) then return end
         rescue.intercept(player,model)
         if reactor and EntityHasTag(player,"nh_reactor_active") and ComponentGetValue2(model,"hp")<=0 then reactor.cancel(player) end
     end

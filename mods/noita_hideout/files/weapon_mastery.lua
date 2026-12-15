@@ -9,11 +9,14 @@ M.names={pistol={"手枪","Pistol"},rifle={"步枪","Rifle"},smg={"冲锋枪","S
 M.names.relic={"遗物","Relic"}
 M.names.support={"支援","Support"}
 M.names.bombardment={"轰炸","Bombardment"}
-M.order={"rifle","smg","sg","sr","lmg","pistol","bow","staff","blade","support","bombardment","relic"}
+M.names.injector={"激活剂","Injector"}
+M.names.medical={"医疗","Medical"}
+M.order={"rifle","smg","sg","sr","lmg","pistol","bow","staff","blade","support","bombardment","relic","injector","medical"}
 M.groups={
     rifle="primary",smg="primary",sg="primary",sr="primary",lmg="primary",
     pistol="versatile",bow="versatile",staff="versatile",blade="versatile",
     support="special",bombardment="special",relic="special",
+    injector="survival",medical="survival",
 }
 M.reloadFamilies={rifle=true,smg=true,sg=true,sr=true,lmg=true,pistol=true}
 for _,kind in ipairs({"salvage_bell","rewind_watch","stasis_hourglass","dustless_duster","mana_reactor"}) do
@@ -73,8 +76,34 @@ function M.bombardmentSpent(packs)
     if packs and packs>0 then award("bombardment",packs*5) end
 end
 
+function M.injectorSpent(durCost)
+    local gain=math.max(15,math.floor((tonumber(durCost) or 20)+0.5))
+    award("injector",gain)
+end
+
+function M.medicalSpent(durCost)
+    local gain=math.max(10,math.floor((tonumber(durCost) or 15)+0.5))
+    award("medical",gain)
+end
+
+local function clampRank(rank)
+    return math.max(0,math.min(30,tonumber(rank) or 0))
+end
+
+function M.injectorRank() return M.familyRank("injector") end
+function M.medicalRank() return M.familyRank("medical") end
+
+function M.injectorCostScale(rank) return 1-0.45*clampRank(rank)/30 end
+function M.injectorTimeScale(rank) return 1-0.50*clampRank(rank)/30 end
+function M.injectorDurationScale(rank) return 1+0.90*clampRank(rank)/30 end
+
+function M.medicalCostScale(rank) return 1-0.45*clampRank(rank)/30 end
+function M.medicalTimeScale(rank) return 1-0.50*clampRank(rank)/30 end
+function M.medicalDurationScale(rank) return 1+1.00*clampRank(rank)/30 end
+
 function M.threshold(family,level)
-    return 60*level+((family=="relic" or family=="bombardment") and 5 or 25)*level*(level-1)
+    local light=family=="relic" or family=="bombardment" or family=="injector" or family=="medical"
+    return 60*level+(light and 5 or 25)*level*(level-1)
 end
 
 function M.level(family,points)
@@ -166,6 +195,18 @@ function M.overview(state,lang)
         if family=="bombardment" then
             detail=zh and string.format("进度 %s · 伤害 %.1f× · 自伤 %d%%",xpText,factor,selfPct)
                 or string.format("XP %s | %.1fx dmg | %d%% self-dmg",xpText,factor,selfPct)
+        elseif family=="injector" then
+            local cPct=math.floor(M.injectorCostScale(lv)*100+0.5)
+            local tPct=math.floor(M.injectorTimeScale(lv)*100+0.5)
+            local dMul=M.injectorDurationScale(lv)
+            detail=zh and string.format("进度 %s · 耗耐 %d%% · 耗时 %d%% · 时长 %.2f×",xpText,cPct,tPct,dMul)
+                or string.format("XP %s | %d%% cost | %d%% time | %.2fx dur",xpText,cPct,tPct,dMul)
+        elseif family=="medical" then
+            local cPct=math.floor(M.medicalCostScale(lv)*100+0.5)
+            local tPct=math.floor(M.medicalTimeScale(lv)*100+0.5)
+            local dMul=M.medicalDurationScale(lv)
+            detail=zh and string.format("进度 %s · 耗耐 %d%% · 耗时 %d%% · 后效 %.2f×",xpText,cPct,tPct,dMul)
+                or string.format("XP %s | %d%% cost | %d%% time | %.2fx tail",xpText,cPct,tPct,dMul)
         elseif reloadPct then
             detail=zh and string.format("进度 %s · 伤害 %.1f× · 换弹 -%d%%",xpText,factor,reloadPct)
                 or string.format("XP %s | %.1fx dmg | -%d%% reload",xpText,factor,reloadPct)

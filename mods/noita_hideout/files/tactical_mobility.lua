@@ -297,10 +297,18 @@ function M.update(player, opts)
     local moveDir = (opts.moveDir ~= nil) and opts.moveDir or readHorizontalInput(player)
 
     -- 1) Option B Rising Edge: 0ms Instant Tactical Dash (Backstep opposite aim/facing when neutral!)
+    local hasThruster = alive(player) and EntityGetAllChildren
+        and #(EntityGetAllChildren(player, "noita_hideout_stimulant_lightning") or {}) > 0
+    local hasIronFlesh = alive(player) and EntityHasTag and EntityHasTag(player, "nh_iron_flesh_rec")
+    local dashCdFrames = hasThruster and math.max(10, math.floor(M.DASH_CD_FRAMES * 0.5)) or M.DASH_CD_FRAMES
+    local dashFuelFrac = hasThruster and (M.DASH_FUEL_FRAC * 0.55) or M.DASH_FUEL_FRAC
+    local dashMinFrac  = hasThruster and (M.DASH_MIN_FRAC * 0.55) or M.DASH_MIN_FRAC
+    local sprintDrain  = hasThruster and (M.SPRINT_DRAIN_RATE * 0.55) or M.SPRINT_DRAIN_RATE
+
     local justDashed = false
-    if shiftPressed and dashFrames <= 0 then
+    if shiftPressed and dashFrames <= 0 and not hasIronFlesh then
         if frame >= dashCdUntil then
-            if curFuel >= maxFuel * M.DASH_MIN_FRAC then
+            if curFuel >= maxFuel * dashMinFrac then
                 if moveDir ~= 0 then
                     dashDir = moveDir
                 else
@@ -309,8 +317,8 @@ function M.update(player, opts)
                     dashDir = -facingX
                 end
                 dashFrames = M.DASH_FRAMES
-                dashCdUntil = frame + M.DASH_CD_FRAMES
-                local nextFuel = math.max(0, curFuel - maxFuel * M.DASH_FUEL_FRAC)
+                dashCdUntil = frame + dashCdFrames
+                local nextFuel = math.max(0, curFuel - maxFuel * dashFuelFrac)
                 if motion then
                     ComponentSetValue2(motion, "mFlyingTimeLeft", nextFuel)
                     curFuel = nextFuel
@@ -363,13 +371,13 @@ function M.update(player, opts)
         local floorFuel = maxFuel * M.SPRINT_FLOOR_FRAC
         local combatBusy = (opts.fireDown == true) or (opts.rightDown == true)
         local effFuel = sprintFuelTrack and math.min(curFuel, sprintFuelTrack) or curFuel
-        local canSprint = shiftDown and (moveDir ~= 0) and (not combatBusy) and (effFuel > floorFuel + 0.002)
+        local canSprint = shiftDown and (moveDir ~= 0) and (not combatBusy) and (not hasIronFlesh) and (effFuel > floorFuel + 0.002)
 
         if canSprint then
             sprinting = true
             local map = (EntityHasTag and EntityHasTag(player, katanaSprintTag)) and sprintFieldsKatanaCap or sprintFields
             applyTaggedScale(player, sprintRecTag, sprintPlatTag, map)
-            local drain = (maxFuel * M.SPRINT_DRAIN_RATE) / 60
+            local drain = (maxFuel * sprintDrain) / 60
             local nextFuel = math.max(floorFuel, effFuel - drain)
             if motion then
                 ComponentSetValue2(motion, "mFlyingTimeLeft", nextFuel)

@@ -70,7 +70,7 @@ for _,kind in ipairs(products) do
                 if id==shields.charger and NHStore.validBandageCount(n) and n>32 then
                     record.chargerOverflow,n=n-32,32
                 end
-                if not NHMedkits.unpack(record,id=="bandage" and n==-1 and 1 or n) then return nil,"Invalid medkit." end
+                if not NHMedkits.unpack(record,id=="bandage" and n==-1 and 100 or n) then return nil,"Invalid medkit." end
             elseif NHGuns.types[id] then
                 local item=EntityGetFirstComponentIncludingDisabled(entity,"ItemComponent")
                 local n=NHGuns.physicalRounds(id,entity,item)
@@ -448,13 +448,19 @@ function NHProducts.fireHeld(player,explicitEntity)
     end
 end
 
-function NHProducts.apply(player,kind,pay,aim,available)
+function NHProducts.apply(player,kind,pay,aim,available,getAvail)
     local product=healing_items[kind]
     if bagCounts[kind] then return NHLootBags.open(player,kind,pay) end
-    if product then return NHSurgery.begin(player,kind,available or function() return true end,pay) end
+    if product then return NHSurgery.begin(player,kind,available or function() return true end,pay,getAvail) end
     if throwable_counts[kind] then return throw(player,NHThrowables.types[kind],pay,aim) end
     for _,food in ipairs(foods) do
-        if kind==food.id then return eat(player,food,pay) end
+        if kind==food.id then
+            local ok=eat(player,food,pay)
+            if ok and NHConsumableFx and NHConsumableFx.onFoodEat then
+                NHConsumableFx.onFoodEat(player,food)
+            end
+            return ok
+        end
     end
 end
 
@@ -468,8 +474,8 @@ function NHProducts.use(player,entity,fromInventory,aim,settleLoot)
             local product=healing_items[kind] or bagCounts[kind] or throwable_counts[kind]
             local item,uses
             if healing_items[kind] then
-                local available,pay=NHSurgery.physicalSource(player,entity,fromInventory,4*NHMedkits.capacity(kind),kind=="bandage")
-                return NHProducts.apply(player,kind,pay,aim,available)
+                local available,pay,getAvail=NHSurgery.physicalSource(player,entity,fromInventory,4*NHMedkits.capacity(kind),kind=="bandage")
+                return NHProducts.apply(player,kind,pay,aim,available,getAvail)
             elseif foods.byId[kind] then
                 item=EntityGetFirstComponentIncludingDisabled(entity,"ItemComponent")
                 uses=item and ComponentGetValue2(item,"uses_remaining")

@@ -1,20 +1,48 @@
 local M={
     order={"bandage","medkit","tactical_medkit","advanced_medkit"},
     types={
-        bandage={zh="绷带",en="Bandage",uses=8,healPercent=5,castFrames=30},
-        medkit={zh="小医疗包",en="Medkit",uses=8,healPercent=15,castFrames=60},
-        tactical_medkit={zh="战术医疗包",en="Tactical medkit",uses=6,healPercent=25,castFrames=90},
-        advanced_medkit={zh="高端医疗包",en="Advanced medkit",uses=6,healPercent=40,castFrames=120},
+        bandage={
+            zh="绷带",en="Bandage",uses=100,legacyUses=8,isPercent=true,
+            healPercent=10,costPerHp=2.0,castFrames=30,
+            afterSeconds=15,afterHealRate=0.25,afterDR=5,
+        },
+        medkit={
+            zh="小医疗包",en="Medkit",uses=100,legacyUses=8,isPercent=true,
+            healPercent=20,costPerHp=0.85,castFrames=60,
+            afterSeconds=20,afterHealRate=0.35,afterDR=6,
+        },
+        tactical_medkit={
+            zh="战术医疗包",en="Tactical medkit",uses=100,legacyUses=6,isPercent=true,
+            healPercent=35,costPerHp=0.65,castFrames=90,
+            afterSeconds=25,afterHealRate=0.45,afterDR=8,
+        },
+        advanced_medkit={
+            zh="高端医疗包",en="Advanced medkit",uses=100,legacyUses=6,isPercent=true,
+            healPercent=55,costPerHp=0.45,castFrames=120,
+            afterSeconds=30,afterHealRate=0.60,afterDR=12,
+        },
     },
 }
 
 for _,kit in pairs(M.types) do
-    kit.noteZh=string.format("可用 %d 次，每次用时 %g 秒，恢复最大生命值的 %d%%。",kit.uses,kit.castFrames/60,kit.healPercent)
-    kit.noteEn=string.format("%d uses. Restores %d%% of maximum HP after %g s.",kit.uses,kit.healPercent,kit.castFrames/60)
+    local fullHp=math.floor(100/kit.costPerHp+0.5)
+    kit.noteZh=string.format("100%% 耐久，按缺血比例动态消耗（满耐约奶 %d%% 生命）。单次上限 %d%%、基础用时 %g 秒，完成后附带 %d 秒止血康复（缓回 + 减伤 %d%%）。",
+        fullHp,kit.healPercent,kit.castFrames/60,kit.afterSeconds,kit.afterDR)
+    kit.noteEn=string.format("100%% durability (proportional to missing HP / ~%d%% total). Up to %d%% HP in %gs + %ds recovery tail (+regen and %d%% DR).",
+        fullHp,kit.healPercent,kit.castFrames/60,kit.afterSeconds,kit.afterDR)
+end
+
+function M.kitOf(kind)
+    return M.types[kind] or (NHSurgeryKits and NHSurgeryKits.types[kind])
+end
+
+function M.isPercent(kind)
+    local kit=M.kitOf(kind)
+    return kit~=nil and kit.isPercent==true
 end
 
 function M.capacity(kind)
-    local kit=M.types[kind] or (NHSurgeryKits and NHSurgeryKits.types[kind]) or (NHShields and NHShields.supply(kind))
+    local kit=M.kitOf(kind) or (NHShields and NHShields.supply(kind))
     return kit and kit.uses
 end
 
@@ -47,6 +75,48 @@ end
 function M.canCombine(kind,a,b)
     local cap=M.capacity(kind)
     return a and b and a+b<=4*cap and (a%cap==0 or b%cap==0)
+end
+
+function M.castFramesFor(kind,rank)
+    local kit=M.kitOf(kind)
+    if not kit then return 60 end
+    local scale=(NHStore and NHStore.mastery and NHStore.mastery.medicalTimeScale)
+        and NHStore.mastery.medicalTimeScale(rank) or 1
+    return math.max(6,math.floor(kit.castFrames*scale+0.5))
+end
+
+-- Computes proportional missing-HP durability consumption + mastery scaling + zero-waste tail.
+function M.computeUse(kind,missingPct,didCleanse,availDur,rank)
+    local kit=M.kitOf(kind)
+    if not kit then return nil end
+    local mastery=NHStore and NHStore.mastery
+    local costScale=(mastery and mastery.medicalCostScale) and mastery.medicalCostScale(rank) or 1
+    local durScale=(mastery and mastery.medicalDurationScale) and mastery.medicalDurationScale(rank) or 1
+    local wantHeal=math.min(math.max(0,tonumber(missingPct) or 0),kit.healPercent or 0)
+    local rawCost=wantHeal*(kit.costPerHp or 1)+(didCleanse and (kit.cleanseBaseCost or 0) or 0)
+    local needCost=math.max(1,math.ceil(rawCost*costScale))
+    local avail=math.max(1,math.floor(tonumber(availDur) or kit.uses or 100))
+    local spend,actualHeal,ratio
+    if avail<needCost then
+        spend=avail
+        ratio=avail/needCost
+        actualHeal=wantHeal*ratio
+    else
+        spend=needCost
+        ratio=1.0
+        actualHeal=wantHeal
+    end
+    local afterSec=math.max(1,math.floor((kit.afterSeconds or 15)*durScale*math.max(0.4,ratio)+0.5))
+    return {
+        spend=spend,
+        needCost=needCost,
+        healPct=actualHeal,
+        ratio=ratio,
+        afterSeconds=afterSec,
+        afterHealRate=kit.afterHealRate or 0.3,
+        afterDR=kit.afterDR or 5,
+        afterCleanseWard=kit.afterCleanseWard==true,
+    }
 end
 
 function M.item(kind,count)

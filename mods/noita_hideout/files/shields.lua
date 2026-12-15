@@ -114,12 +114,13 @@ end
 function S.move(s,r)
     local loading=r.destination=="gear"
     local store=loading and r.source or r.destination
-    if store~="safe" and store~="warehouse" and store~="backpack" then return false,"Inventory slot changed." end
+    if store~="safe" and store~="warehouse" and store~="backpack" and store~="rig" then return false,"Inventory slot changed." end
     local field=S.field(r.kind)
     local supply=S.supply(r.kind)
     local supportCap=tacticalWeapons.stackableCapacity(r.kind)
     if not field then return false,"Inventory slot changed." end
     if field=="gearBackpack" and store=="backpack" then return false,"Cannot store a backpack inside a backpack." end
+    if store=="rig" and not (NHRigPockets and NHRigPockets.accepts(r.kind)) then return false,"Item cannot be placed in rig quick-slots." end
     local index=NHStore.slotIndex(s,store,loading and r.from or r.safeSlot,r.kind)
     local row=index and s[store][index]
     local gear=s[field]
@@ -136,6 +137,10 @@ function S.move(s,r)
                 return false,"Deposit carried materials at a hideout access point before switching to a smaller pack."
             end
             backpacks.compactForCapacity(s,newCap)
+        elseif field=="gearRig" and NHRigPockets then
+            local newCap=NHRigPockets.capacityForKind(r.kind)
+            if not NHRigPockets.canFit(s,newCap) then return false,"Empty excess quick-slots before switching to a smaller rig." end
+            NHRigPockets.compactForCapacity(s,newCap)
         end
         if (supply or supportCap) and stackCount>1 then
             if s.nextItemId>=NHStore.maxResourceAmount then return false,"Item ID limit reached." end
@@ -157,6 +162,12 @@ function S.move(s,r)
         if field=="gearBackpack" and backpacks.usedCount(s)>0 then return false,"Empty the backpack before removing it." end
         if field=="gearBackpack" and NHMaterials and not NHMaterials.canFitMaterialCap(s,nil) then
             return false,"Deposit carried materials at a hideout access point before removing the backpack."
+        end
+        if field=="gearRig" and NHRigPockets then
+            if not NHRigPockets.canFit(s,NHRigPockets.baseCapacity) then
+                return false,"Empty excess quick-slots before removing the rig."
+            end
+            NHRigPockets.compactForCapacity(s,NHRigPockets.baseCapacity)
         end
         if row and (supply or supportCap) and NHStore.stackSlot(s,store,gear.item,r.safeSlot) then
             NHStore.mergeStack(row.item,gear.item)

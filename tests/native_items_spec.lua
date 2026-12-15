@@ -127,10 +127,10 @@ for _,kind in ipairs({"pouch","card_wallet","remote_terminal"}) do
     local row=assert(content:match("\nnh_hideout_"..kind.."_desc,([^\n]+)"))
     assert(row:find("Right-click",1,true) and row:find("右键",1,true))
 end
-for _,kit in ipairs({{"bandage","绷带","5%"},{"medkit","小医疗包","15%"},{"tactical_medkit","战术医疗包","25%"},{"advanced_medkit","高端医疗包","40%"}}) do
+for _,kit in ipairs({{"bandage","绷带","10%"},{"medkit","小医疗包","20%"},{"tactical_medkit","战术医疗包","35%"},{"advanced_medkit","高端医疗包","55%"}}) do
     local name=assert(content:match("\nnh_hideout_"..kit[1]..",([^\n]+)"))
     local desc=assert(content:match("\nnh_hideout_"..kit[1].."_desc,([^\n]+)"))
-    assert(name:find(kit[2],1,true) and desc:find(kit[3],1,true) and desc:find("最大生命值",1,true))
+    assert(name:find(kit[2],1,true) and desc:find(kit[3],1,true) and desc:find("100% 耐久",1,true))
     assert(select(2,desc:gsub(",",""))==11)
 end
 local throwables=dofile("mods/noita_hideout/files/throwables.lua")

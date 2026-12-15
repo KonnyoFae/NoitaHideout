@@ -216,10 +216,10 @@ do
     M.bind(s)
     GlobalsSetValue("noita_hideout_run_v1", s.profile .. "/" .. s.runSerial)
 
-    assert(#M.order == 12, "Mastery catalog must expose exactly 12 weapon/tactical families")
+    assert(#M.order == 14, "Mastery catalog must expose 14 weapon, tactical & survival families")
     for _, lang in ipairs({ "zh", "en" }) do
         local ov = M.overview(s, lang)
-        assert(#ov == 12, "Overview must return 12 entries in " .. lang)
+        assert(#ov == 14, "Overview must return 14 entries in " .. lang)
         local byId = {}
         for _, e in ipairs(ov) do
             byId[e.id] = e
@@ -347,7 +347,7 @@ do
             { key = 3, bay = "weaponSupport", active = false },
         },
     }, { rounds = 30, max = 77 }, nil, 427, 240, function(zh) return zh end, 0)
-    assert(drawnRects[7922] and drawnRects[7923] and drawnRects[7927], "Tactical HUD [1] primary card must render quality border & active stripe")
+    assert(drawnRects[7924] and drawnRects[7925] and drawnRects[7929], "Tactical HUD [1] primary card must render quality border & active stripe")
 end
 
 -- ============================================================================

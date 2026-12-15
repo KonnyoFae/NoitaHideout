@@ -335,9 +335,9 @@ model.cells[4]={remaining=2,count=1}
 point(p1x,p1y,"press")
 cmd,arg=point(p4x,p4y,"release")
 assert(cmd=="swap_cell" and arg.sourceCell==1 and arg.targetCell==4 and arg.pouchId==17)
-model.cells[4]={subtype="frost",remaining=3,count=1}
+model.cells[4]={subtype="frost",remaining=80,count=1}
 point(p4x,p4y)
-assert(drawn["Frost injector"] and drawn["60 seconds of freeze immunity"])
+assert(drawn["Field perception stim"] and drawn["120s: 2.5x DMZ container reveal speed and directional scanner for nearby unsearched containers"])
 point(p1x,p1y,"press")
 cmd,arg=point(p4x,p4y,"release")
 assert(cmd=="swap_cell" and arg.sourceCell==1 and arg.targetCell==4 and arg.pouchId==17)
@@ -2239,7 +2239,7 @@ local function testBandageBatchDisplay()
     ensureStash()
     render(model,78)
     render(model)
-    assert(drawn["×4"] and drawn["×2"] and drawn["8/8"] and not drawn["×1"])
+    assert(drawn["×4"] and drawn["×2"] and drawn["100"] and not drawn["×1"])
     for tile,title in pairs({[1001]="绷带 ×2",[1003]="绷带 ×4",[1004]="绷带"}) do
         point(tiles[tile].x+1,tiles[tile].y+1)
         assert(drawn[title])
@@ -2332,15 +2332,15 @@ do
 end
 
 local function testTieredMedkitDisplay()
-    model.secure_loot={{id=1,kind="tactical_medkit",name="战术医疗包",remaining=5}}
-    model.warehouse.supplies={{id=2,kind="advanced_medkit",name="高端医疗包",remaining=6}}
+    model.secure_loot={{id=1,kind="tactical_medkit",name="战术医疗包",remaining=80}}
+    model.warehouse.supplies={{id=2,kind="advanced_medkit",name="高端医疗包",remaining=100}}
     render(model,78)
     render(model)
-    assert(drawn["5/6"] and drawn["6/6"])
+    assert(drawn["80"] and drawn["100"])
     point(tiles[1001].x+1,tiles[1001].y+1)
-    assert(drawn["剩余次数 5/6"] and drawn["用时 1.5 秒，恢复最大生命的 25%"])
+    assert(drawn["当前耐久 80% · 按缺血比例动态耗耐"] and drawn["基础用时 1.5 秒 · 单次最高 35% · 康复 25 秒（减伤 8%）"])
     point(tiles[1003].x+1,tiles[1003].y+1)
-    assert(drawn["剩余次数 6/6"] and drawn["用时 2 秒，恢复最大生命的 40%"])
+    assert(drawn["当前耐久 100% · 按缺血比例动态耗耐"] and drawn["基础用时 2 秒 · 单次最高 55% · 康复 30 秒（减伤 12%）"])
 
     width,height=320,180
     pointer={x=0,y=0}
@@ -2358,7 +2358,7 @@ local function testTieredMedkitDisplay()
     assert(drawn["即时完成"] and drawn["200 / 3"] and drawn["8 / 8"] and drawn["2 / 1"])
     assert(tips["战术医疗包 (5/6)"]:find("剩余次数最少",1,true))
     reveal(model,214)
-    assert(drawn["6"] and drawn["40% 最大生命"])
+    assert(drawn["100"] and drawn["55% 最大生命"])
     local cmd,arg=render(model,214)
     assert(cmd=="craft" and arg.id=="advanced_medkit")
 end
@@ -2375,7 +2375,7 @@ local function testSurgeryDisplay()
     render(model)
     assert(drawn["即时完成"])
     reveal(model,214)
-    assert(drawn["50% 最大生命"] and drawn["5 秒"])
+    assert(drawn["60% 最大生命"] and drawn["5 秒"])
     assert(drawn["清除负面状态"] or tips["清除负面状态"])
     assert(drawn["受伤时仍可继续手术"] or tips["受伤时仍可继续手术"])
     reveal(model,214)

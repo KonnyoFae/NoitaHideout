@@ -174,6 +174,14 @@ function M.applyPlayerTick(player, intensity, owner, tickFrames)
     if GameGetGameEffectCount and GameGetGameEffectCount(player, "PROTECTION_ALL") > 0 then
         return "immune", 0
     end
+    if EntityGetAllChildren and #(EntityGetAllChildren(player, "noita_hideout_stimulant_poison") or {}) > 0 then
+        local exp = getStorage(player, M.exposureTag)
+        if exp then
+            ComponentSetValue2(exp, "value_float", 0)
+            ComponentSetValue2(exp, "value_string", "immune")
+        end
+        return "immune", 0
+    end
     local frame = GameGetFrameNum and GameGetFrameNum() or 0
     intensity = intensity or 2
     tickFrames = tickFrames or 30

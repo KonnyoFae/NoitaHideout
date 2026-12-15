@@ -64,7 +64,7 @@ s=assert(NHStore.load())
 assert(not NHStore.startOrder(s,"field_medkit") and s.order.output.slot==2)
 finish()
 local medkit=s.warehouse[NHStore.slotIndex(s,"warehouse",2,"medkit")]
-assert(medkit.item.kind=="medkit" and medkit.item.remaining==8 and medkit.id~=consumedId)
+assert(medkit.item.kind=="medkit" and medkit.item.remaining==100 and medkit.id~=consumedId)
 assert(s.warehouse[1].item.count==4)
 assert(#s.warehouse==limit and s.safe[1].item.kind=="bandage" and s.materials.blood==50)
 
@@ -91,5 +91,5 @@ assert(changed and delivered and NHStore.commit(s))
 s=assert(NHStore.load())
 assert(not s.order and not NHStore.advanceProduction(s,boost) and #s.warehouse==limit)
 local quickKit=s.warehouse[NHStore.slotIndex(s,"warehouse",free.slot,"medkit")].item
-assert(quickKit.kind=="medkit" and quickKit.remaining==8 and quickKit.count==4 and not s.resources.mat_bioactive and not s.resources.mat_resin)
+assert(quickKit.kind=="medkit" and quickKit.remaining==100 and quickKit.count==4 and not s.resources.mat_bioactive and not s.resources.mat_resin)
 print("Farm crafting: all four products, warehouse-only bandage payment, full slots, stale commits and single delivery passed.")

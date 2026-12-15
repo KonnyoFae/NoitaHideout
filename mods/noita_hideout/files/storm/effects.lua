@@ -38,7 +38,13 @@ local function attached(player,lang,frame)
         local dose=injectors[tags:match(",(noita_hideout_stimulant[%w_]*),")]
         if dose then
             local left
-            if dose.healPercent then
+            local stateComp=EntityGetFirstComponentIncludingDisabled(child,"VariableStorageComponent","nh_inj_state")
+            if stateComp then
+                local hook=EntityGetFirstComponentIncludingDisabled(child,"LuaComponent")
+                local last=hook and ComponentGetValue2(hook,"mLastExecutionFrame")
+                local elapsed=last and last>=0 and math.min(14,math.max(0,frame-last)) or 0
+                left=(ComponentGetValue2(stateComp,"value_int") or 0)-elapsed
+            elseif dose.healPercent then
                 left=pulseFrames(child,60*dose.seconds/(dose.timerTicks or dose.seconds),frame)
             else
                 local c=EntityGetFirstComponentIncludingDisabled(child,"GameEffectComponent")
@@ -46,6 +52,21 @@ local function attached(player,lang,frame)
             end
             local note=lang=="zh" and dose.zhEffect or dose.enEffect
             add(dose.icon,dose[lang],left,"4"..dose.id,frame,note and {note} or nil)
+        elseif tags:find(",nh_medical_after,",1,true) then
+            local cfg=EntityGetFirstComponentIncludingDisabled(child,"VariableStorageComponent","nh_med_after")
+            if cfg then
+                local kind=ComponentGetValue2(cfg,"name") or "medkit"
+                local left=pulseFrames(child,60,frame)
+                local spec=ComponentGetValue2(cfg,"value_string") or "0.3:0"
+                local _,wardStr=spec:match("^([^:]+):(%d+)$")
+                local isWard=(tonumber(wardStr) or 0)>0
+                local dr=math.floor((ComponentGetValue2(cfg,"value_float") or 0)+0.5)
+                local title=isWard and (lang=="zh" and "术后稳定" or "Post-op ward")
+                    or (lang=="zh" and "止血康复" or "Recovery")
+                local note=isWard and (lang=="zh" and ("常见异常防护 · 缓回 · 减伤 "..dr.."%") or ("Debuff ward · regen · "..dr.."% DR"))
+                    or (lang=="zh" and ("持续缓回 · 止痛减伤 "..dr.."%") or ("Gentle regen · "..dr.."% DR"))
+                add(files.."items/"..kind..".png",title,left,"4z_med",frame,{note})
+            end
         elseif tags:find(",noita_hideout_meal_",1,true) then
             local icon=EntityGetFirstComponentIncludingDisabled(child,"UIIconComponent")
             if icon then

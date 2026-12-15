@@ -14,8 +14,16 @@ mod_settings = {
     {
         id = "return_key",
         ui_name = "终端返航（长按） · Recall (hold)",
+        value_default = "11",
+        values = {{"11","H"},{"13","J"},{"10","G"}},
+        scope = MOD_SETTING_SCOPE_RUNTIME,
+    },
+    {
+        id = "quick_wheel_key",
+        ui_name = "快捷轮盘（按住） / Quick-use wheel (hold)",
+        ui_description = "按住在屏幕中央展开弹挂快捷轮盘，快速使用消耗品与战术工具。\nHold to open the center rig quick-use radial wheel for consumables and tools.",
         value_default = "10",
-        values = {{"10","G"},{"11","H"},{"13","J"}},
+        values = {{"10","G"},{"226","Left Alt"},{"25","V"},{"6","C"},{"27","X"},{"23","T"}},
         scope = MOD_SETTING_SCOPE_RUNTIME,
     },
     {

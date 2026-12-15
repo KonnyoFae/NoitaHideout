@@ -16,6 +16,7 @@ local function draft(state)
     s.warehouse = copy(state.warehouse)
     s.safe = copy(state.safe)
     s.backpack = copy(state.backpack)
+    s.rig = copy(state.rig)
     s.pouches = copy(state.pouches)
     s.issuedDoses = copy(state.issuedDoses)
     return s
@@ -41,6 +42,7 @@ local function commit(state, changed)
     state.gelBonus,state.resources=changed.gelBonus,changed.resources
     state.safe = changed.safe
     state.backpack = changed.backpack
+    state.rig = changed.rig
     state.pouches, state.issuedDoses = changed.pouches, changed.issuedDoses
     return true
 end
@@ -299,7 +301,7 @@ function NHDoses.withdraw(s, player, deliver, pouchEntity, safe_slot, cell, cont
     return true, entity
 end
 
-local function retire(s, player, entity, to_pouch, fromInventory, slot, cell, container, pouchId, ground,replay)
+local function retire(s, player, entity, to_pouch, fromInventory, slot, cell, container, pouchId, ground,replay, costOverride)
     if NHEWItems and NHEWItems.enabled() and (ground or not NHEWItems.held(player,entity)) then return nil,"Pick up this item before storing it." end
     if not is_open_run(s) then return nil, "Run already closed." end
     if not entity or entity == 0 or not EntityGetIsAlive(entity) or NHNative.kind(entity) ~= "dose" then
@@ -320,9 +322,10 @@ local function retire(s, player, entity, to_pouch, fromInventory, slot, cell, co
     local changed = draft(s)
     local remaining=changed.issuedDoses[token].remaining or NHStore.doseDurability
     local subtype=changed.issuedDoses[token].subtype
-    if not to_pouch and remaining>1 then
+    local spendAmt=math.max(1,math.floor(tonumber(costOverride) or 1))
+    if not to_pouch and remaining>spendAmt then
         local record=copy(changed.issuedDoses[token])
-        record.remaining=remaining-1
+        record.remaining=remaining-spendAmt
         changed.issuedDoses[token]=record
         local ok,err=commit(s,changed)
         if not ok then return nil,err end
@@ -375,8 +378,8 @@ function NHDoses.deposit(s,player,entity,slot,cell,container,pouchId,ground,repl
     return retire(s,player,entity,true,false,slot,cell,container,pouchId,ground,replay)
 end
 
-function NHDoses.consume(s, player, entity, fromInventory)
-    return retire(s,player,entity,false,fromInventory)
+function NHDoses.consume(s, player, entity, fromInventory, costOverride)
+    return retire(s,player,entity,false,fromInventory,nil,nil,nil,nil,nil,nil,costOverride)
 end
 
 function NHDoses.reconcile(s, player)

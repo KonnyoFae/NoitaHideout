@@ -132,6 +132,7 @@ end
 function H.drawReticle(gui, player, tactical, ammo, katana, support, sw, sh, tr, combatFeedback)
     if not tactical or not tactical.active or not player then return end
     if ammo and ammo.menu then return end
+    if NHQuickWheel and NHQuickWheel.isOpen and NHQuickWheel.isOpen() then return end
     if support and (support.menu or (support.call and support.call.phase == "aim")) then return end
 
     local wx, wy = cursorWorld(player)
@@ -447,12 +448,39 @@ local function weaponShortName(kind, tr)
     return kind
 end
 
--- Top-Left Tactical Weapon & Ammo Rig Panel (ONLY in Tactical Mode when Tab is closed).
--- Drawn strictly IN FRONT OF Noita's vanilla quickbar (z = -9500):
---   * Row 1 (3 weapon bays) uses a 100% SOLID OPAQUE dark backing (alpha = 1.0) so vanilla quickbar
---     icons & highlight frames underneath never bleed through.
---   * Row 2 (fire-control mode + ammo rig reserve) stays sleekly translucent (alpha = 0.78).
---   * All Chinese widths are measured at real 1.0x CJK metrics so card names never overlap.
+local compactClassLabels = {
+    primary_ar         = { "步枪", "AR" },
+    primary_smg        = { "冲锋", "SMG" },
+    primary_sg         = { "霰弹", "SG" },
+    primary_sr         = { "狙击", "SR" },
+    primary_lmg        = { "机枪", "LMG" },
+    scatter_revolver   = { "左轮", "REV" },
+    marksman_rifle     = { "精确", "DMR" },
+    hunting_bow        = { "猎弓", "BOW" },
+    battle_staff       = { "战杖", "STF" },
+    hf_blade           = { "太刀", "KAT" },
+    hf_murasama        = { "村雨", "MRM" },
+    dragon_king        = { "龙王", "DRG" },
+    heavy_mg           = { "重机", "HMG" },
+    auto_grenade       = { "榴弹", "AGL" },
+    missile_launcher   = { "导弹", "MSL" },
+    heavy_plasma       = { "裂解", "FIS" },
+    railgun            = { "磁轨", "RAIL" },
+    bfg                = { "BFG",  "BFG" },
+    mini_nuke_launcher = { "微核", "NUKE" },
+}
+
+local function weaponClassTag(kind, tr)
+    local pair = kind and compactClassLabels[kind]
+    if pair then return tr(pair[1], pair[2]) end
+    return weaponShortName(kind, tr)
+end
+
+-- Top-Left Compact Tactical Weapon & Ammo Rig Panel (ONLY in Tactical Mode when Tab is closed).
+-- Width & Row 1 footprint match Noita's vanilla 8-slot quickbar (~172x20px) so surrounding terrain stays unobstructed:
+--   * Row 1 (3 bays, 55x20px each): 100% solid dark card + weapon sprite as subtle background + high-contrast
+--     foreground slot index, weapon class tag, and crisp pixel-number ammo/durability readout + 1px fill hairline.
+--   * Row 2 (173x21px): Sleek translucent fire-control mode, ammo rig reserve, and [Wheel]/[Q]Casting hints.
 function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
     if not tactical or not tactical.active then return end
 
@@ -460,14 +488,13 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
     local z = -9500
     local nativeX = (MagicNumbersGetValue and tonumber(MagicNumbersGetValue("UI_BARS_POS_X"))) or 20
     local nativeY = (MagicNumbersGetValue and tonumber(MagicNumbersGetValue("UI_BARS_POS_Y"))) or 20
-    local quickSlots = tactical.quickSlots or 8
-    local cardW, cardH, cardGap = 74, 24, 3
-    local cardsW = 3 * cardW + 2 * cardGap -- 228px (comfortably covers all 8 vanilla slots ~172px!)
-    local panelW = math.max(cardsW + 6, quickSlots * 20 + 20)
-    local panelX = math.max(2, math.floor(nativeX - 3))
-    local panelY = math.max(2, math.floor(nativeY - 3))
-    local row1H = cardH + 4
-    local row2H = 22
+    local cardW, cardH, cardGap = 56, 20, 2
+    local cardsW = 3 * cardW + 2 * cardGap -- 172px
+    local panelW = cardsW + 4              -- 176px: cleanly covers vanilla 8-slot quickbar (20..192) with 2px side margin
+    local panelX = math.max(2, math.floor(nativeX - 2))
+    local panelY = math.max(2, math.floor(nativeY - 1))
+    local row1H = cardH + 2                -- 22px: exact vertical match to vanilla 20px slots + 1px border
+    local row2H = 21
     local panelH = row1H + row2H
     local activeAccent = tactical.family == "support" and cAmber
         or tactical.family == "katana" and cEmerald or cCyan
@@ -482,16 +509,14 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
     rect(gui, 7898, panelX, panelY, 1, panelH, cMuted, 0.38, z - 1)
     rect(gui, 7899, panelX + panelW - 1, panelY, 1, panelH, cMuted, 0.32, z - 1)
 
-    -- 1) Row 1: 3 Horizontal Opaque Tactical Weapon Bay Cards ([1] Primary / [2] Multi / [3] Support)
-    local leftX = panelX + 3
-    local barY = panelY + 2
-    local keyScale = isZh and 1.0 or 0.72
-    local nameScale = isZh and 1.0 or 0.70
-    local statScale = isZh and 1.0 or 0.72
+    -- 1) Row 1: 3 Compact 55x20px Tactical Weapon Bays (Sprite Background + Foreground Class & Ammo)
+    local leftX = panelX + 2
+    local barY = panelY + 1
+    local tagScale = isZh and 1.0 or 0.72
     for idx, slot in ipairs(tactical.slots or {}) do
         local cx = leftX + (idx - 1) * (cardW + cardGap)
         local cy = barY
-        local idBase = 7910 + idx * 12
+        local idBase = 7910 + idx * 14
         local isAct = slot.active
         local hasItem = slot.kind ~= nil
         local isPrimary = hasItem and NHPrimaryWeapons and NHPrimaryWeapons.chassis[slot.kind] ~= nil
@@ -500,10 +525,10 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
             or (slot.bay == "weaponSupport" and cAmber)
             or (slot.family == "katana" and cEmerald) or cCyan
         local borderCol = isAct and accent or (pQual and pQual.color) or (hasItem and cMuted) or cShadow
-        local borderAlpha = isAct and 0.98 or (pQual and 0.80) or (hasItem and 0.55) or 0.42
+        local borderAlpha = isAct and 0.98 or (pQual and 0.78) or (hasItem and 0.50) or 0.38
         local cardFill = isAct and { 0.08, 0.13, 0.20 } or hasItem and { 0.05, 0.08, 0.12 } or { 0.04, 0.06, 0.09 }
 
-        -- 100% SOLID OPAQUE card fill so vanilla quickbar items NEVER bleed through!
+        -- 100% SOLID OPAQUE card fill so vanilla quickbar items NEVER bleed through
         rect(gui, idBase, cx, cy, cardW, cardH, cardFill, 1.0, z)
         rect(gui, idBase + 1, cx, cy, cardW, 1, borderCol, borderAlpha, z - 1)
         rect(gui, idBase + 2, cx, cy + cardH - 1, cardW, 1, borderCol, borderAlpha, z - 1)
@@ -513,57 +538,87 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
             rect(gui, idBase + 5, cx + 1, cy + 1, 2, cardH - 2, accent, 0.98, z - 1)
         end
 
-        local keyLabel = "[" .. slot.key .. "]"
-        local keyW = measureW(gui, keyLabel, keyScale, isZh)
-        nonInteractive(gui, z - 5)
-        local kCol = isAct and accent or hasItem and cWhite or cMuted
-        GuiColorSetForNextWidget(gui, kCol[1], kCol[2], kCol[3], 1)
-        GuiText(gui, cx + 4, cy + 1, keyLabel, keyScale)
-
-        local nameX = cx + 4 + keyW + 2
-        local nameMaxW = math.max(12, (cx + cardW - 3) - nameX)
         if hasItem then
+            -- Background Layer: weapon silhouette centered inside card at softened alpha
+            local bgAlpha = isAct and 0.62 or 0.34
             if isPrimary and NHUI and NHUI._drawPrimaryLayers then
-                NHUI._drawPrimaryLayers(gui, 55900 + idx * 10, cx + 17, cy + 17, 26, 11, slot.kind, slot.build, isAct and 1 or 0.78, z - 3)
+                NHUI._drawPrimaryLayers(gui, 55900 + idx * 10, cx + cardW * 0.5 + 1, cy + cardH * 0.5 + 0.5,
+                    cardW - 8, cardH - 4, slot.kind, slot.build, bgAlpha, z - 2)
             elseif type(slot.icon) == "string" and slot.icon:match("%.png$") then
                 local iw, ih = GuiGetImageDimensions(gui, slot.icon)
                 if iw and ih and iw > 0 and ih > 0 then
-                    local zoom = math.min(14 / iw, 11 / ih, 1)
-                    nonInteractive(gui, z - 3)
-                    GuiImage(gui, idBase + 6, cx + 4 + (14 - iw * zoom) * 0.5, cy + 11 + (11 - ih * zoom) * 0.5,
-                        slot.icon, isAct and 1 or 0.78, zoom)
+                    local zoom = math.min((cardW - 10) / iw, (cardH - 4) / ih, 1.0)
+                    nonInteractive(gui, z - 2)
+                    GuiImage(gui, idBase + 6, cx + (cardW - iw * zoom) * 0.5, cy + (cardH - ih * zoom) * 0.5,
+                        slot.icon, bgAlpha, zoom)
                 end
             end
-            local rawName = isPrimary and NHPrimaryWeapons.displayName(slot, tr("zh", "en")) or weaponShortName(slot.kind, tr)
-            local nameText = fitText(gui, rawName, nameMaxW, nameScale, isZh)
-            nonInteractive(gui, z - 5)
-            local nCol = (pQual and pQual.color) or (isAct and cWhite) or cMuted
-            GuiColorSetForNextWidget(gui, nCol[1], nCol[2], nCol[3], isAct and 1 or 0.82)
-            GuiText(gui, nameX, cy + 1, nameText, nameScale)
+            -- Subtle dark scrim so foreground class label & pixel numbers pop crisply over bright sprites
+            rect(gui, idBase + 7, cx + 3, cy + 1, cardW - 4, cardH - 3, cBg, isAct and 0.22 or 0.34, z - 3)
 
-            local statText = ""
+            -- Foreground Top-Left: Slot number + compact weapon class tag (with 1px shadow)
+            local keyNum = tostring(slot.key or idx)
+            local knW = GuiGetTextDimensions(gui, keyNum, 1, 2, numFont, true)
+            local kCol = isAct and accent or cWhite
+            nonInteractive(gui, z - 4)
+            GuiColorSetForNextWidget(gui, cShadow[1], cShadow[2], cShadow[3], 0.85)
+            GuiText(gui, cx + 5, cy + 3, keyNum, 1, numFont, true)
+            nonInteractive(gui, z - 5)
+            GuiColorSetForNextWidget(gui, kCol[1], kCol[2], kCol[3], 1)
+            GuiText(gui, cx + 4, cy + 2, keyNum, 1, numFont, true)
+
+            local clsX = cx + 4 + knW + 2
+            local clsMaxW = math.max(12, (cx + cardW - 2) - clsX)
+            local clsText = fitText(gui, weaponClassTag(slot.kind, tr), clsMaxW, tagScale, isZh)
+            local nCol = (pQual and pQual.color) or (isAct and cWhite) or cMuted
+            nonInteractive(gui, z - 4)
+            GuiColorSetForNextWidget(gui, cShadow[1], cShadow[2], cShadow[3], 0.88)
+            GuiText(gui, clsX + 1, cy + 2, clsText, tagScale)
+            nonInteractive(gui, z - 5)
+            GuiColorSetForNextWidget(gui, nCol[1], nCol[2], nCol[3], isAct and 1 or 0.88)
+            GuiText(gui, clsX, cy + 1, clsText, tagScale)
+
+            -- Foreground Bottom-Right: crisp pixel-number ammo / durability readout + 1px bottom fill bar
+            local statText, fillRatio, isEmpty = "", nil, false
             if isAct and ammo and ammo.powered then
-                statText = "∞"
-            elseif slot.rounds ~= nil and slot.max then
+                statText, fillRatio = "∞", 1
+            elseif slot.rounds ~= nil and slot.max and slot.max > 0 then
                 statText = ("%d/%d"):format(slot.rounds, slot.max)
-            elseif slot.remaining ~= nil and slot.max then
+                fillRatio = math.max(0, math.min(1, slot.rounds / slot.max))
+                isEmpty = slot.rounds <= 0
+            elseif slot.remaining ~= nil and slot.max and slot.max > 0 then
                 statText = ("%d/%d"):format(slot.remaining, slot.max)
-            else
-                statText = tr(slot.shortZh, slot.shortEn)
+                fillRatio = math.max(0, math.min(1, slot.remaining / slot.max))
+                isEmpty = slot.remaining <= 0
             end
-            local stW = measureW(gui, statText, statScale, isZh)
-            nonInteractive(gui, z - 5)
-            local stCol = isAct and accent or cMuted
-            GuiColorSetForNextWidget(gui, stCol[1], stCol[2], stCol[3], 1)
-            GuiText(gui, cx + cardW - 3 - stW, cy + 12, statText, statScale)
+            if statText ~= "" then
+                local stW = GuiGetTextDimensions(gui, statText, 1, 2, numFont, true)
+                local stCol = isEmpty and cCrimson or (isAct and cWhite) or cArmor
+                local stX = cx + cardW - 3 - stW
+                local stY = cy + cardH - 8
+                nonInteractive(gui, z - 4)
+                GuiColorSetForNextWidget(gui, cShadow[1], cShadow[2], cShadow[3], 0.92)
+                GuiText(gui, stX + 1, stY + 1, statText, 1, numFont, true)
+                nonInteractive(gui, z - 5)
+                GuiColorSetForNextWidget(gui, stCol[1], stCol[2], stCol[3], 1)
+                GuiText(gui, stX, stY, statText, 1, numFont, true)
+            end
+            if fillRatio ~= nil then
+                local trackW = cardW - 4
+                local fillW = math.floor(trackW * fillRatio + 0.5)
+                rect(gui, idBase + 8, cx + 2, cy + cardH - 2, trackW, 1, cShadow, 0.70, z - 4)
+                if fillW > 0 then
+                    rect(gui, idBase + 9, cx + 2, cy + cardH - 2, fillW, 1, isEmpty and cCrimson or accent, isAct and 0.95 or 0.55, z - 5)
+                end
+            end
         else
-            local emptyLabel = slot.reserved
-                and tr("主武器", "Primary")
-                or tr(slot.zh, slot.en)
-            local eText = fitText(gui, emptyLabel, nameMaxW, nameScale, isZh)
+            local emptyTag = slot.bay == "weaponPrimary" and tr("1主武", "1 PRI")
+                or slot.bay == "weaponMulti" and tr("2多功", "2 MLT")
+                or tr("3支援", "3 SUP")
+            local eW = measureW(gui, emptyTag, tagScale, isZh)
             nonInteractive(gui, z - 5)
-            GuiColorSetForNextWidget(gui, cMuted[1], cMuted[2], cMuted[3], 0.72)
-            GuiText(gui, nameX, cy + 6, eText, nameScale)
+            GuiColorSetForNextWidget(gui, cMuted[1], cMuted[2], cMuted[3], 0.65)
+            GuiText(gui, cx + math.floor((cardW - eW) * 0.5), cy + 5, emptyTag, tagScale)
         end
     end
 
@@ -571,7 +626,7 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
     local infoY = panelY + row1H
     rect(gui, 7900, panelX + 2, infoY - 1, panelW - 4, 1, cMuted, 0.40, z - 1)
 
-    -- 2) Row 2: Active Weapon Mode / Fire-Control Telemetry + Ammo Rig Reserve
+    -- 2) Row 2: Active Weapon Mode / Fire-Control Telemetry + Ammo Rig Reserve + Quick Wheel / Cast Hints
     local mob = tactical.mobility
     local mobTag = mob and mob.dashing and tr("垫步", "DASH")
         or mob and mob.sprinting and tr("冲刺", "SPRINT")
@@ -582,99 +637,96 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
 
     if ammo and ammo.primary then
         local p = ammo.primary
-        statusText = p.stabilizerDry and tr("制退燃料耗尽", "Stabilizer dry")
+        statusText = p.stabilizerDry and tr("制退耗尽", "Stab dry")
             or p.stabilizer and tr("主动制退", "Stabilizer")
             or p.overclock and tr("过载爆发", "Overclock")
-            or ammo.powered and tr("堆芯供弹", "Reactor feed")
-            or p.hover and tr("ADS 悬停", "ADS Hover")
+            or ammo.powered and tr("堆芯供弹", "Reactor")
+            or p.hover and tr("ADS悬停", "ADS Hover")
             or ((p.adsChargeRatio or 0) >= 0.999) and tr("稳瞄蓄满", "Charged")
             or p.sustained and tr("压制锁定", "Braced")
-            or p.ads and tr("ADS 瞄准", "ADS")
-            or string.format(tr("换算 1:%g", "Ratio 1:%g"), p.ammoRatio or 1)
+            or p.ads and tr("ADS瞄准", "ADS")
+            or string.format(tr("1:%g", "1:%g"), p.ammoRatio or 1)
         statusCol = p.stabilizerDry and cCrimson or p.overclock and cAmber or p.stabilizer and cEmerald or cWhite
 
         if ammo.loading then
-            hintText = tr("装填 %.1fs", "Reload %.1fs"):format(ammo.loading / 60)
+            hintText = tr("装填 %.1fs", "Rld %.1fs"):format(ammo.loading / 60)
             hintCol = cAmber
         elseif not p.slotC then
-            hintText = tr("[右键] 瞄准/悬停", "[RMB] ADS/Hover")
+            hintText = tr("[右键]瞄准", "[RMB]ADS")
         elseif p.slotC == "tactical_overclock" then
-            hintText = tr("[按住右键] 过载射速", "[Hold RMB] Overclock")
+            hintText = tr("[右键]过载", "[RMB]OC")
         elseif p.slotC == "tactical_stabilizer" then
-            hintText = tr("[按住右键] 耗油稳枪", "[Hold RMB] Stabilizer")
+            hintText = tr("[右键]稳枪", "[RMB]Stab")
         else
             local modC = NHPrimaryWeapons and NHPrimaryWeapons.modules.slotC[p.slotC]
             local modLabel = modC and tr(modC.tagZh, modC.tagEn) or tr("下挂", "UB")
             if (p.tacticalCd or 0) > 0 then
-                hintText = tr("[%s] 冷却 %.1fs", "[%s] CD %.1fs"):format(modLabel, p.tacticalCd / 60)
+                hintText = tr("%s %.1fs", "%s %.1fs"):format(modLabel, p.tacticalCd / 60)
                 hintCol = cMuted
             else
-                hintText = tr("[右键] %s就绪", "[RMB] %s Ready"):format(modLabel)
+                hintText = tr("[右键]%s", "[RMB]%s"):format(modLabel)
             end
         end
         if not ammo.loading and not ammo.powered then
-            hintText = hintText .. tr("  [R]换弹", "  [R]Rld")
+            hintText = hintText .. tr(" [R]换弹", " [R]")
         end
     elseif ammo and not ammo.katana and ammo.modes and ammo.modes[ammo.index] then
         local mode = ammo.modes[ammo.index]
         local modeStatus
         if ammo.powered then
-            modeStatus = tr("堆芯供弹", "Reactor")
+            modeStatus = tr("堆芯", "Core")
         elseif mode.costs then
             local level = ammo.charge or 0
-            modeStatus = tr("蓄力 %d/%d (%d)", "Draw %d/%d (%d)"):format(level, #mode.costs - 1, mode.costs[level + 1])
+            modeStatus = tr("蓄%d/%d", "Ch%d/%d"):format(level, #mode.costs - 1)
         elseif mode.cost == 0 then
-            modeStatus = ammo.charge and tr("蓄力 %d/3", "Chg %d/3"):format(ammo.charge) or tr("无消耗", "Free")
+            modeStatus = ammo.charge and tr("蓄%d/3", "Ch%d/3"):format(ammo.charge) or tr("免费", "Free")
         else
-            modeStatus = tr("可射 %d 次", "%d shots"):format(math.floor((ammo.rounds or 0) / mode.cost))
+            modeStatus = tr("%d发", "%d"):format(math.floor((ammo.rounds or 0) / mode.cost))
         end
-        statusText = tr(mode.zh, mode.en) .. "  " .. modeStatus
-        hintText = ("[%s] %s"):format(ammo.keyName or "B", tr("模式", "Mode"))
+        statusText = tr(mode.zh, mode.en) .. " " .. modeStatus
         if ammo.loading then
-            hintText = tr("装填 %.1fs", "Reload %.1fs"):format(ammo.loading / 60)
+            hintText = tr("装填 %.1fs", "Rld %.1fs"):format(ammo.loading / 60)
             hintCol = cAmber
-        elseif not ammo.powered then
-            hintText = hintText .. tr("  [R] 换弹", "  [R] Reload")
+        else
+            hintText = ("[%s]%s"):format(ammo.keyName or "B", tr("模式", "Mode"))
+            if not ammo.powered then hintText = hintText .. tr(" [R]换弹", " [R]") end
         end
     elseif katana then
         local blade = NHKatanas and NHKatanas.types and NHKatanas.types[katana.kind]
         statusText = blade and tr(blade.zh, blade.en) or tr("太刀", "Katana")
         if katana.plunder then
-            statusText = statusText .. "  " .. tr("斩夺就绪", "Zandatsu")
+            statusText = tr("斩夺就绪", "Zandatsu")
             statusCol = cEmerald
         elseif katana.stasis then
-            statusText = statusText .. "  " .. tr("滞空", "Stasis")
+            statusText = tr("滞空", "Stasis")
             statusCol = cCyan
         elseif katana.slaying then
-            statusText = statusText .. "  " .. tr("斩龙 %ds", "Slayer %ds"):format(math.ceil(katana.slaying / 60))
+            statusText = tr("斩龙 %ds", "Slayer %ds"):format(math.ceil(katana.slaying / 60))
             statusCol = cGold
         end
-        local parts = {}
         if ammo and ammo.modes and ammo.modes[ammo.index] then
-            parts[#parts + 1] = ("[%s]%s"):format(ammo.keyName or "B", tr(ammo.modes[ammo.index].zh, ammo.modes[ammo.index].en))
+            hintText = ("[%s]%s"):format(ammo.keyName or "B", tr(ammo.modes[ammo.index].zh, ammo.modes[ammo.index].en))
+        else
+            hintText = tr("近战架势", "Blade")
         end
-        if katana.remaining then
-            parts[#parts + 1] = tr("耐久 %d", "Dur %d"):format(katana.remaining)
-        end
-        hintText = #parts > 0 and table.concat(parts, "  ") or tr("近战架势", "Blade stance")
         hintCol = katana.plunder and cEmerald or cGold
     elseif tactical.family == "support" then
         statusText = weaponShortName(tactical.kind, tr)
         statusCol = cAmber
         if tactical.supportRemaining and tactical.supportCapacity then
-            hintText = tr("支援弹药 %d/%d", "Ordnance %d/%d"):format(tactical.supportRemaining, tactical.supportCapacity)
+            hintText = tr("弹药 %d/%d", "Ord %d/%d"):format(tactical.supportRemaining, tactical.supportCapacity)
         else
-            hintText = tr("支援火力就绪", "Support weapon ready")
+            hintText = tr("支援就绪", "Ready")
         end
     else
         statusText = tr("未装备武器", "No weapon")
         statusCol = cMuted
-        hintText = tr("按 Tab 装配武器", "Press Tab to equip")
+        hintText = tr("[Tab]装配", "[Tab]Equip")
         hintCol = cMuted
     end
 
     if mobTag then
-        statusText = statusText .. "  // " .. mobTag
+        statusText = mobTag .. " " .. statusText
         statusCol = mob.dashing and cCyan or cAds
     end
 
@@ -683,7 +735,7 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
     local rigText
     local rigCol = (ammo and ammo.powered) and cCyan or (resVal > 0 and cGold or cMuted)
     if ammo and ammo.powered then
-        rigText = tr("弹挂 ∞", "Rig ∞")
+        rigText = tr("备弹 ∞", "Res INF")
     else
         rigText = tr("备弹 ", "Res ") .. tostring(resVal)
         if tactical.rigMax and tactical.rigMax > 0 then
@@ -694,14 +746,14 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
         end
     end
 
-    local lineScale = isZh and 1.0 or 0.72
-    local hintScale = isZh and 1.0 or 0.70
+    local lineScale = isZh and 1.0 or 0.70
+    local hintScale = isZh and 1.0 or 0.68
     local rigW = measureW(gui, rigText, lineScale, isZh)
-    local leftPad = panelX + 4
-    local rightEdge = panelX + panelW - 4
+    local leftPad = panelX + 3
+    local rightEdge = panelX + panelW - 3
 
     -- Sub-line 1: Active Weapon Status (flush left) + Ammo Rig Reserve (flush right)
-    local maxStatusW = math.max(40, (rightEdge - rigW - 8) - leftPad)
+    local maxStatusW = math.max(28, (rightEdge - rigW - 5) - leftPad)
     local stFitted = fitText(gui, statusText, maxStatusW, lineScale, isZh)
     nonInteractive(gui, z - 5)
     GuiColorSetForNextWidget(gui, statusCol[1], statusCol[2], statusCol[3], 1)
@@ -711,14 +763,24 @@ function H.drawWeaponBar(gui, tactical, ammo, katana, sw, sh, tr, stormInset)
     GuiColorSetForNextWidget(gui, rigCol[1], rigCol[2], rigCol[3], 1)
     GuiText(gui, rightEdge - rigW, infoY + 1, rigText, lineScale)
 
-    -- Sub-line 2: Controls / Reload / CD Hint (flush left) + [Q] Casting Toggle Pill (flush right)
+    -- Sub-line 2: Controls / Reload Hint (flush left) + [G]轮盘 [Q]施法 (flush right)
+    local wKey = tactical.wheelKeyName or (NHRigPockets and select(2, NHRigPockets.quickWheelKeyCode())) or "G"
     local qText = ("[%s]%s"):format(tactical.keyName or "Q", tr("施法", "Cast"))
+    local wText = ("[%s]%s"):format(wKey, tr("轮盘", "Whl"))
     local qW = measureW(gui, qText, hintScale, isZh)
-    local maxHintW = math.max(40, (rightEdge - qW - 8) - leftPad)
-    local hFitted = fitText(gui, hintText, maxHintW, hintScale, isZh)
+    local wW = measureW(gui, wText, hintScale, isZh)
+    local rightPillW = wW + 4 + qW
+    local maxHintW = (rightEdge - rightPillW - 4) - leftPad
+    if maxHintW >= 24 then
+        local hFitted = fitText(gui, hintText, maxHintW, hintScale, isZh)
+        nonInteractive(gui, z - 5)
+        GuiColorSetForNextWidget(gui, hintCol[1], hintCol[2], hintCol[3], 0.95)
+        GuiText(gui, leftPad, infoY + 11, hFitted, hintScale)
+    end
+
     nonInteractive(gui, z - 5)
-    GuiColorSetForNextWidget(gui, hintCol[1], hintCol[2], hintCol[3], 0.95)
-    GuiText(gui, leftPad, infoY + 11, hFitted, hintScale)
+    GuiColorSetForNextWidget(gui, cEmerald[1], cEmerald[2], cEmerald[3], 0.92)
+    GuiText(gui, rightEdge - rightPillW, infoY + 11, wText, hintScale)
 
     nonInteractive(gui, z - 5)
     GuiColorSetForNextWidget(gui, activeAccent[1], activeAccent[2], activeAccent[3], 0.90)

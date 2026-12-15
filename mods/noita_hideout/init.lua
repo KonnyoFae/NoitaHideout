@@ -44,6 +44,8 @@ NHSurgery=dofile(files .. "surgery.lua")
 dofile_once(files .. "perks.lua")
 dofile_once(files .. "native_items.lua")
 dofile_once(files .. "doses.lua")
+dofile_once(files .. "quick_wheel.lua")
+dofile_once(files .. "consumable_fx.lua")
 local pickup=dofile(files .. "pickup.lua")
 local migrateGroundItems,migrateSupportGuns
 local deliverGift=dofile(files.."companions/gifts.lua")
@@ -156,8 +158,7 @@ local model_cache, next_attempt = nil, 0
 local last_dose_frame = -1
 local left_down,fire_request=false,nil
 local collectible_fire_down=false
-local quick_click_player
-local quick_handled_this_tick=false
+local quick_click={player=nil,handled=false}
 local last_pickup_press
 local legacy_migrated=false
 local right_use
@@ -239,6 +240,9 @@ local error_translations = {
     ["Empty the backpack before removing it."] = "请先清空背包内物品，再卸下背包。",
     ["Deposit carried materials at a hideout access point before switching to a smaller pack."] = "请先前往存取点自动存入随身材料，再换装更小的背包。",
     ["Deposit carried materials at a hideout access point before removing the backpack."] = "请先前往存取点自动存入随身材料，再卸下背包。",
+    ["Item cannot be placed in rig quick-slots."] = "该物品无法放入弹挂快捷栏。",
+    ["Empty excess quick-slots before switching to a smaller rig."] = "请先腾出多余的快捷栏位，再换装低级弹挂。",
+    ["Empty excess quick-slots before removing the rig."] = "请先腾出多余的快捷栏位（保留不超过 2 格），再卸下弹挂。",
     ["Unknown material."] = "未知的材料品类。",
     ["Unknown material trade."] = "无效的材料交易请求。",
     ["Invalid quantity."] = "交易数量无效。",
@@ -423,7 +427,17 @@ local function feedback(message)
     NHUI.notify(message)
 end
 
-local function surgery_feedback(result,kind)
+local function surgery_feedback(result,kind,subtype,extra)
+    if kind=="dose" then
+        if result=="completed" then
+            local d=NHInjectors.get(subtype)
+            local name=d and tr(d.zh,d.en) or tr("激活剂","Injector")
+            feedback(tr("已注射 ","Injected ")..name..tr("，剩余耐久 "," · Durability ")..tostring(extra or 0).."%")
+        elseif result=="interrupted" then
+            feedback(tr("注射中断，针剂已保留。","Injection interrupted. Syringe kept."))
+        end
+        return
+    end
     if NHMedkits.types[kind] then
         if result=="completed" then feedback(tr("包扎完成。","Treatment complete."))
         elseif result=="interrupted" then feedback(tr("治疗中断，使用次数已保留。","Treatment interrupted. Use kept.")) end
@@ -595,7 +609,7 @@ end
 
 function NHEWDeposit.canAccess(s,player,intent)
     if intent.dest=="warehouse" or intent.dest=="docks" then return near_hideout(player) end
-    return intent.dest=="safe" or intent.dest=="backpack" or intent.dest=="gear" or intent.dest=="bag"
+    return intent.dest=="safe" or intent.dest=="backpack" or intent.dest=="rig" or intent.dest=="gear" or intent.dest=="bag"
 end
 
 local function active_run()
@@ -688,18 +702,27 @@ local function update_workshop(player,frame,farm_time)
     return true
 end
 
-local function inject(player,subtype,pay)
+local function inject(player,subtype,pay,available,getAvail)
     local frame = GameGetFrameNum()
     if last_dose_frame == frame then return end
     last_dose_frame = frame
-    local consumed, reason = NHInjectors.use(player,subtype,pay)
-    if not consumed then
-        if reason then report(reason) end
-        return
-    end
+    local d = NHInjectors.get(subtype)
+    if not d then report("Unknown hideout item."); return end
+    local dm = EntityGetFirstComponentIncludingDisabled(player,"DamageModelComponent")
+    if dm and (ComponentGetValue2(dm,"hp") or 0) <= 0 then return end
+    local avail = getAvail and getAvail() or NHStore.doseDurability
+    local plan = NHInjectors.computeUse(subtype, avail)
+    if not plan then return end
     mouse_release = true
-    feedback(tr("已注射，剩余耐久 ","Injected. Durability ") .. reason .. "/" .. NHStore.doseDurability)
-    return true
+    return NHSurgery.beginInjector(player, subtype, plan.castFrames, available or function() return true end, function()
+        local liveAvail = getAvail and getAvail() or avail
+        local ok, result = NHInjectors.use(player, subtype, pay, liveAvail)
+        if not ok then
+            if result then report(result) end
+            return "interrupted"
+        end
+        return "completed", result
+    end)
 end
 
 local function translated(key)
@@ -800,7 +823,7 @@ local function inventory_view(showWarehouse)
     if model_cache and model_cache.profile_revision==state.revision and model_cache.showWarehouse==showWarehouse
         and model_cache.spellCatalogReady==catalogReady and model_cache.materialCatalogReady==materialsReady
         and model_cache.stormCycle==stormCycle and model_cache.walletReady==walletReady then return model_cache end
-    local model = {revision = state.revision, profile_revision=state.revision, secure_loot = {}, backpack_loot = {}, warehouse = {}}
+    local model = {revision = state.revision, profile_revision=state.revision, secure_loot = {}, backpack_loot = {}, rig_loot = {}, warehouse = {}}
     model.showWarehouse,model.spellCatalogReady,model.materialCatalogReady=showWarehouse,catalogReady,materialsReady
     model.stormCycle,model.walletReady=stormCycle,walletReady
     model.workshopOutput=state.order and state.order.output
@@ -935,6 +958,9 @@ local function inventory_view(showWarehouse)
     end
     model.capacity = NHStore.safeCapacity(state)
     model.backpackCapacity = NHBackpacks.capacity(state)
+    model.rigCapacity = NHRigPockets.capacity(state)
+    local _, wheelKeyName = NHRigPockets.quickWheelKeyCode()
+    model.quickWheelKeyName = wheelKeyName
     local fmSafeCap = NHMaterials.safeCap(state)
     local fmPackCap = NHMaterials.backpackCap(state)
     local fmTotalCap = fmSafeCap + fmPackCap
@@ -973,6 +999,9 @@ local function inventory_view(showWarehouse)
     end
     for _, entry in ipairs(state.backpack or {}) do
         model.backpack_loot[entry.slot or 1] = stored_view(entry)
+    end
+    for _, entry in ipairs(state.rig or {}) do
+        model.rig_loot[entry.slot or 1] = stored_view(entry)
     end
     for id,pouch in pairs(state.pouches) do
         local d=NHEquipment.get("pouch",pouch.tier)
@@ -1028,7 +1057,8 @@ local function inventory_view(showWarehouse)
             ready=ready,unlocked=reason~="Facility is locked." and reason~="Spell not unlocked in this save."
                 and reason~="Spell is not loaded." and reason~="Spell catalog is not ready."
                 and reason~="Store this spell loose or on a wand to discover it.",
-            facility_name=facility_names[recipe.facility] or recipe.facility}
+            facility_name=recipe.facility and ((facility_names[recipe.facility] or recipe.facility)
+                ..((recipe.facilityLevel or 1)>1 and (" Lv"..recipe.facilityLevel) or "")) or nil}
         local kit=recipe.item and (NHMedkits.types[recipe.item.kind] or NHSurgeryKits.types[recipe.item.kind])
         if kit and kit.healPercent then view.medkit=kit end
         if recipe.item and recipe.item.kind=="dose" then
@@ -1312,6 +1342,7 @@ end
 
 local function popup_accessible(player)
     if not popup then return false end
+    if popup.kind=="rig" then return case_open and GameIsInventoryOpen() end
     if popup.kind=="firearm" then
         return case_open and GameIsInventoryOpen() and (popup.container=="safe" or popup.container=="backpack" or popup.container=="gear" or near_hideout(player)) and NHFirearms.stored(state,popup)~=nil
     end
@@ -1439,7 +1470,16 @@ local function use_carried(player,entity,slot)
     elseif kind=="dose" then
         local remaining,subtype=NHDoses.remaining(state,entity)
         if not remaining then report("This syringe is no longer available."); return end
-        inject(player,subtype,function() return NHDoses.consume(state,player,entity,slot~=nil) end)
+        local function doseAvail()
+            return EntityGetIsAlive(entity) and EntityGetRootEntity(entity)==player and NHDoses.remaining(state,entity)~=nil
+        end
+        local function getDur()
+            local r=NHDoses.remaining(state,entity)
+            return r or NHStore.doseDurability
+        end
+        inject(player,subtype,function(cost)
+            return NHDoses.consume(state,player,entity,slot~=nil,cost)
+        end,doseAvail,getDur)
     elseif NHRedRelics.types[kind] then
         relic_feedback(NHRedRelics.activate(state,player,entity,slot))
     elseif kind=="summon_card" then
@@ -1495,7 +1535,7 @@ local function inventory_access(player,source)
     if source.container=="warehouse" then return near_hideout(player) end
     if source.container=="pouch" then return matches_popup(player,source.pouchId) end
     if source.container=="card_wallet" then return matches_wallet(player,source.walletId) end
-    return source.container=="safe" or source.container=="backpack" or source.container=="gear"
+    return source.container=="safe" or source.container=="backpack" or source.container=="rig" or source.container=="gear"
 end
 
 local function use_inventory(player,source)
@@ -1508,8 +1548,8 @@ local function use_inventory(player,source)
         return
     end
     if not inventory_access(player,source) then return end
-    if source.container=="safe" or source.container=="backpack" or source.container=="warehouse" or source.container=="gear" then
-        if not case_open or not GameIsInventoryOpen() then return end
+    if source.container=="safe" or source.container=="backpack" or source.container=="rig" or source.container=="warehouse" or source.container=="gear" then
+        if not source.fromWheel and (not case_open or not GameIsInventoryOpen()) then return end
         if source.kind=="pouch" then
             local pouch=NHPouches.at(state,source.container,source.slot)
             if pouch and pouch.id==source.storedId then popup={id=pouch.id,container=source.container,slot=pouch.slot} end
@@ -1526,11 +1566,14 @@ local function use_inventory(player,source)
     elseif source.container=="card_wallet" then source.wallet=popup end
     local item=NHInventoryUse.peek(state,player,source)
     if not item then return end
-    local function pay(dose,subtype,matGrants)
+    local function pay(doseOrCost,subtype,matGrants)
         if not inventory_access(player,source) then return false end
+        local costOverride = (type(doseOrCost)=="number" and subtype==nil) and doseOrCost or nil
+        local dose
+        if not costOverride then dose = doseOrCost end
         local matSummary
         local ok=commit_edit(function(draft)
-            local spent,err=NHInventoryUse.spend(draft,player,source)
+            local spent,err=NHInventoryUse.spend(draft,player,source,costOverride)
             if spent and NHLootBags.types[item.kind] and NHLootBags.types[item.kind].loot then NHTarot.refillDraft(draft) end
             if spent and item.kind=="summon_card" and NHTarot.types[item.species] then NHTarot.refillDraft(draft) end
             if spent and matGrants and NHMaterials then
@@ -1556,10 +1599,20 @@ local function use_inventory(player,source)
     if NHEquipment.links[item.kind] then
         connect_remote(player,pay)
     elseif item.kind=="dose" then
-        local left=(item.remaining or NHStore.doseDurability)-1
-        inject(player,item.subtype,function()
-            if pay() then return true,left end
-        end)
+        local function doseAvail()
+            return inventory_access(player,source) and NHInventoryUse.peek(state,player,source)~=nil
+        end
+        local function getDur()
+            local cur=NHInventoryUse.peek(state,player,source)
+            return cur and (cur.remaining or NHStore.doseDurability) or NHStore.doseDurability
+        end
+        inject(player,item.subtype,function(cost)
+            local cur=NHInventoryUse.peek(state,player,source)
+            local curRem=cur and (cur.remaining or NHStore.doseDurability) or NHStore.doseDurability
+            local spend=math.max(1,math.floor(tonumber(cost) or 1))
+            local left=math.max(0,curRem-spend)
+            if pay(spend) then return true,left end
+        end,doseAvail,getDur)
     elseif NHRedRelics.types[item.kind] then
         local paid
         local ok,reason=NHRedRelics.activateStored(state,player,item,function()
@@ -1598,10 +1651,15 @@ local function use_inventory(player,source)
     elseif NHSurgeryKits.types[item.kind] or NHMedkits.types[item.kind] then
         local _,reason=NHSurgery.begin(player,item.kind,function()
             return inventory_access(player,source) and NHInventoryUse.peek(state,player,source)~=nil
-        end,pay)
+        end,pay,function()
+            local cur=NHInventoryUse.peek(state,player,source)
+            return cur and NHMedkits.charges(cur) or 100
+        end)
         surgery_feedback(reason,item.kind)
+    elseif NHTurrets and NHTurrets.types[item.kind] then
+        dofile("mods/noita_hideout/files/turret_runtime.lua").deploy(player,item.kind,pay)
     else
-        NHProducts.apply(player,item.kind,pay,inventory_aim)
+        NHProducts.apply(player,item.kind,pay,source.aim or inventory_aim)
     end
 end
 
@@ -1863,7 +1921,9 @@ local function dispatch(player, action, index)
     if case_open or popup then
         if action=="quick_transfer" then
             if case_open and type(index)=="table" and index.key~="native" then
-                quick_handled_this_tick=true
+                quick_click.handled=true
+                quick_click.player=player
+                left_down=InputIsMouseButtonDown(1)
                 local ok,err,dest,slot=quick_stored(player,index,(near_hideout(player)))
                 if ok then
                     status=""
@@ -2008,8 +2068,8 @@ local function dispatch(player, action, index)
             end
         end
         local container=index.container or "safe"
-        if container~="safe" and container~="backpack" and container~="warehouse" and container~="docks" and container~="gear" then return end
-        if container~="safe" and container~="backpack" and container~="gear" and not (case_open and GameIsInventoryOpen() and near_hideout(player)) then return end
+        if container~="safe" and container~="backpack" and container~="rig" and container~="warehouse" and container~="docks" and container~="gear" then return end
+        if container~="safe" and container~="backpack" and container~="rig" and container~="gear" and not (case_open and GameIsInventoryOpen() and near_hideout(player)) then return end
         if action=="move_gear" then
             if not case_open or not GameIsInventoryOpen() then return end
             if (index.source=="warehouse" or index.destination=="warehouse") and not near_hideout(player) then return end
@@ -2062,6 +2122,12 @@ local function dispatch(player, action, index)
             return
         end
         if action=="open_container" then
+            if index.kind=="rig" or (NHRigPockets and NHRigPockets.rigCapacities[index.kind]) then
+                if case_open and GameIsInventoryOpen() then
+                    popup=(popup and popup.kind=="rig") and nil or {kind="rig"}
+                end
+                return
+            end
             if NHFirearms.items[index.kind] and NHFirearms.items[index.kind].magazine then
                 local ref={kind="firearm",id=index.entity,slot=index.safeSlot,container=container}
                 if case_open and GameIsInventoryOpen() and NHFirearms.stored(state,ref) then popup=ref end
@@ -2106,8 +2172,9 @@ local function dispatch(player, action, index)
         end
         if action=="move_food" or action=="move_stored_card" or action=="move_wallet" or action=="move_terminal" or action=="move_relic" or action=="move_firearm" then
             local from,to=index.source,index.destination
-            if not case_open or not GameIsInventoryOpen() or (from~="safe" and from~="backpack" and from~="warehouse")
-                or (to~="safe" and to~="backpack" and to~="warehouse") or ((from=="warehouse" or to=="warehouse") and not near_hideout(player)) then return end
+            if not case_open or not GameIsInventoryOpen() or (from~="safe" and from~="backpack" and from~="rig" and from~="warehouse")
+                or (to~="safe" and to~="backpack" and to~="rig" and to~="warehouse") or ((from=="warehouse" or to=="warehouse") and not near_hideout(player)) then return end
+            if to=="rig" and not NHRigPockets.accepts(index.kind) then report("Item cannot be placed in rig quick-slots."); return end
             if action=="move_food" then
                 commit_edit(function(draft)
                     local at=NHStore.slotIndex(draft,from,index.from,index.kind)
@@ -2208,7 +2275,7 @@ local function dispatch(player, action, index)
             local from,to=index.source,index.destination
             local fromSlot,toSlot=index.from,index.safeSlot
             if not case_open or not GameIsInventoryOpen() or not fromSlot or not toSlot
-                or (from~="safe" and from~="backpack" and from~="warehouse") or (to~="safe" and to~="backpack" and to~="warehouse")
+                or (from~="safe" and from~="backpack" and from~="rig" and from~="warehouse") or (to~="safe" and to~="backpack" and to~="rig" and to~="warehouse")
                 or (from==to and fromSlot==toSlot)
                 or ((from=="warehouse" or to=="warehouse") and not near_hideout(player)) then return end
             local swapped=commit_edit(function(draft)
@@ -2230,6 +2297,9 @@ local function dispatch(player, action, index)
                 if not a or not b then return false,"Inventory slot changed." end
                 if (to=="backpack" and NHBackpacks.types[a.kind]) or (from=="backpack" and NHBackpacks.types[b.kind]) then
                     return false,"Cannot store a backpack inside a backpack."
+                end
+                if (to=="rig" and not NHRigPockets.accepts(a.kind)) or (from=="rig" and not NHRigPockets.accepts(b.kind)) then
+                    return false,"Item cannot be placed in rig quick-slots."
                 end
                 local out=draft.order and draft.order.output
                 if out and out.item then
@@ -2275,9 +2345,10 @@ local function dispatch(player, action, index)
         end
         if action=="move_warehouse" then
             local from,to=index.source or container,index.destination or container
-            if (from~="safe" and from~="backpack" and from~="warehouse") or (to~="safe" and to~="backpack" and to~="warehouse")
+            if (from~="safe" and from~="backpack" and from~="rig" and from~="warehouse") or (to~="safe" and to~="backpack" and to~="rig" and to~="warehouse")
                 or not index.from or not index.safeSlot or (from==to and index.from==index.safeSlot)
                 or ((from=="warehouse" or to=="warehouse") and not near_hideout(player)) then return end
+            if to=="rig" and not NHRigPockets.accepts(index.kind) then report("Item cannot be placed in rig quick-slots."); return end
             commit_edit(function(draft)
                 local i=NHStore.slotIndex(draft,from,index.from,index.kind)
                 local row=i and draft[from][i]
@@ -2395,6 +2466,9 @@ local function quick_deposit(player,source,nearby,forceDest)
     local hasBp=NHBackpacks.capacity(state)>0
     local isBp=NHBackpacks.types[kind]~=nil
     local tacBay=NHTacticalWeapons and NHTacticalWeapons.bayOf(kind)
+    local preferRig=NHRigPockets.accepts(kind)
+        and not (NHVitalPickups and NHVitalPickups.types[kind])
+        and not (NHLootBags and NHLootBags.types[kind])
     local dest,preferred,fallback
     if type(forceDest)=="string" then
         dest=forceDest
@@ -2405,6 +2479,8 @@ local function quick_deposit(player,source,nearby,forceDest)
         fallback=(hasBp and not isBp) and "backpack" or "safe"
     elseif isBp and not state.gearBackpack then
         dest,preferred,fallback="gear",6,"safe"
+    elseif preferRig then
+        dest,fallback="rig",hasBp and "backpack" or "safe"
     elseif hasBp and not isBp then
         dest,fallback="backpack","safe"
     else
@@ -2412,7 +2488,7 @@ local function quick_deposit(player,source,nearby,forceDest)
     end
     if kind~="dose" and kind~="pouch" then
         local ok,err,actualDest,actualSlot=NHTransfers.deposit(state,player,dest,id,preferred,fallback)
-        if not ok and err=="No free destination slot." and nearby and fallback=="backpack" then
+        if not ok and err=="No free destination slot." and ((nearby and fallback=="backpack") or (dest=="rig" and fallback=="backpack")) then
             ok,err,actualDest,actualSlot=NHTransfers.deposit(state,player,"safe",id)
         end
         if ok and actualDest=="gear" then shieldRuntime.sync(state,player) end
@@ -2423,7 +2499,7 @@ local function quick_deposit(player,source,nearby,forceDest)
         dest=fallback
         slot=NHTransfers.storageSlot(state,dest,live)
     end
-    if not slot and nearby and dest=="backpack" then
+    if not slot and (nearby or preferRig) and dest=="backpack" then
         dest="safe"
         slot=NHTransfers.storageSlot(state,dest,live)
     end
@@ -2444,6 +2520,7 @@ local function pickup_feedback(dest,kind,autoDrawBay)
         feedback(tr(("已挂载至战术武器槽（按 %s 切入战术模式）。"):format(keyName),
             ("Equipped in tactical weapon bay (press %s for Tactical Mode)."):format(keyName)))
     elseif dest=="gear" then feedback(tr("已自动装备背包。","Equipped backpack."))
+    elseif dest=="rig" then feedback(tr("已拾取到弹挂快捷栏。","Picked up into rig quick-slot."))
     elseif dest=="backpack" then feedback(tr("已拾取到背包。","Picked up into backpack."))
     else feedback(tr("已拾取到安全箱。","Picked up into the secure case.")) end
 end
@@ -2521,7 +2598,7 @@ quick_stored = function(player,source,nearby)
         end
         return nil,"No free destination slot."
     end
-    if src~="safe" and src~="backpack" and not nearby then return nil,"Slot unavailable." end
+    if src~="safe" and src~="backpack" and src~="rig" and not nearby then return nil,"Slot unavailable." end
     local index=NHStore.slotIndex(state,src,source.safeSlot,kind)
     local row=index and state[src][index]
     local pouch=kind=="pouch" and NHPouches.at(state,src,source.safeSlot)
@@ -2531,8 +2608,9 @@ quick_stored = function(player,source,nearby)
 
     local field=NHShields.field(kind)
     local isTactical=NHTacticalWeapons and NHTacticalWeapons.isTacticalWeapon(kind)
-    local noNative=isTactical or (NHVitalPickups and NHVitalPickups.types[kind]~=nil)
-    if (src=="warehouse" or src=="backpack" or (isTactical and src=="safe")) and field and not state[field] then
+    local isRigUsable=NHRigPockets.accepts(kind)
+    local noNative=isTactical or (NHVitalPickups and NHVitalPickups.types[kind]~=nil) or isRigUsable
+    if (src=="warehouse" or src=="backpack" or src=="rig" or (isTactical and src=="safe")) and field and not state[field] then
         local ok=commit_edit(function(draft)
             if draft[field] then
                 return false,"Inventory slot changed."
@@ -2547,17 +2625,21 @@ quick_stored = function(player,source,nearby)
         return false
     end
     local dest,preferred="safe",nil
-    if src=="safe" or src=="backpack" then
+    if src=="safe" or src=="backpack" or src=="rig" then
         if nearby then dest,preferred=quick_warehouse(row and NHPotion.dockSlot(row.item))
-        elseif src=="backpack" then dest="safe"
+        elseif src=="rig" then dest=NHBackpacks.capacity(state)>0 and "backpack" or "safe"
+        elseif src=="backpack" then dest=isRigUsable and "rig" or "safe"
+        elseif isRigUsable then dest="rig"
         elseif noNative and NHBackpacks.capacity(state)>0 then dest="backpack" end
+    elseif isRigUsable and not (NHVitalPickups and NHVitalPickups.types[kind]) and not (NHLootBags and NHLootBags.types[kind]) then
+        dest="rig"
     elseif NHBackpacks.capacity(state)>0 and not NHBackpacks.types[kind] then
         dest="backpack"
     end
     local slot
     if pouch then slot=NHStore.freeSlot(state,dest,nil,kind)
-    elseif (src=="safe" or src=="backpack") and nearby then slot=NHTransfers.storageSlot(state,dest,row.item,preferred) end
-    if (src~="safe" and src~="backpack") or not nearby or not slot then
+    elseif (src=="safe" or src=="backpack" or src=="rig") and nearby then slot=NHTransfers.storageSlot(state,dest,row.item,preferred) end
+    if (src~="safe" and src~="backpack" and src~="rig") or not nearby or not slot then
         if not noNative then
             local stackDelivery=row and pickup.stackDelivery(state,player,row.item,src=="warehouse")
             if stackDelivery then return NHTransfers.withdraw(state,player,index,src,stackDelivery,src=="warehouse") end
@@ -2572,16 +2654,50 @@ quick_stored = function(player,source,nearby)
             end
         end
         if src=="safe" then
-            if not noNative or dest~="backpack" then return nil,"No free destination slot." end
-            slot=NHTransfers.storageSlot(state,dest,row.item)
-            if not slot then return nil,"No free destination slot." end
+            if not noNative then return nil,"No free destination slot." end
+            local cands={}
+            if isRigUsable then cands[#cands+1]="rig" end
+            if NHBackpacks.capacity(state)>0 and not NHBackpacks.types[kind] then cands[#cands+1]="backpack" end
+            local foundDest,foundSlot
+            for _,d in ipairs(cands) do
+                local sSlot=NHTransfers.storageSlot(state,d,row.item)
+                if sSlot then foundDest,foundSlot=d,sSlot; break end
+            end
+            if not foundSlot then return nil,"No free destination slot." end
+            dest,slot=foundDest,foundSlot
+        elseif src=="rig" then
+            local cands={}
+            if NHBackpacks.capacity(state)>0 then cands[#cands+1]="backpack" end
+            cands[#cands+1]="safe"
+            local foundDest,foundSlot
+            for _,d in ipairs(cands) do
+                local sSlot=NHTransfers.storageSlot(state,d,row.item)
+                if sSlot then foundDest,foundSlot=d,sSlot; break end
+            end
+            if not foundSlot then return nil,"No free destination slot." end
+            dest,slot=foundDest,foundSlot
         elseif src=="backpack" then
-            dest,preferred="safe",nil
-            slot=pouch and NHStore.freeSlot(state,dest,nil,kind) or NHTransfers.storageSlot(state,dest,row.item)
-            if not slot then return nil,"No free destination slot." end
-        elseif src=="warehouse" and dest=="backpack" then
-            local check=pouch and NHStore.freeSlot(state,"backpack",nil,kind) or NHTransfers.storageSlot(state,"backpack",row.item)
-            if not check then dest="safe" end
+            local cands={}
+            if isRigUsable then cands[#cands+1]="rig" end
+            cands[#cands+1]="safe"
+            local foundDest,foundSlot
+            for _,d in ipairs(cands) do
+                local sSlot=pouch and NHStore.freeSlot(state,d,nil,kind) or NHTransfers.storageSlot(state,d,row.item)
+                if sSlot then foundDest,foundSlot=d,sSlot; break end
+            end
+            if not foundSlot then return nil,"No free destination slot." end
+            dest,preferred,slot=foundDest,nil,foundSlot
+        elseif src=="warehouse" and (dest=="rig" or dest=="backpack") then
+            local cands={}
+            if dest=="rig" then cands[#cands+1]="rig" end
+            if NHBackpacks.capacity(state)>0 and not NHBackpacks.types[kind] then cands[#cands+1]="backpack" end
+            cands[#cands+1]="safe"
+            local foundDest
+            for _,d in ipairs(cands) do
+                local check=pouch and NHStore.freeSlot(state,d,nil,kind) or NHTransfers.storageSlot(state,d,row.item)
+                if check then foundDest=d; break end
+            end
+            if foundDest then dest=foundDest else dest="safe" end
         end
     end
     if pouch then
@@ -2633,9 +2749,11 @@ function OnWorldInitialized()
     katanaRuntime.reset(true)
     tacticalRuntime.reset()
     NHTacticalMobility.reset()
+    NHQuickWheel.reset()
     NHCombatFeedback.resetHud()
     NHShieldFeedback.resetHud()
     NHShieldFeedback.restoreDamageFlash()
+    NHConsumableFx.resetHud()
     NHSurgery.reset()
     right_use=nil
     inventory_aim.x,inventory_aim.y=1,0
@@ -2652,8 +2770,8 @@ function OnWorldInitialized()
     opened, mouse_release, next_attempt, last_dose_frame = false, false, 0, -1
     case_open,popup = nil,nil
     collectible_fire_down=false
-    quick_click_player=nil
-    quick_handled_this_tick=false
+    quick_click.player=nil
+    quick_click.handled=false
     last_pickup_press=nil
     legacy_migrated=false
     NHNative.resetInput()
@@ -2668,6 +2786,8 @@ function OnPlayerSpawned(player)
     NHTacticalMobility.reset(player)
     NHCombatFeedback.resetHud()
     NHShieldFeedback.resetHud()
+    NHConsumableFx.resetHud()
+    NHInjectors.cleanupStale(player)
     tarotSight.sync(player)
     NHSurgery.reset(player)
     player_id = player
@@ -2768,22 +2888,24 @@ function OnWorldPreUpdate()
         mouse_release = controls and (ComponentGetValue2(controls, "mButtonDownFire") or ComponentGetValue2(controls, "mButtonDownFire2"))
     end
     local supportInput=fireSupport.input(active_run() and state,player,menu or mouse_release)
-    local tacticalActive=tacticalRuntime.capturePreUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput)
+    local wheelActive,wheelClicked=NHQuickWheel.preUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput)
+    if wheelClicked then mouse_release=true end
+    local tacticalActive=tacticalRuntime.capturePreUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput or wheelActive)
     local tacticalCaptured=tacticalActive and tacticalRuntime.capturedInput() or nil
     local tacticalNotice=tacticalRuntime.popNotice()
     if tacticalNotice=="no_weapons" then
         feedback(tr("尚未在装备栏挂载模组武器（按 Tab 打开装备栏装配）。","No tactical weapon equipped (open Tab to equip)."))
     end
-    local katanaInput=katanaRuntime.capture(player,menu or mouse_release or supportInput or not active_run(),tacticalCaptured)
-    if player and not menu and active_run() then pickup_press(player,false) end
+    local katanaInput=katanaRuntime.capture(player,menu or mouse_release or supportInput or wheelActive or not active_run(),tacticalCaptured)
+    if player and not menu and not wheelActive and active_run() then pickup_press(player,false) end
     local pressed=InputIsMouseButtonDown(1)
-    quick_handled_this_tick=false
-    if not pressed or player~=quick_click_player then quick_click_player=nil end
+    quick_click.handled=false
+    if not pressed or player~=quick_click.player then quick_click.player=nil end
     if player and inventory_open and case_open and active_run() and pressed and not left_down and NHUI.shiftDown() then
         local source=NHUI.quickTarget()
         if source then
-            quick_click_player=player
-            quick_handled_this_tick=true
+            quick_click.player=player
+            quick_click.handled=true
             local transfer=source.key=="native" and quick_deposit or quick_stored
             local ok,err,dest,slot=transfer(player,source,(near_hideout(player)))
             if ok then
@@ -2793,7 +2915,7 @@ function OnWorldPreUpdate()
         end
     end
     ammoRuntime.bind(player and active_run() and state or nil)
-    if quick_click_player and controls then
+    if quick_click.player and controls then
         for _,action in ipairs({"Fire","LeftClick"}) do
             ComponentSetValue2(controls,"mButtonDown"..action,false)
             ComponentSetValue2(controls,"mButtonFrame"..action,-1)
@@ -2803,18 +2925,19 @@ function OnWorldPreUpdate()
         local tHeld=tacticalRuntime.activeWeapon(player)
         local tFireDown=tacticalCaptured and tacticalCaptured.fireDown
         local tFirePressed=tacticalCaptured and tacticalCaptured.firePressed
-        local tTrigger=tHeld and EntityHasTag(tHeld,"nh_support_weapon") and not menu and not mouse_release and not supportInput and not katanaInput and tHeld or nil
+        local tTrigger=tHeld and EntityHasTag(tHeld,"nh_support_weapon") and not menu and not mouse_release and not supportInput and not wheelActive and not katanaInput and tHeld or nil
         fire_request=NHGuns.trigger(tFireDown and tTrigger or nil,tFirePressed and tTrigger~=nil,GameGetFrameNum())
     else
-        local trigger=(pressed or collectiblePress) and player and not menu and not mouse_release and not supportInput
+        local trigger=(pressed or collectiblePress) and player and not menu and not mouse_release and not supportInput and not wheelActive
             and not katanaInput and NHNative.held(player) or nil
         fire_request=NHGuns.trigger(pressed and trigger or nil,pressed and not left_down,GameGetFrameNum())
         if trigger and EntityHasTag(trigger,"nh_red_relic") then fire_request=collectiblePress and trigger or nil end
     end
     left_down=pressed
     right_use=NHNative.prepareRightUse(player,menu,menu and NHUI.useTarget() or nil)
-    if (katanaInput or tacticalActive) and not menu then right_use=nil end
+    if (katanaInput or tacticalActive or wheelActive) and not menu then right_use=nil end
     if supportInput then right_use=nil end
+    if wheelActive and player then suppress_item_input(player) end
     if type(right_use)=="number" then right_use=NHNative.heldUseSlot(player,right_use) end
     if controls and not menu then
         local x,y=ComponentGetValue2(controls,"mAimingVectorNormalized")
@@ -2842,6 +2965,7 @@ function OnWorldPostUpdate()
         katanaRuntime.reset()
         tacticalRuntime.exitMode(state,nil)
         NHTacticalMobility.reset()
+    NHQuickWheel.reset()
     end
     fireSupport.finishInput()
     local inventory_open=GameIsInventoryOpen()
@@ -3022,6 +3146,10 @@ function OnWorldPostUpdate()
         if NHNative.held(player)==used.entity then use_carried(player,used.entity)
         elseif restored then use_carried(player,used.entity,used) end
     end
+    if not inventory_open and not opened then
+        local wheelTrig=NHQuickWheel.popTrigger()
+        if wheelTrig then use_inventory(player,wheelTrig) end
+    end
     if not active_run() then return end
     local nearby,at_station,landmark_name,remote_linked=near_hideout(player)
     if nearby and NHMaterials.hasField(state) and last_auto_deposit_rev~=state.revision then
@@ -3072,6 +3200,8 @@ function OnWorldPostUpdate()
     model.combatFeedback = NHCombatFeedback.poll(GameGetFrameNum())
     model.shield=shieldRuntime.sync(state,player)
     model.shieldFeedback=NHShieldFeedback.poll(GameGetFrameNum())
+    model.consumablePulse=NHConsumableFx.poll(GameGetFrameNum())
+    model.perceptionCompass=not opened and not inventory_open and NHLootContainers.nearbyUnsearched(state,player,420) or nil
     model.fission=fissionZone.updatePlayer(player)
     model.rescue=rescue.view(state,player)
     model.deployment=not opened and (turretRuntime.heldPreview(player) or remoteTerminal.heldPreview(player,nearby)) or nil
@@ -3138,7 +3268,7 @@ function OnWorldPostUpdate()
                 end)
             end
             local rec=state.lootContainers and state.lootContainers[nearLootInfo.cid]
-            local readySlot,scanInfo=NHLootContainers.tickScan(rec,nearLootInfo.cid)
+            local readySlot,scanInfo=NHLootContainers.tickScan(rec,nearLootInfo.cid,player)
             if readySlot then
                 local revRes
                 local ok=commit_edit(function(draft)
@@ -3277,10 +3407,15 @@ function OnWorldPostUpdate()
     if opened and (case_open or popup) then model.native_slots=native_slots(player) end
     model.rightUse=used and used.container~="held" and used or nil
     model.popup = popup ~= nil
-    model.gunId=nil
+    model.gunId,model.rigPopup=nil,nil
     model.walletId,model.pouchId,model.cells,model.pouchName=nil,nil,nil,nil
     model.walletCapacity,model.pouchCapacity,model.chainId=nil,nil,nil
-    if popup and popup.kind=="firearm" then
+    if popup and popup.kind=="rig" then
+        model.rigPopup=true
+        model.pouchCapacity=NHRigPockets.capacity(state)
+        model.pouchName=tr("弹挂快捷栏","Quick pockets")
+        model.cells=model.rig_loot or {}
+    elseif popup and popup.kind=="firearm" then
         local gun=NHFirearms.stored(state,popup)
         local a,b=NHFirearms.mods.parse(gun.configured)
         model.gunId,model.pouchCapacity,model.cells=popup.id,2,{a,b}
@@ -3310,12 +3445,13 @@ function OnWorldPostUpdate()
     model.remote_linked=remote_linked
     model.terminals=remoteTerminal.view()
     model.turretStatus=not opened and not model.fireSupport and turretRuntime.status(player) or nil
+    model.quickWheel=not opened and not inventory_open and NHQuickWheel.view(state,stored_view,lang) or nil
     model.surgery=NHSurgery.view()
 
     if case_open and NHPerks.enabled then NHPerks.view(state,player,model) end
     model.debug = opened and ModSettingGet("noita_hideout.developer_tools") == true
-    model.quickHandled = quick_handled_this_tick
-    quick_handled_this_tick = false
+    model.quickHandled = quick_click.handled or quick_click.player ~= nil
+    quick_click.handled = false
     NHUI.draw(model, function(action, index)
         -- Ignore transfers on the frame that opens the panel.
         if was_open and opened and (not case_open or was_case_open) then dispatch(player, action, index) end
@@ -3335,7 +3471,10 @@ function OnPlayerDied()
     ammoRuntime.reset()
     tacticalRuntime.reset(player_id)
     NHTacticalMobility.reset(player_id)
+    NHQuickWheel.reset()
     NHShieldFeedback.restoreDamageFlash()
+    NHInjectors.cleanupStale(player_id)
+    NHConsumableFx.resetHud()
     NHRelics.update(state,nil)
     NHSurgery.reset()
     NHHomeWandEdit.update(nil,false)

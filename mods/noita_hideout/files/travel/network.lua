@@ -65,8 +65,8 @@ end
 local menu,held,startHold,latched,hint,lastMountain,lastLandmark
 local returnKeys={["10"]="G",["11"]="H",["13"]="J"}
 local function returnKey()
-    local key=tostring(ModSettingGet("noita_hideout.return_key") or "10")
-    if not returnKeys[key] then key="10" end
+    local key=tostring(ModSettingGet("noita_hideout.return_key") or "11")
+    if not returnKeys[key] then key="11" end
     return tonumber(key),returnKeys[key]
 end
 local function syncCycle(frame)

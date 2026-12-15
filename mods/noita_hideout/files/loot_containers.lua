@@ -992,13 +992,20 @@ local function storeLootItem(draft, item, preferredDest, preferredSlot)
         return true, "weaponPrimary", 1
     end
     local targets
-    if preferredDest == "safe" or preferredDest == "backpack" then
+    if preferredDest == "safe" or preferredDest == "backpack" or preferredDest == "rig" then
         targets = { preferredDest }
     else
         targets = NHBackpacks and NHBackpacks.capacity(draft) > 0 and { "backpack", "safe" } or { "safe" }
+        if NHRigPockets and NHRigPockets.accepts(item.kind)
+            and not (NHVitalPickups and NHVitalPickups.types[item.kind])
+            and not (NHLootBags and NHLootBags.types[item.kind]) then
+            table.insert(targets, 1, "rig")
+        end
     end
     for _, dest in ipairs(targets) do
-        if not (dest == "backpack" and NHBackpacks and NHBackpacks.types[item.kind]) then
+        local blocked = (dest == "backpack" and NHBackpacks and NHBackpacks.types[item.kind])
+            or (dest == "rig" and not (NHRigPockets and NHRigPockets.accepts(item.kind)))
+        if not blocked then
             local slot, stack, putCapped = NHTransfers.storageSlot(draft, dest, item, preferredSlot)
             if slot then
                 local newId = draft.nextItemId
@@ -1131,9 +1138,9 @@ function M.addFlash(cid, slotIndex, text, isFull)
     }
 end
 
--- Advances MW4 reveal animation by 1 frame when the DMZ container panel is open.
+-- Advances MW4 reveal animation by 1 frame (2.5x faster when Field Perception injector is active!)
 -- Returns `readySlotIndex` when the active slot finishes revealing, plus live UI progress info.
-function M.tickScan(rec, cid)
+function M.tickScan(rec, cid, player)
     for i = #scanState.flashes, 1, -1 do
         scanState.flashes[i].ttl = scanState.flashes[i].ttl - 1
         if scanState.flashes[i].ttl <= 0 then table.remove(scanState.flashes, i) end
@@ -1152,7 +1159,9 @@ function M.tickScan(rec, cid)
         scanState.slotIndex = idx
         scanState.elapsed = 0
     end
-    scanState.elapsed = scanState.elapsed + 1
+    local perception = player and player ~= 0 and EntityGetAllChildren
+        and #(EntityGetAllChildren(player, "noita_hideout_stimulant_frost") or {}) > 0
+    scanState.elapsed = scanState.elapsed + (perception and 2.5 or 1)
     local total = math.max(1, slot.revealFrames or 15)
     local ready = scanState.elapsed >= total and idx or nil
     if ready then
@@ -1165,7 +1174,50 @@ function M.tickScan(rec, cid)
         progress = math.min(1, scanState.elapsed / total),
         totalFrames = total,
         flashes = scanState.flashes,
+        boosted = perception == true,
     }
+end
+
+-- Returns nearby unsearched containers & storm crates when Field Perception injector is active.
+function M.nearbyUnsearched(state, player, radius)
+    if not player or player == 0 or not EntityGetInRadiusWithTag then return nil end
+    if not EntityGetAllChildren or #(EntityGetAllChildren(player, "noita_hideout_stimulant_frost") or {}) == 0 then
+        return nil
+    end
+    local px, py = EntityGetTransform(player)
+    if not px then return nil end
+    radius = radius or 420
+    local found, seen = {}, {}
+    local function scanTag(tag, isSupply)
+        for _, eid in ipairs(EntityGetInRadiusWithTag(px, py, radius, tag) or {}) do
+            if not seen[eid] and EntityGetIsAlive(eid) then
+                seen[eid] = true
+                local ex, ey = EntityGetTransform(eid)
+                local dx, dy = ex - px, ey - py
+                local dist = math.floor(math.sqrt(dx * dx + dy * dy) + 0.5)
+                if dist >= 34 then
+                    local info = M.entityInfo(eid)
+                    local cid = info and info.cid
+                    local rec = cid and state and state.lootContainers and state.lootContainers[cid]
+                    local hasLeft = (not rec) or (M.nextUnrevealed(rec) ~= nil)
+                    if not hasLeft and rec then
+                        for _, sl in ipairs(rec.slots or {}) do
+                            if not sl.taken then hasLeft = true; break end
+                        end
+                    end
+                    if hasLeft then
+                        found[#found + 1] = { x = ex, y = ey, dx = dx, dy = dy, dist = dist, supply = isSupply }
+                    end
+                end
+            end
+        end
+    end
+    scanTag("nh_loot_container", false)
+    scanTag("nh_supply_container", true)
+    if #found == 0 then return nil end
+    table.sort(found, function(a, b) return a.dist < b.dist end)
+    while #found > 5 do table.remove(found) end
+    return found
 end
 
 return M

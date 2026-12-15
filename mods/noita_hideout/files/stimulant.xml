@@ -1,7 +1,11 @@
 <Entity name="noita_hideout_fire_dose" tags="noita_hideout_stimulant">
     <InheritTransformComponent />
-    <GameEffectComponent effect="PROTECTION_FIRE" frames="3600" exclusivity_group="0" />
-    <UIIconComponent name="$perk_protection_fire" description="$perkdesc_protection_fire"
-        icon_sprite_file="data/ui_gfx/perk_icons/protection_fire.png" is_perk="0"
+    <VariableStorageComponent _tags="nh_inj_state" name="fire" value_int="7200" value_float="0" value_string="" />
+    <GameEffectComponent effect="PROTECTION_FIRE" frames="7200" exclusivity_group="0" />
+    <GameEffectComponent effect="PROTECTION_ELECTRICITY" frames="7200" exclusivity_group="0" />
+    <GameEffectComponent effect="PROTECTION_FREEZE" frames="7200" exclusivity_group="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/injector_tick.lua" execute_every_n_frame="15" execute_on_removed="1" />
+    <UIIconComponent name="$nh_hideout_dose_fire" description="$nh_hideout_dose_fire_desc"
+        icon_sprite_file="mods/noita_hideout/files/items/dose.png" is_perk="0"
         display_in_hud="1" display_above_head="0" />
 </Entity>

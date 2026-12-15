@@ -356,7 +356,7 @@ local bundles=state()
 bundles.warehouse[1]={id=1,slot=1,item={kind="bandage",count=4}}
 bundles.nextItemId=2
 local ok,bundle=NHTransfers.withdraw(bundles,player,1,"warehouse")
-assert(ok and #bundles.warehouse==0 and entities[bundle].item.uses_remaining==32)
+assert(ok and #bundles.warehouse==0 and entities[bundle].item.uses_remaining==400)
 pick(bundle)
 entities[bundle].item.uses_remaining=7
 assert(NHTransfers.deposit(bundles,player,"safe",bundle,1))

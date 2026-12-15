@@ -52,13 +52,14 @@ function GuiImageNinePiece(_, id, x, y, w, h, alpha, sprite)
     panels[id] = {x = x, y = y, w = w, h = h, alpha = alpha, sprite = sprite}
     if sprite then drawn[sprite] = true end
 end
-function GuiImage(_, id, x, y, sprite, alpha, scale, scaleY)
+function GuiImage(_, id, x, y, sprite, alpha, scale, scaleY, _, _, anim)
     local w = sprite == "data/ui_gfx/1px_white.png" and (scale or 1) or (sprite == "mods/noita_hideout/files/ui_dmz_weapon_bay.png" and 61 * (scale or 1) or 20 * (scale or 1))
     local h = sprite == "data/ui_gfx/1px_white.png" and (scaleY or scale or 1) or (sprite == "mods/noita_hideout/files/ui_dmz_weapon_bay.png" and 13 * (scaleY or scale or 1) or 20 * (scaleY or scale or 1))
-    images[id] = {x = x, y = y, w = w, h = h, sprite = sprite, alpha = alpha, scale = scale, color = nextColor}
+    images[id] = {x = x, y = y, w = w, h = h, sprite = sprite, alpha = alpha, scale = scale, color = nextColor, anim = anim}
     imageColors[id] = nextColor
     nextColor = nil
     drawn[sprite] = true
+    if anim then drawn["anim:" .. tostring(anim)] = true end
     lastImageRect = {id = id, x = x, y = y, w = w, h = h}
 end
 function GuiGetPreviousWidgetInfo()
@@ -186,6 +187,7 @@ do
         --             + 2x3 live gear grid on RIGHT (5160..5165):
         --             Row 1: Backpack(1017) -- Rig(1018)    -- Ammo(1019)
         --             Row 2: Link(1020)     -- Shield(1021) -- Charger(1022)
+        -- (Rig Quick-Slots open as a floating container popup to the LEFT of the Backpack via header [快捷] button or Rig slot!)
         local bpFirst, bpLast = assert(images[1001]), assert(images[1012])
         local safe1 = assert(images[1013])
         local wPrim, wMulti, wSupp = assert(images[1023]), assert(images[1024]), assert(images[1025])
@@ -197,6 +199,7 @@ do
         assert(math.abs(bpFirst.x - safe1.x) < 0.05, "Backpack grid and Secure Case must share identical 6-column alignment")
         assert(bpLast.y + bpLast.h < safe1.y, "1. Live Backpack grid must sit topmost above Secure Case")
         assert(safe1.y + safe1.h < wPrim.y, "2. Secure Case must sit above bottom Weapons + Gear box")
+        assert(buttons[40], "Loadout header must render Quick Pockets toggle button (id 40)")
 
         -- Left 3 stacked flat weapon bays vs Right 2x3 gear grid: exact pixel-matched height (43px == 43px)!
         assert(math.abs(wPrim.x - wMulti.x) < 0.05 and math.abs(wMulti.x - wSupp.x) < 0.05, "3. Weapon bays stack vertically on the left")
@@ -226,6 +229,18 @@ do
     local wPrim = assert(images[1023])
     point(model, wPrim.x + 6, wPrim.y + 6)
     assert(drawn["主武器槽"], "Hovering empty Primary weapon bay must show live description")
+    -- Clicking [快捷] header toggle (id 40) dispatches open_container {kind="rig"}, and rendering rigPopup docks cleanly LEFT of Backpack!
+    local act, arg = render(model, 40)
+    assert(act == "open_container" and arg and arg.kind == "rig", "Header Quick Pockets button must open rig container popup")
+    model.popup, model.rigPopup, model.pouchCapacity, model.pouchName = true, true, 4, "弹挂快捷栏"
+    model.cells = { [1] = { id = 801, kind = "medkit", name = "小医疗包", remaining = 85, count = 1 } }
+    render(model)
+    local rigPanel = assert(panels[37], "Rig Quick-Slots popup must render as container popup (id 37)")
+    assert(rigPanel.x + rigPanel.w < panels[10].x, "Rig Quick-Slots popup must dock cleanly LEFT of Backpack/Loadout panel")
+    assert(math.abs(rigPanel.y - panels[10].y) < 1, "Rig Quick-Slots popup must top-align with Backpack/Loadout panel")
+    assert(drawn["弹挂快捷栏"] and drawn["mods/noita_hideout/files/slot_digits.xml"] and drawn["anim:8"] and drawn["anim:5"],
+        "Rig Quick-Slots popup must display title and percentage durability")
+    model.popup, model.rigPopup, model.cells = false, nil, nil
     model.backpackCapacity = 0
     render(model)
     local bpBorder = assert(images[5141])
@@ -262,7 +277,7 @@ do
     pointer = {x = 0, y = 0}
     render(model)
     local s1, s2, s3 = images[1001], images[1002], images[1003]
-    local gShld = images[1009] -- Row 2 Col 1 shield gear slot (incompatible with wand!)
+    local gShld = images[1009] -- Row 2 Col 2 shield gear slot (incompatible with wand!)
     local w1 = images[1014]    -- first warehouse wand slot (after 4 safe + 6 gear + 3 live weapon bays)
 
     -- 2a) Native GuiGetPreviousWidgetInfo zero-drift hover even under heavy GameGetCameraBounds drift!
@@ -486,8 +501,8 @@ do
     assert(qtMod and qtMod.key == "valuable" and qtMod.entity == 10 and qtMod.kind == "wand",
         "NHUI.quickTarget() must honor engine-verified directSlot even under 22px camera drift!")
 
-    -- 5c) Shift+Click on mod slot when PreUpdate missed (quickHandled falsy) dispatches quick_transfer fallback;
-    -- when PreUpdate already handled (quickHandled = true), MUST NOT double-dispatch!
+    -- 5c) Shift+Click on mod slot when PreUpdate missed (quickHandled falsy) dispatches quick_transfer ONCE on press;
+    -- when PreUpdate already handled (quickHandled = true), MUST NOT double-dispatch on press OR on mouse release (even if GuiGetPreviousWidgetInfo reports left_click = true)!
     local prevKeyDown = InputIsKeyDown
     InputIsKeyDown = function(k) return k == 225 end
     local cmd, req = point(model, s1.x + 10, s1.y + 10, "press")
@@ -497,6 +512,15 @@ do
     cmd = point(model, s1.x + 10, s1.y + 10, "press")
     assert(not cmd, "draw_case must NOT double-dispatch quick_transfer when PreUpdate already handled it")
     model.quickHandled = nil
+    -- Simulate mouse release where Noita's GuiGetPreviousWidgetInfo returns left_click = true on mouse-up!
+    local prevInfo = GuiGetPreviousWidgetInfo
+    GuiGetPreviousWidgetInfo = function()
+        local _, r, h, bx, by, bw, bh = prevInfo()
+        return h, r, h, bx, by, bw, bh
+    end
+    cmd = point(model, s1.x + 10, s1.y + 10, "release")
+    GuiGetPreviousWidgetInfo = prevInfo
+    assert(not cmd, "Mouse release (GuiGetPreviousWidgetInfo left_click=true) MUST NOT trigger a second Shift+Click transfer!")
 
     -- 5d) Shift+Click on equipped gear bay (weaponMulti) targets gear slot cleanly!
     nativeHoverId = 1012

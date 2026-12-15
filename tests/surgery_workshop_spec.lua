@@ -37,9 +37,9 @@ NHNative.registerTranslations()
 assert(translations==registered)
 
 local tiers={
-    {id="field_surgery_kit",ingredient="medkit",herbs=3,essence=2,work=30,cast=3,heal=20},
-    {id="tactical_surgery_kit",ingredient="tactical_medkit",herbs=5,essence=3,work=90,cast=4,heal=35},
-    {id="advanced_surgery_kit",ingredient="advanced_medkit",herbs=8,essence=4,work=180,cast=5,heal=50},
+    {id="field_surgery_kit",ingredient="medkit",herbs=3,essence=2,work=30,cast=3,heal=25},
+    {id="tactical_surgery_kit",ingredient="tactical_medkit",herbs=5,essence=3,work=90,cast=4,heal=40},
+    {id="advanced_surgery_kit",ingredient="advanced_medkit",herbs=8,essence=4,work=180,cast=5,heal=60},
 }
 for _,tier in ipairs(tiers) do
     local id=tier.id
@@ -47,7 +47,7 @@ for _,tier in ipairs(tiers) do
     local kit=assert(NHSurgeryKits.types[id])
     assert(recipe.category=="medical" and recipe.facility=="medical" and NHStore.category(id)=="supplies")
     assert(recipe.storedIngredient==tier.ingredient and NHStore.productionFrames(recipe)==tier.work*60)
-    assert(kit.uses==(tier.cast==3 and 8 or 6) and kit.castFrames==tier.cast*60 and kit.healPercent==tier.heal)
+    assert(kit.uses==100 and kit.isPercent and kit.castFrames==tier.cast*60 and kit.healPercent==tier.heal)
     assert(recipe.item.kind==id and recipe.item.remaining==kit.uses and recipe.item.count==4)
     for _,good in ipairs(NHStore.shopGoods) do assert(not good.item or good.item.kind~=id) end
     local desc=assert(translations:match("\nnh_hideout_"..id.."_desc,([^\n]+)"))

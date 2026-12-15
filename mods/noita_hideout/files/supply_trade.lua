@@ -22,15 +22,18 @@ end
 
 local function injectorPrice(d)
     local heal=d.healPercent or 0
-    local perUse=d.cost*2/3+d.seconds/5+heal*hpPrice
-    return retail(NHInjectors.uses*perUse),NHInjectors.uses
+    local effUses=100/math.max(10,d.durabilityCost or 20)
+    local perUse=(d.cost or 6)*2/3+(d.seconds or 60)/7.5+heal*hpPrice*0.25
+    return retail(effUses*perUse),NHInjectors.uses
 end
 
 function M.price(item)
     local kind=item.kind
     local kit=NHMedkits.types[kind] or NHSurgeryKits.types[kind]
     if kit then
-        return retail(kit.uses*(kit.healPercent*hpPrice+(NHSurgeryKits.types[kind] and 5 or 0))),kit.uses
+        local totalHp=kit.costPerHp and (100/kit.costPerHp) or (kit.uses*(kit.healPercent or 10))
+        local surgeryBonus=NHSurgeryKits.types[kind] and 35 or 0
+        return retail(totalHp*hpPrice+surgeryBonus),kit.uses
     end
     if kind=="dose" then
         local d=NHInjectors.get(item.subtype)

@@ -19,11 +19,11 @@ end
 F.staffModes=F.modeList("battle_staff")
 F.bowModes=F.modeList("hunting_bow")
 
-local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,gold,rigRes,packRes)
+local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,gold,rigRes,packRes,quickSlots)
     local art="mods/noita_hideout/files/items/"
-    local rig={zh=zh.."弹挂",en=en.." ammo rig",icon=art..rigId..".png",capacity=capacity,scrap=rigScrap,resources=rigRes,
-        noteZh=("携带 %d 点备弹。可通过野外敌人战利品包散装弹药、弹药盒或藏身处整备补充。"):format(capacity),
-        noteEn=("Stores %d ammo points. Refill via enemy pack loose ammo, ammo boxes, or Hideout restock."):format(capacity)}
+    local rig={zh=zh.."弹挂",en=en.." ammo rig",icon=art..rigId..".png",capacity=capacity,quickSlots=quickSlots,scrap=rigScrap,resources=rigRes,
+        noteZh=("携带 %d 点备弹，并扩展 %d 格弹挂快捷栏（按住轮盘键快速取用）。可通过敌人战利品包、弹药盒或藏身处整备补弹。"):format(capacity,quickSlots or 4),
+        noteEn=("Stores %d ammo points and expands Rig Quick-Slots to %d (accessible via the Quick Wheel). Refill via enemy packs, ammo boxes, or Hideout restock."):format(capacity,quickSlots or 4)}
     local pack={zh=zh.."弹药盒",en=en.." ammo box",icon=art..packId..".png",refill=refill,scrap=packScrap,resources=packRes,gold=gold,uses=8,castFrames=120,
         noteZh=("右击使用 2 秒，向已装备的弹挂补入最多 %d 点备弹。每盒 8 次。"):format(refill),
         noteEn=("Use for 2 seconds to supply up to %d points to the equipped rig. Eight uses."):format(refill)}
@@ -33,11 +33,11 @@ local function ammoTier(rigId,packId,zh,en,capacity,refill,rigScrap,packScrap,go
     table.insert(F.order,packId)
 end
 ammoTier("ammo_rig","ammo_pack","基础","Basic",240,120,3,1,10,
-    {mat_resin=18,mat_metal=18,arcane_scrap=1},{mat_metal=10,mat_bioactive=6})
+    {mat_resin=18,mat_metal=18,arcane_scrap=1},{mat_metal=10,mat_bioactive=6},4)
 ammoTier("improved_ammo_rig","improved_ammo_pack","进阶","Improved",480,240,6,2,20,
-    {mat_resin=30,mat_metal=30,mat_metametal=2,arcane_scrap=2},{mat_metal=18,mat_bioactive=12,arcane_scrap=1})
+    {mat_resin=30,mat_metal=30,mat_metametal=2,arcane_scrap=2},{mat_metal=18,mat_bioactive=12,arcane_scrap=1},6)
 ammoTier("advanced_ammo_rig","advanced_ammo_pack","高级","Advanced",720,360,9,3,30,
-    {mat_resin=45,mat_metal=45,mat_metametal=5,arcane_scrap=3},{mat_metal=25,mat_bioactive=16,mat_metametal=1,arcane_scrap=1})
+    {mat_resin=45,mat_metal=45,mat_metametal=5,arcane_scrap=3},{mat_metal=25,mat_bioactive=16,mat_metametal=1,arcane_scrap=1},8)
 
 -- Carried entities from earlier saves can retain the original placeholder paths.
 F.legacyIcons={ammo_rig="data/items_gfx/material_backbag.png",ammo_pack="data/items_gfx/pouch.png"}

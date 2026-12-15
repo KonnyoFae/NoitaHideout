@@ -232,14 +232,25 @@ function P.interact(state,player,toSafe,nativeSlots)
     end
     local ok,err,dest
     local isBackpackItem=NHBackpacks and NHBackpacks.types[kind]~=nil
+    local preferRig=not toSafe and NHRigPockets and NHRigPockets.accepts(kind)
+        and not (NHVitalPickups and NHVitalPickups.types[kind])
+        and not (NHLootBags and NHLootBags.types[kind])
     if toSafe then
         if kind=="dose" or kind=="pouch" then ok,err,dest=storeGroundDoseOrPouch(state,player,id,kind,{"safe"})
         else ok,err,dest=NHTransfers.pickupTo(state,player,id,"safe") end
     elseif isBackpackItem and not state.gearBackpack then
         ok,err,dest=NHTransfers.pickupTo(state,player,id,"gear",6,"safe")
     elseif kind=="dose" or kind=="pouch" then
-        local targets=hasBackpack and {"backpack","safe"} or {"safe"}
+        local targets={}
+        if kind=="dose" and preferRig then targets[#targets+1]="rig" end
+        if hasBackpack then targets[#targets+1]="backpack" end
+        targets[#targets+1]="safe"
         ok,err,dest=storeGroundDoseOrPouch(state,player,id,kind,targets)
+    elseif preferRig then
+        ok,err,dest=NHTransfers.pickupTo(state,player,id,"rig",nil,hasBackpack and "backpack" or "safe")
+        if not ok and err=="No free destination slot." and hasBackpack then
+            ok,err,dest=NHTransfers.pickupTo(state,player,id,"safe")
+        end
     elseif hasBackpack and not isBackpackItem then
         ok,err,dest=NHTransfers.pickupTo(state,player,id,"backpack",nil,"safe")
     else

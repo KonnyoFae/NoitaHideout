@@ -20,7 +20,7 @@ end
 
 local function draft(s)
     local next_state, j = copy(s), journal(s)
-    next_state.warehouse, next_state.safe, next_state.backpack = copy(s.warehouse), copy(s.safe), copy(s.backpack)
+    next_state.warehouse, next_state.safe, next_state.backpack, next_state.rig = copy(s.warehouse), copy(s.safe), copy(s.backpack), copy(s.rig)
     next_state.docks = copy(s.docks)
     next_state.transit = {run = s.runSerial, retired = copy(j.retired), issued = copy(j.issued),
         delivered = j.delivered and copy(j.delivered)}
@@ -37,7 +37,7 @@ local function commit(s, changed)
     s.summons, s.dragonLoot = changed.summons, changed.dragonLoot
     s.discoveredSpells=changed.discoveredSpells
     s.gelBonus,s.resources=changed.gelBonus,changed.resources
-    s.warehouse, s.safe, s.backpack, s.transit = changed.warehouse, changed.safe, changed.backpack, changed.transit
+    s.warehouse, s.safe, s.backpack, s.rig, s.transit = changed.warehouse, changed.safe, changed.backpack, changed.rig, changed.transit
     for _,field in ipairs(NHShields.fields) do s[field]=changed[field] end
     return true
 end
@@ -95,7 +95,7 @@ end
 
 local function container_name(value)
     if value == nil or value == "warehouse" then return "warehouse" end
-    if value == "safe" or value == "backpack" or value=="docks" then return value end
+    if value == "safe" or value == "backpack" or value == "rig" or value=="docks" then return value end
 end
 
 local function marker(entity)
@@ -135,7 +135,7 @@ local function storage_ids(s)
         local row=s[field]
         if row then ids[row.id]=true; if row.origin then sources[row.origin]=true end end
     end
-    for _, rows in ipairs({s.warehouse, s.safe, s.backpack or {}, s.docks}) do
+    for _, rows in ipairs({s.warehouse, s.safe, s.backpack or {}, s.rig or {}, s.docks}) do
         for _, row in ipairs(rows) do
             if row.id then ids[row.id] = true end -- Old warehouse rows predate numbered releases.
             if row.origin then sources[row.origin] = true end
@@ -354,6 +354,7 @@ end
 
 function NHTransfers.storageSlot(s,dest,item,preferred)
     if dest=="backpack" and NHBackpacks and NHBackpacks.types[item.kind] then return end
+    if dest=="rig" and not (NHRigPockets and NHRigPockets.accepts(item.kind)) then return end
     if not preferred and cappedStackSpec(item.kind,item.count) and (dest=="warehouse" or dest=="safe" or dest=="backpack") then
         return stormStorage(s,dest,item)
     end
@@ -762,7 +763,11 @@ function NHTransfers.withdrawGear(s,player,id,kind,deliver)
     local row=s[field]
     if not row or row.id~=id or row.item.kind~=kind then return nil,"Inventory slot changed." end
     if field=="gearBackpack" and NHBackpacks.usedCount(s)>0 then return nil,"Empty the backpack before removing it." end
+    if field=="gearRig" and NHRigPockets and not NHRigPockets.canFit(s,NHRigPockets.baseCapacity) then
+        return nil,"Empty excess quick-slots before removing the rig."
+    end
     local changed=draft(s)
+    if field=="gearRig" and NHRigPockets then NHRigPockets.compactForCapacity(changed,NHRigPockets.baseCapacity) end
     changed[field]=nil
     return issue(s,changed,player,{row=row,container="gear"},deliver)
 end
@@ -815,7 +820,7 @@ local function recover(draft,release)
     if row.item.kind=="summon_card" then
         local slot,index=NHCompanions.cardSlot(draft,dest,row.slot,row.item)
         if not slot then slot,index=NHCompanions.cardSlot(draft,dest,nil,row.item) end
-        if not slot and (dest=="safe" or dest=="backpack") then
+        if not slot and (dest=="safe" or dest=="backpack" or dest=="rig") then
             dest="warehouse"
             slot,index=NHCompanions.cardSlot(draft,dest,nil,row.item)
         end
@@ -844,6 +849,9 @@ local function recover(draft,release)
         if not row.slot then dest="warehouse" end
     elseif dest=="backpack" then
         row.slot=NHStore.freeBackpackSlot(draft,row.slot or 1,row.item.kind) or NHStore.freeBackpackSlot(draft,nil,row.item.kind)
+        if not row.slot then dest="warehouse" end
+    elseif dest=="rig" then
+        row.slot=NHStore.freeRigSlot(draft,row.slot or 1,row.item.kind) or NHStore.freeRigSlot(draft,nil,row.item.kind)
         if not row.slot then dest="warehouse" end
     end
     if dest=="docks" and not NHStore.freeSlot(draft,dest,row.slot,row.item.kind) then dest,row.slot="warehouse",nil end
@@ -1054,7 +1062,7 @@ function NHTransfers.moveWalletCard(s,player,ref,source,target)
             local slot,index=NHCompanions.cardSlot(changed,target.container,target.slot,card)
             if not slot or not NHCompanions.put(changed,target.container,slot,index,card) then return nil,"Inventory slot changed." end
         end
-    elseif target.cell and (source.container=="warehouse" or source.container=="safe" or source.container=="backpack") then
+    elseif target.cell and (source.container=="warehouse" or source.container=="safe" or source.container=="backpack" or source.container=="rig") then
         local i=NHStore.slotIndex(changed,source.container,source.slot,"summon_card")
         local row=changed[source.container][i]
         if not row or row.id~=source.id or row.item.kind~="summon_card" then return nil,"Inventory slot changed." end

@@ -201,10 +201,10 @@ do
     assert(NHBackpacks.usedCount(loaded) == 4)
 
     -- Right-click use inside backpack via NHInventoryUse
-    local useRef = {container = "backpack", slot = 1, storedId = m1, kind = "medkit", count = 1, remaining = 8}
+    local useRef = {container = "backpack", slot = 1, storedId = m1, kind = "medkit", count = 1, remaining = 100}
     assert(NHInventoryUse.peek(loaded, 0, useRef) ~= nil)
-    assert(NHInventoryUse.spend(loaded, 0, useRef))
-    assert(loaded.backpack[NHStore.backpackIndex(loaded, 1)].item.remaining == 7)
+    assert(NHInventoryUse.spend(loaded, 0, useRef, 17))
+    assert(loaded.backpack[NHStore.backpackIndex(loaded, 1)].item.remaining == 83)
 
     -- Card wallet works inside backpack
     local walletId = loaded.nextItemId
@@ -333,7 +333,17 @@ do
     assert(claimed and not err and ok and dest == "gear")
     assert(s.gearBackpack and s.gearBackpack.item.kind == "backpack_1" and not EntityGetIsAlive(groundBp))
 
-    -- Ground medkit -> routes to Backpack first (even with 4 empty quickbar slots!)
+    -- Ground medkit -> routes to Rig Quick-Slots first (2 base tactical pockets), then Backpack, then Safe Case!
+    local groundMedRig = EntityLoad(root .. "items/medkit.xml", 102, 100)
+    claimed, err, ok, dest = pickup.interact(s, player, false, freeNativeSlots)
+    assert(claimed and not err and ok and dest == "rig")
+    assert(#s.rig == 1 and s.rig[1].item.kind == "medkit" and not EntityGetIsAlive(groundMedRig))
+    -- Fill both base Rig Quick-Slots to full stacks so next ground medkit routes to Backpack!
+    s.rig[1].item.count = 4
+    table.insert(s.rig, {id = s.nextItemId, slot = 2, item = NHMedkits.item("bandage", 4)})
+    s.nextItemId = s.nextItemId + 1
+    assert(NHStore.commit(s))
+
     local groundMed = EntityLoad(root .. "items/medkit.xml", 102, 100)
     claimed, err, ok, dest = pickup.interact(s, player, false, freeNativeSlots)
     assert(claimed and not err and ok and dest == "backpack")

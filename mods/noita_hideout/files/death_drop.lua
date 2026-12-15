@@ -26,6 +26,7 @@ function D.hasDroppableLoadout(state)
         if state[field] ~= nil then return true end
     end
     if state.backpack and #state.backpack > 0 then return true end
+    if state.rig and #state.rig > 0 then return true end
     for _, p in pairs(state.pouches or {}) do
         if p.location == "backpack" then return true end
     end
@@ -47,6 +48,7 @@ function D.clearOnEndRun(state)
         state[field] = nil
     end
     state.backpack = {}
+    state.rig = {}
     for id, p in pairs(state.pouches or {}) do
         if p.location == "backpack" or p.location == "crate" then
             state.pouches[id] = nil
@@ -99,6 +101,13 @@ function D.packRescueCrate(draft, x, y)
         crate.items[#crate.items + 1] = copied
     end
     draft.backpack = {}
+    for _, row in ipairs(draft.rig or {}) do
+        local copied = copyRow(row)
+        copied.slot = nextSlot
+        nextSlot = nextSlot + 1
+        crate.items[#crate.items + 1] = copied
+    end
+    draft.rig = {}
     for _, p in pairs(draft.pouches or {}) do
         if p.location == "backpack" then
             p.location = "crate"
@@ -155,7 +164,8 @@ local function fileRowInto(draft, row, containers, preferredSlot)
     local item = row.item
     local isBackpackItem = NHBackpacks and NHBackpacks.types[item.kind] ~= nil
     for _, dest in ipairs(containers) do
-        if not (dest == "backpack" and isBackpackItem) then
+        local rigBlocked = dest == "rig" and not (NHRigPockets and NHRigPockets.accepts(item.kind))
+        if not (dest == "backpack" and isBackpackItem) and not rigBlocked then
             -- 1) Try stacking cards or stackable consumables/packs
             if item.kind == "summon_card" then
                 local slot, idx = NHCompanions.cardSlot(draft, dest, preferredSlot, item, item.count or 1)
@@ -251,10 +261,10 @@ function D.lootAll(draft, crateId)
             end
         end
     end
-    -- 4) Move crate items into backpack -> safe
+    -- 4) Move crate items into backpack -> rig (for consumables/tools) -> safe
     local remaining = {}
     for _, row in ipairs(crate.items or {}) do
-        local ok = fileRowInto(draft, row, {"backpack", "safe"})
+        local ok = fileRowInto(draft, row, {"backpack", "rig", "safe"})
         if ok then moved = moved + 1
         else remaining[#remaining + 1] = row end
     end
@@ -319,7 +329,7 @@ function D.takeOne(draft, crateId, entryType, key, dest, preferredSlot)
             if row.id == key then idx = i; break end
         end
         if not idx then return false, false end
-        local targets = (dest == "safe" or dest == "backpack") and {dest} or {"backpack", "safe"}
+        local targets = (dest == "safe" or dest == "backpack" or dest == "rig") and {dest} or {"backpack", "rig", "safe"}
         ok = fileRowInto(draft, crate.items[idx], targets, preferredSlot)
         if ok then table.remove(crate.items, idx) end
     elseif entryType == "material" then
@@ -393,6 +403,20 @@ function D.validate(s, whole, validateItem, validDose)
             validateItem(row.item)
             assert(row.item.kind ~= "pouch" and not NHBackpacks.types[row.item.kind]
                 and whole(slot) and slot >= 1 and slot <= cap and not seen[slot], "Invalid backpack slot")
+            seen[slot] = true
+        end
+    end
+    if s.rig ~= nil then
+        assert(type(s.rig) == "table", "Invalid rig quick-slot storage")
+        local cap = NHRigPockets and NHRigPockets.capacity(s) or 2
+        local seen = {}
+        for _, row in ipairs(s.rig) do
+            local slot = row.slot or 1
+            if row.item.kind == "summon_card" then assert(NHCompanions.validCard(row.item), "Invalid summon card") end
+            if row.item.kind == "dose" then assert(validDose(row.item.remaining or NHStore.doseDurability, row.item.count or 1, row.item.subtype), "Invalid rig injector") end
+            validateItem(row.item)
+            assert(NHRigPockets and NHRigPockets.accepts(row.item.kind)
+                and whole(slot) and slot >= 1 and slot <= cap and not seen[slot], "Invalid rig quick-slot")
             seen[slot] = true
         end
     end

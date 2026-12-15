@@ -361,7 +361,7 @@ print("Graded supplies, independent card rolls and payout rollback passed.")
 settings,flags={},{}
 local old=assert(NHStore.load())
 NHStore.newRun(old)
-old.medicalStacks,old.fiveDoseUses=nil,nil
+old.medicalStacks,old.fiveDoseUses,old.durabilityPctV1=nil,nil,nil
 old.warehouse={{id=old.nextItemId,slot=1,item={kind="bandage",count=4}},
     {id=old.nextItemId+1,slot=2,item={kind="dose",subtype="haste",remaining=3,count=1}}}
 old.nextItemId=old.nextItemId+2
@@ -370,10 +370,10 @@ old.issuedDoses={sample={remaining=3,subtype="frost",x=1,y=2}}
 old.order={id=1,recipe="medical",required=300,progress=2,output={slot=3,item={kind="medkit",remaining=3}}}
 assert(NHStore.commit(old))
 old=assert(NHStore.load())
-assert(old.warehouse[1].item.remaining==4 and old.warehouse[1].item.count==1 and old.warehouse[2].item.remaining==5)
-assert(old.pouches[old.starterPouchId].cells[1].remaining==5 and old.pouches[old.starterPouchId].cells[2].remaining==2)
-assert(old.issuedDoses.sample.remaining==5 and old.order.output.item.remaining==3)
-assert(NHStore.commit(old) and NHStore.load().warehouse[1].item.remaining==4)
+assert(old.warehouse[1].item.remaining==50 and old.warehouse[1].item.count==1 and old.warehouse[2].item.remaining==100)
+assert(old.pouches[old.starterPouchId].cells[1].remaining==100 and old.pouches[old.starterPouchId].cells[2].remaining==40)
+assert(old.issuedDoses.sample.remaining==100 and old.order.output.item.remaining==38)
+assert(NHStore.commit(old) and NHStore.load().warehouse[1].item.remaining==50)
 
 for _,kind in ipairs({"bandage","medkit","tactical_medkit","advanced_medkit","field_surgery_kit","tactical_surgery_kit","advanced_surgery_kit"}) do
     local cap=NHMedkits.capacity(kind)

@@ -9,7 +9,7 @@ for _,food in ipairs(dofile("mods/noita_hideout/files/cooking.lua")) do foods[fo
 function M.supports(kind)
     local red=NHRedRelics and NHRedRelics.types[kind]
     return (red and not red.katana) or (NHVitalPickups and NHVitalPickups.types[kind]~=nil) or (NHShields and NHShields.supply(kind)~=nil) or bags.types[kind]~=nil or foods[kind] or kind=="bandage" or kind=="dose" or kind=="summon_card" or equipment.links[kind]~=nil
-        or NHMedkits.types[kind]~=nil or NHSurgeryKits.types[kind]~=nil or NHThrowables.types[kind]~=nil
+        or NHMedkits.types[kind]~=nil or NHSurgeryKits.types[kind]~=nil or NHThrowables.types[kind]~=nil or (NHTurrets and NHTurrets.types[kind]~=nil)
 end
 
 local function maxUses(kind,species)
@@ -24,7 +24,7 @@ end
 local function location(state,player,ref)
     if not state or state.runSerial<=state.closedThrough or type(ref)~="table" or not M.supports(ref.kind) then return end
     local item,cells,index,pouch,wallet
-    if ref.container=="warehouse" or ref.container=="safe" or ref.container=="backpack" then
+    if ref.container=="warehouse" or ref.container=="safe" or ref.container=="backpack" or ref.container=="rig" then
         if not ref.slot or not ref.storedId then return end
         index=NHStore.slotIndex(state,ref.container,ref.slot,ref.kind)
         local row=index and state[ref.container][index]
@@ -90,12 +90,13 @@ local function mergeUntouched(state,ref,item,sourceIndex,cells,cellCapacity,quan
     return false
 end
 
-function M.spend(draft,player,ref)
+function M.spend(draft,player,ref,costOverride)
     local item,index,cells,pouch,wallet=location(draft,player,ref)
     if not item then return nil,"Inventory slot changed." end
     local count=item.count or 1
     local remaining=equipment.linkUses(item.kind,item.remaining) or item.remaining or maxUses(item.kind,item.species) or 1
     local source=cells and cells[index] or item
+    local spendAmt=math.max(1,math.floor(tonumber(costOverride) or 1))
     if NHRedRelics and NHRedRelics.types[item.kind] then
         if not NHRedRelics.valid(item) or remaining<=0 then return nil,"Collectible exhausted." end
         item.remaining=remaining-1
@@ -103,13 +104,13 @@ function M.spend(draft,player,ref)
         if not NHVitalPickups.valid(item) then return nil,"Item unavailable." end
         table.remove(draft[ref.container],index)
     elseif NHMedkits.capacity(item.kind) then
-        local left=NHMedkits.charges(item)-1
+        local left=NHMedkits.charges(item)-spendAmt
         if left>0 then NHMedkits.unpack(item,left)
         elseif ref.container=="gear" then draft[NHShields.field(ref.kind)]=nil
         else table.remove(draft[ref.container],index) end
     elseif foods[item.kind] and NHFoods.bites(item)>1 then
         NHFoods.setBites(item,NHFoods.bites(item)-1)
-    elseif count>1 and remaining>1 then
+    elseif count>1 and remaining>spendAmt then
         -- Only full syringes and summon cards can stack. Keep the untouched
         -- units in place and put the worn one in the same container.
         local slot,capacity
@@ -121,22 +122,22 @@ function M.spend(draft,player,ref)
         end
         if not slot or (not cells and draft.nextItemId>=NHStore.maxResourceAmount) then
             if mergeUntouched(draft,ref,item,index,cells,capacity,count-1) then
-                source.count,source.remaining=1,remaining-1
+                source.count,source.remaining=1,remaining-spendAmt
                 return true
             end
             return nil,slot and "Item ID limit reached." or "Need a free slot for the used item."
         end
         local worn={}
         for k,v in pairs(source) do worn[k]=v end
-        worn.count,worn.remaining=1,remaining-1
+        worn.count,worn.remaining=1,remaining-spendAmt
         source.count=count-1
         if cells then cells[slot]=worn
         else
             table.insert(draft[ref.container],{id=draft.nextItemId,slot=slot,item=worn})
             draft.nextItemId=draft.nextItemId+1
         end
-    elseif remaining>1 then
-        source.remaining=remaining-1
+    elseif remaining>spendAmt then
+        source.remaining=remaining-spendAmt
     elseif count>1 then
         source.count=count-1
     elseif ref.container=="gear" then

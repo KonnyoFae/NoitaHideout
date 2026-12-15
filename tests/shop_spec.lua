@@ -51,7 +51,7 @@ for name,price in pairs({water=5,sand=10,oil=10,slime=15}) do
 end
 assert(goods.medkit.price==50 and goods.injector.price==80)
 assert(buy("medkit"))
-assert(s.warehouse[1].item.kind=="medkit" and s.warehouse[1].item.remaining==8)
+assert(s.warehouse[1].item.kind=="medkit" and s.warehouse[1].item.remaining==100)
 s.warehouse[1].item.remaining=1
 assert(buy("medkit") and s.warehouse[1].item.count==2 and s.warehouse[1].item.remaining==1)
 assert(buy("injector"))
@@ -207,11 +207,11 @@ do
         table.insert(t.warehouse,row)
         return row
     end
-    local row=add("medkit",3,4)
+    local row=add("medkit",3,50)
     assert(trade.quote(row.item).allGold==62 and trade.quote(row.item).oneGold==12)
     local before=t.bankGold
-    assert(use(row,"sell") and row.item.count==2 and row.item.remaining==8)
-    assert(not trade.apply(t,{kind="medkit",slot=1,id=row.id,count=3,remaining=4,quantity=3,mode="sell"}))
+    assert(use(row,"sell") and row.item.count==2 and row.item.remaining==100)
+    assert(not trade.apply(t,{kind="medkit",slot=1,id=row.id,count=3,remaining=50,quantity=3,mode="sell"}))
     assert(use(row,"sell",true) and t.bankGold==before+62)
     assert(trade.quote({kind="fire_grenade",count=8}).allGold==8*trade.quote({kind="fire_grenade",count=1}).oneGold)
     assert(trade.quote({kind="cake",remaining=1,count=2}).oneGold<trade.quote({kind="cake"}).oneGold)

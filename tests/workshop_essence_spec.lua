@@ -12,7 +12,7 @@ for _,entry in ipairs(NHStore.recipes) do
 end
 local recipe=assert(recipes.medical)
 assert(recipe.category=="medical" and recipe.facility=="medical" and recipe.resources.mat_bioactive==12 and recipe.resources.mat_resin==8 and #recipe.inputs==0)
-assert(recipe.item.kind=="medkit" and recipe.item.remaining==8 and recipe.item.count==4)
+assert(recipe.item.kind=="medkit" and recipe.item.remaining==100 and recipe.item.count==4)
 assert(not recipes.medkit_essence)
 local healingCost={medkit=0}
 for _,kind in ipairs({"tactical_medkit","advanced_medkit","field_surgery_kit","tactical_surgery_kit","advanced_surgery_kit"}) do
@@ -68,7 +68,7 @@ local function deliver()
     assert(not NHStore.advanceProduction(s,request))
 end
 deliver()
-assert(#s.warehouse==1 and s.warehouse[1].item.kind=="medkit" and s.warehouse[1].item.remaining==8)
+assert(#s.warehouse==1 and s.warehouse[1].item.kind=="medkit" and s.warehouse[1].item.remaining==100)
 
 -- A prepaid 0.20.0 order already contains its output and reserved slot.
 -- Loading it in the new version must deliver exactly once without another charge.
@@ -93,18 +93,26 @@ for _,typeId in ipairs(NHInjectors.order) do
     local d=NHInjectors.get(typeId)
     local entry=recipes[typeId=="fire" and "injector" or "injector_"..typeId]
     assert(entry.item.subtype==typeId and entry.category=="medical" and entry.facility=="injector")
-    assert(entry.resources.active_herb==2 and entry.resources[d.essence]==d.cost and #entry.inputs==0)
+    local needHerb=d.tier>=3 and 3 or 2
+    assert(entry.facilityLevel==d.tier and entry.resources.active_herb==needHerb and entry.resources[d.essence]==d.cost and #entry.inputs==0)
     local original=s.resources[d.essence] or 0
     s.resources[d.essence]=d.cost+original
-    s.resources.active_herb=1
-    s.levels.injector=1
+    for k,v in pairs(d.extraRes or {}) do s.resources[k]=(s.resources[k] or 0)+v end
+    s.resources.active_herb=needHerb-1
+    if d.tier>1 then
+        s.levels.injector=d.tier-1
+        s.resources.active_herb=needHerb
+        assert(not NHStore.startOrder(s,entry.id),"Tier "..d.tier.." injector must require Injector Station Lv"..d.tier)
+        s.resources.active_herb=needHerb-1
+    end
+    s.levels.injector=d.tier
     assert(not NHStore.startOrder(s,entry.id) and s.resources[d.essence]==d.cost+original)
-    s.resources.active_herb=2
+    s.resources.active_herb=needHerb
     assert(NHStore.startOrder(s,entry.id) and not s.resources.active_herb)
     assert((s.resources[d.essence] or 0)==original)
     deliver()
     local item=s.warehouse[#s.warehouse].item
-    assert(item.kind=="dose" and item.subtype==typeId and item.remaining==5 and item.count==1)
+    assert(item.kind=="dose" and item.subtype==typeId and item.remaining==100 and item.count==1)
 end
 for _,example in ipairs({
     {id="grenade_essence",base="grenade",category="weapons",key="essence_high_energy",cost=4,kind="magic_tube"},

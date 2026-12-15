@@ -19,8 +19,18 @@ define("warehouse_collection","inventory","藏品库","Collection storage",4,sto
 define("warehouse_materials","inventory","物料库","Material storage",4,{{"sand",250},{"slime",100}},{category="materials"})
 define("medical","workshop","医疗工位","Medical station",1,{{"water",250},{"slime",100}},
     {effect={"制造医疗物品","Craft medical supplies"}})
-define("injector","workshop","针剂工位","Injector station",1,{{"water",250},{"oil",100}},
-    {effect={"制造针剂","Craft injectors"}})
+define("injector","workshop","针剂工位","Injector station",3,nil,{
+    tierCosts={
+        {{"water",250},{"oil",100}},
+        {{"water",350},{"oil",200},{"slime",150},{"mat_bioactive",25},{"mat_ceramic",20},{"mat_resin",20}},
+        {{"water",450},{"oil",300},{"slime",250},{"mat_bioactive",40},{"mat_metaceramic",3},{"arcane_scrap",4},{"container_scrap",4}},
+    },
+    tierEffects={
+        {"一阶战术激活剂（急救、止血再生、迅捷、推进超载）与针剂包","Tier I injectors (adrenaline, hemostatic, sprint, thruster) and injector pouch"},
+        {"二阶复合激活剂（元素隔绝、生化净化、硬化镇痛、战地感知、光学迷彩、铁身躯）","Tier II composite injectors (elemental, bio-purge, analgesic, perception, camo, iron flesh)"},
+        {"三阶终极激活剂（细胞过载、狂战药剂、绝境圣盾、不灭复苏血清）","Tier III elite injectors (cellular overdrive, warlord, last-stand aegis, immortal revival)"},
+    },
+})
 define("grenade","workshop","武器工位","Weapon station",3,nil,{
     tierCosts={
         {{"gunpowder",150},{"oil",100}},

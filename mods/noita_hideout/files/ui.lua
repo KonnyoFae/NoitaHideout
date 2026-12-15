@@ -212,7 +212,7 @@ local revealSafe
 local loading
 local transfer_slot
 function NHUI.showTransfer(container,kind,slot)
-    if container=="gear" or container=="backpack" then
+    if container=="gear" or container=="backpack" or container=="rig" then
         secure_folded=false
     elseif container=="safe" then
         secure_folded=false
@@ -235,7 +235,7 @@ local function compact(n)
 end
 local function storage_key(key)
     if key=="valuable" then return "safe" end
-    if key=="backpack" or key=="warehouse" or key=="docks" then return key end
+    if key=="backpack" or key=="rig" or key=="warehouse" or key=="docks" then return key end
 end
 
 local function slot_at(layout,x,y)
@@ -253,7 +253,7 @@ local function use_source(slot)
     if slot.key=="native" and slot.entity then
         source.container,source.entity,source.parent="native",slot.entity,slot.parent
         source.lane,source.xslot,source.yslot=slot.lane,slot.xslot,slot.yslot
-    elseif (slot.key=="warehouse" or slot.key=="valuable" or slot.key=="backpack") and slot.entity then
+    elseif (slot.key=="warehouse" or slot.key=="valuable" or slot.key=="backpack" or slot.key=="rig") and slot.entity then
         source.container,source.slot,source.storedId=storage_key(slot.key),slot.safeSlot,slot.entity
         if slot.key=="warehouse" and (NHRedRelics.types[slot.kind] or (NHVitalPickups and NHVitalPickups.types[slot.kind])) and NHUI.shiftDown() then source.preview=true end
     elseif slot.key=="gear" and (NHShields.supply(slot.kind) or NHEquipment.links[slot.kind]) and slot.entity then
@@ -297,7 +297,7 @@ end
 
 local function quick_source(slot)
     return slot and not slot.dismantle and slot.entity and slot.kind and slot.kind~="other"
-        and (slot.key=="native" or slot.key=="valuable" or slot.key=="backpack" or slot.key=="warehouse" or slot.key=="docks" or slot.key=="gear")
+        and (slot.key=="native" or slot.key=="valuable" or slot.key=="backpack" or slot.key=="rig" or slot.key=="warehouse" or slot.key=="docks" or slot.key=="gear")
 end
 
 local function quick_check_pending(category,model)
@@ -537,15 +537,17 @@ local function item_details(slot,model,tr)
     end
     local surgery=NHSurgeryKits.types[slot.kind]
     if surgery then
-        return {slot.name,tr("清除负面状态","Clears harmful conditions"),
-            string.format(tr("恢复最大生命的 %d%%","Restores %d%% of maximum HP"),surgery.healPercent),
-            string.format(tr("用时 %d 秒，受伤时仍可继续","Takes %d s, even while taking damage."),surgery.castFrames/60),
-            tr("剩余次数 ","Uses left ")..(slot.remaining or surgery.uses).."/"..surgery.uses.."  ×"..(slot.count or 1)}
+        return {slot.name..((slot.count or 1)>1 and " ×"..slot.count or ""),
+            string.format(tr("当前耐久 %d%% · 按缺血比例动态耗耐","Durability %d%% · Proportional cost"),slot.remaining or surgery.uses),
+            string.format(tr("清全异常 · 单次最高恢复 %d%% 生命","Cleanses debuffs · Up to %d%% HP"),surgery.healPercent),
+            string.format(tr("基础用时 %g 秒（受伤不中断） · 术后稳定 %d 秒","Base %g s (uninterruptible) · %d s post-op ward"),surgery.castFrames/60,surgery.afterSeconds or 20)}
     end
     local kit=NHMedkits.types[slot.kind]
     if kit then
-        local healing=string.format(tr("用时 %g 秒，恢复最大生命的 %d%%","After %g s, restores %d%% of max HP"),kit.castFrames/60,kit.healPercent)
-        return {(slot.name or kit.zh)..((slot.count or 1)>1 and " ×"..slot.count or ""),tr("剩余次数 ","Uses left ")..(slot.remaining or kit.uses).."/"..kit.uses,healing}
+        return {(slot.name or kit.zh)..((slot.count or 1)>1 and " ×"..slot.count or ""),
+            string.format(tr("当前耐久 %d%% · 按缺血比例动态耗耐","Durability %d%% · Proportional cost"),slot.remaining or kit.uses),
+            string.format(tr("基础用时 %g 秒 · 单次最高 %d%% · 康复 %d 秒（减伤 %d%%）","Base %g s · Up to %d%% HP · %d s recovery (%d%% DR)"),
+                kit.castFrames/60,kit.healPercent,kit.afterSeconds or 15,kit.afterDR or 5)}
     end
     if slot.kind=="summon_card" then
         local species=NHCompanions.cardDefinition(slot.species)
@@ -589,8 +591,13 @@ local function item_details(slot,model,tr)
     end
     if slot.kind=="dose" then
         local d=NHInjectors.get(slot.subtype)
-        return {tr(d.zh,d.en),tr("耐久 ","Durability ")..(slot.remaining or model.maxUses).."/"..model.maxUses
-            ..tr("   数量 ","   Count ")..(slot.count or 1),tr(d.zhEffect,d.enEffect)}
+        local rem=slot.remaining or model.maxUses
+        local costHint=d.durabilityCost and string.format(tr("基础单次耗耐 %d%% · 耗时 %g 秒","Base cost %d%% · Cast %g s"),d.durabilityCost,(d.castFrames or 42)/60) or ""
+        local lines={tr(d.zh,d.en),
+            string.format(tr("当前耐久 %d%%   数量 %d","Durability %d%%   Count %d"),rem,slot.count or 1),
+            tr(d.zhEffect,d.enEffect)}
+        if costHint~="" then lines[#lines+1]=costHint end
+        return lines
     end
     local throwable=NHThrowables.types[slot.kind]
     if throwable then
@@ -1871,10 +1878,20 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
 end
 
 local function draw_surgery(cast,tr,x,y,width,scale)
-    local format=NHFirearms.packs[cast.kind] and tr("补弹中  %.1f 秒","Resupply  %.1f s") or NHShields.chargers[cast.kind] and tr("充能中  %.1f 秒","Charging  %.1f s")
-        or NHMedkits.types[cast.kind] and tr("治疗中  %.1f 秒","Treating  %.1f s") or tr("手术中  %.1f 秒","Surgery  %.1f s")
+    local isDose=cast.kind=="dose"
+    local d=isDose and NHInjectors.get(cast.subtype) or nil
+    local format=isDose and (d and (tr(d.zh,d.en).." %.1fs") or tr("注射中 %.1f 秒","Injecting %.1f s"))
+        or NHFirearms.packs[cast.kind] and tr("补弹中  %.1f 秒","Resupply  %.1f s")
+        or NHShields.chargers[cast.kind] and tr("充能中  %.1f 秒","Charging  %.1f s")
+        or NHMedkits.types[cast.kind] and tr("治疗中  %.1f 秒","Treating  %.1f s")
+        or tr("手术中  %.1f 秒","Surgery  %.1f s")
     local caption=string.format(format,math.ceil((cast.total-cast.elapsed)/6)/10)
     local factor=math.min(scale,width/GuiGetTextDimensions(gui,caption))
+    local barCol=isDose and (d and d.color or {0.32,0.92,1.0})
+        or NHSurgeryKits.types[cast.kind] and {0.26,0.90,0.95}
+        or NHFirearms.packs[cast.kind] and gold
+        or NHShields.chargers[cast.kind] and {0.34,0.80,1.0}
+        or (cast.kind=="bandage" and white or green)
     tint(white)
     GuiText(gui,x,y,caption,factor)
     local pixel="data/ui_gfx/1px_white.png"
@@ -1882,7 +1899,7 @@ local function draw_surgery(cast,tr,x,y,width,scale)
     GuiImage(gui,5031,x,y+12*scale,pixel,0.4,width,2*scale)
     if cast.elapsed>0 then
         GuiZSetForNextWidget(gui,-81)
-        tint(green)
+        tint(barCol)
         GuiImage(gui,5032,x,y+12*scale,pixel,1,width*cast.elapsed/cast.total,2*scale)
     end
 end
@@ -2348,11 +2365,12 @@ function NHUI._drawMasteryBoard(ctx)
         primary = dmz.colors.accentCyan,
         versatile = dmz.colors.accentGreen,
         special = dmz.colors.accentGold,
+        survival = { 0.30, 0.92, 0.72 },
     }
 
     local y = body + 1
     if ctx.visibleDetail(y, 10) then
-        local hdr = tr("12 类武器与战术熟练度（悬停看明细）", "12 Weapon & Tactical Masteries (hover for details)")
+        local hdr = tr("14 类武器与生存熟练度（悬停看明细）", "14 Weapon & Survival Masteries (hover for details)")
         local fitted = fit(hdr, (width - 10) * scale, scale)
         tint(muted)
         GuiText(gui, left + padX * scale, top + y * scale, fitted, scale)
@@ -2759,7 +2777,7 @@ end
 
 -- DMZ Searchable Container Panel with MW4 sequential rarity-scaled reveal animation.
 -- Docks cleanly immediately left of the Tactical Panel (zero overlap with vanilla wand editor).
-function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, my, rawMx, rawMy, fresh, source, dispatch, spriteFn, cornerFn, usesFn, detailsFn)
+function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, my, rawMx, rawMy, fresh, source, dispatch, spriteFn, cornerFn, usesFn, detailsFn, popupBounds)
     local lc = model.nearLoot
     if not lc or not lc.slots then return nil end
     local qw, qh = 20, 20
@@ -2773,6 +2791,14 @@ function NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, m
     else
         cX = math.max(4, ox - (cW + 5) * scale)
         cY = oy + math.max(0, (ph - cH) * 0.15) * scale
+        if popupBounds then
+            local below = popupBounds.y + popupBounds.h + 4 * scale
+            if below + cH * scale <= sh - 4 then
+                cY = below
+            else
+                cY = math.max(4, popupBounds.y - (cH + 4) * scale)
+            end
+        end
     end
     local accent = lc.accent or dmz.colors.accentCyan
     dmz.panel(gui, 7500, cX, cY, cW * scale, cH * scale, 0.88, accent, -85)
@@ -3173,6 +3199,45 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         end
         curY = curY + safeBoxH + 3
 
+        if model.gear and not model.surgery then
+            local rigCap = model.rigCapacity or 2
+            local rigUsed = 0
+            for _, v in pairs(model.rig_loot or {}) do if v and v.kind then rigUsed = rigUsed + 1 end end
+            local wKey = model.quickWheelKeyName or "G"
+            local rigTag = model.rigPopup
+                and tr(("[快捷 %d/%d]"):format(rigUsed, rigCap), ("[Quick %d/%d]"):format(rigUsed, rigCap))
+                or tr(("快捷 %d/%d"):format(rigUsed, rigCap), ("Quick %d/%d"):format(rigUsed, rigCap))
+            local btnScale = 0.80 * scale
+            local btnW, btnH = GuiGetTextDimensions(gui, rigTag, btnScale)
+            local btnX = ox + (pw - 5) * scale - btnW
+            local btnY = oy + 1.5 * scale
+            local overRigBtn = mx >= btnX - 2 and mx <= btnX + btnW + 2 and my >= btnY - 1 and my <= btnY + btnH + 2
+            GuiZSetForNextWidget(gui, -81)
+            if model.rigPopup then
+                GuiColorSetForNextWidget(gui, 0.34, 0.96, 0.68, 1)
+            elseif rigUsed > 0 or overRigBtn then
+                tint(green)
+            else
+                tint(muted)
+            end
+            if GuiButton(gui, 40, btnX, btnY, rigTag, btnScale) and not drag then
+                dispatch(model.rigPopup and "close_container" or "open_container", {kind = "rig"})
+                return
+            end
+            if overRigBtn and drag and not model.rigPopup and NHRigPockets and NHRigPockets.accepts(drag.source.kind) then
+                dispatch("open_container", {kind = "rig"})
+                return
+            end
+            if overRigBtn and not drag then
+                reservedHoverTip = {
+                    tr(("弹挂快捷栏 (%d/%d)"):format(rigUsed, rigCap), ("Quick pockets (%d/%d)"):format(rigUsed, rigCap)),
+                    tr(("绑定 [%s] 中央快捷轮盘 · 装备 1~3 级弹挂扩容至 4/6/8 格"):format(wKey),
+                        ("Bound to [%s] Quick Wheel | Lv1-3 Ammo Rig expands to 4/6/8"):format(wKey)),
+                    tr("左键展开/关闭弹窗 · 拖拽消耗品至此自动展开", "Click to toggle popup | Drag consumable here to auto-open"),
+                }
+            end
+        end
+
         if model.gear then
             -- 3) Bottommost: 3 flat weapon bays (Left, 61x43) + 2x3 tactical gear grid (Right, 64x43)
             local gearColGap = 2
@@ -3217,6 +3282,15 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 local entry = slot(node.col, ny, "gear", v.kind, v.name or tr(node.titleZh, node.titleEn), v.icon, v.id, ox, oy, nx)
                 entry.safeSlot, entry.view, entry.count, entry.remaining = node.safeSlot, v, v.count, v.remaining
                 entry.watermark = shortText
+                if node.safeSlot == 3 then
+                    local wKey = model.quickWheelKeyName or "G"
+                    entry.emptyTip = {
+                        tr("弹挂槽 · 绑定快捷栏", "Ammo rig bay | Quick pockets"),
+                        tr("左键点击打开 2 格基础快捷栏弹窗，装备 1~3 级弹挂后扩至 4/6/8 格并扩容备弹。",
+                            "Click to open 2-slot quick pockets; Lv1-3 Ammo Rigs expand to 4/6/8 slots + ammo reserve."),
+                        tr(("按住 [%s] 唤出屏幕中央快捷轮盘"):format(wKey), ("Hold [%s] for center Quick Wheel"):format(wKey)),
+                    }
+                end
             end
 
             -- Left: 3 stacked flat horizontal weapon bays (61x13 each, 2px gap -> 43px exact match!)
@@ -3280,12 +3354,13 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         local pY = standalone and oy or popupYAbs
         local pW = standalone and pw or popupW
         if not standalone then
-            dmz.panel(gui,37,pX,pY,pW*scale,popupHeight*scale,0.88,dmz.colors.accentCyan,-85)
+            local pAccent = model.rigPopup and {0.26, 0.84, 0.60} or dmz.colors.accentCyan
+            dmz.panel(gui,37,pX,pY,pW*scale,popupHeight*scale,0.88,pAccent,-85)
             popupPanelBox={x=pX,y=pY,w=pW*scale,h=popupHeight*scale,slot={key="panel"}}
         end
         GuiZSetForNextWidget(gui,-86)
         local pTitle = fit(model.pouchName,(pW-43)*scale,scale)
-        tint(white)
+        if model.rigPopup then GuiColorSetForNextWidget(gui,0.34,0.96,0.68,1) else tint(white) end
         GuiText(gui,pX+8*scale,pY+5*scale,pTitle,scale)
         GuiZSetForNextWidget(gui,-86)
         if GuiButton(gui,38,pX+(pW-34)*scale,pY+5*scale,tr("关闭","Close"),scale) then
@@ -3298,7 +3373,12 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             local rowY=23+math.floor((i-1)/4)*qh
             local cell=model.cells[i]
             local v
-            if model.gunId then
+            if model.rigPopup then
+                local data = cell or {}
+                v=slot(col,rowY,"rig",data.kind,data.name or tr("快捷槽","Quick slot"),data.icon,data.id,pX,pY)
+                v.safeSlot,v.dockSlot,v.view=i,data.dockSlot,data
+                v.remaining,v.count,v.subtype,v.species=data.remaining,data.count,data.subtype,data.species
+            elseif model.gunId then
                 local title=i==1 and tr("命中","Impact") or tr("弹道","Flight")
                 v=slot(col,rowY,"gun_socket",cell and "spell",cell and tr(cell.zh,cell.en) or title,cell and cell.icon,cell and cell.id,pX,pY)
                 v.gunId=model.gunId
@@ -3317,7 +3397,18 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
             v.popupSlot=not standalone
             v.cell,v.pouchId,v.walletId=i,model.pouchId,model.walletId
-            if cell then v.remaining,v.count,v.subtype,v.species=cell.remaining,cell.count,cell.subtype,cell.species end
+            if cell and not model.rigPopup then v.remaining,v.count,v.subtype,v.species=cell.remaining,cell.count,cell.subtype,cell.species end
+        end
+        if model.rigPopup then
+            local wKey = model.quickWheelKeyName or "G"
+            local cap = model.pouchCapacity or 2
+            local foot = cap < 8
+                and tr(("[%s]轮盘 · 装弹挂扩至4/6/8格"):format(wKey), ("[%s]Wheel | Rig: 4/6/8"):format(wKey))
+                or tr(("[%s]中央快捷轮盘 · 满容8格"):format(wKey), ("[%s]Quick Wheel | 8 slots"):format(wKey))
+            local fScale = math.min(0.72 * scale, (pW - 14) * scale / math.max(1, GuiGetTextDimensions(gui, foot)))
+            GuiZSetForNextWidget(gui, -86)
+            tint(muted)
+            GuiText(gui, pX + 8 * scale, pY + (popupHeight - 13) * scale, foot, fScale)
         end
     end
 
@@ -3383,9 +3474,9 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             if src.key=="gear" then warehouse_tab=NHStore.category(src.kind)
             elseif src.key=="gun_socket" then warehouse_tab="spell"
             elseif src.key=="dose" then warehouse_tab="supplies"
-            elseif src.key=="card_cell" or ((src.key=="valuable" or src.key=="backpack") and NHStore.category(src.kind)=="collection") then warehouse_tab="collection"
-            elseif (src.key=="valuable" or src.key=="backpack" or src.key=="relic_cell") and NHStore.category(src.kind)=="equipment" then warehouse_tab="equipment"
-            elseif (src.key=="valuable" or src.key=="backpack") and NHFirearms.items[src.kind] then warehouse_tab=NHStore.category(src.kind)
+            elseif src.key=="card_cell" or ((src.key=="valuable" or src.key=="backpack" or src.key=="rig") and NHStore.category(src.kind)=="collection") then warehouse_tab="collection"
+            elseif (src.key=="valuable" or src.key=="backpack" or src.key=="rig" or src.key=="relic_cell") and NHStore.category(src.kind)=="equipment" then warehouse_tab="equipment"
+            elseif (src.key=="valuable" or src.key=="backpack" or src.key=="rig") and NHFirearms.items[src.kind] then warehouse_tab=NHStore.category(src.kind)
             elseif src.key=="native" and src.kind~="other" and (warehouse_tab~="materials" or src.kind~="potion") then
                 warehouse_tab=NHStore.category(src.kind)
             end
@@ -3604,7 +3695,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
 
     local slotBoxes={}
     local popupBoxes={}
-    local directBox, directClicked
+    local directBox
     local cursorInPopup = popupBounds and mx >= popupBounds.x and mx < popupBounds.x + popupBounds.w
         and my >= popupBounds.y and my < popupBounds.y + popupBounds.h
     for i,v in ipairs(slots) do
@@ -3617,7 +3708,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         else
             GuiImage(gui, 1000+i, v.x, v.y, dmz.slotSprite, 0.92, scale)
         end
-        local isHov, bx, by, bw, bh, isClicked = dragEngine.probePrevious(gui, v.x, v.y, cellW, cellH, mx, my, rawMx, rawMy)
+        local isHov, bx, by, bw, bh = dragEngine.probePrevious(gui, v.x, v.y, cellW, cellH, mx, my, rawMx, rawMy)
         local occluded = cursorInPopup and not v.popupSlot
         local box = {
             x=bx, y=by, w=bw, h=bh,
@@ -3632,7 +3723,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         end
         if not occluded then
             slotBoxes[#slotBoxes+1] = box
-            if isHov then directBox, directClicked = box, isClicked end
+            if isHov then directBox = box end
         end
     end
     if popupPanelBox then boxes[#boxes+1] = popupPanelBox end
@@ -3656,7 +3747,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
     end
     last_inventory_layout=boxes
 
-    if drag and (model.revision~=drag.revision or model.pouchId~=drag.pouchId or model.walletId~=drag.walletId or model.chainId~=drag.chainId or model.gunId~=drag.gunId) then drag=nil end
+    if drag and (model.revision~=drag.revision or model.pouchId~=drag.pouchId or model.walletId~=drag.walletId or model.chainId~=drag.chainId or model.gunId~=drag.gunId or (drag.source and drag.source.key=="rig" and not model.rigPopup)) then drag=nil end
     -- Right-click immediately cancels an active drag (Tarkov / Delta Force safety escape).
     if drag and InputIsMouseButtonJustDown(2) then drag=nil end
 
@@ -3725,8 +3816,11 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
         end
     elseif not fresh and not drag and model.mode=="case" and NHUI.shiftDown() and quick_source(hovered)
-        and hovered.key~="native" and (InputIsMouseButtonJustDown(1) or directClicked) and not model.quickHandled then
+        and hovered.key~="native" and InputIsMouseButtonJustDown(1) and not model.quickHandled then
         dispatch("quick_transfer", hovered)
+    elseif not fresh and not drag and model.mode=="case" and InputIsMouseButtonJustDown(1)
+        and hovered and hovered.key=="gear" and hovered.safeSlot==3 and not hovered.kind then
+        dispatch(model.rigPopup and "close_container" or "open_container", {kind="rig"})
     elseif not fresh and InputIsMouseButtonJustDown(1) and hovered and hovered.kind and hovered.kind~="reserved"
         and not (model.mode=="case" and NHUI.shiftDown() and quick_source(hovered)) then
         drag={source=hovered,gunId=model.gunId,revision=model.revision,pouchId=model.pouchId,walletId=model.walletId,chainId=model.chainId,x=mx,y=my}
@@ -3738,13 +3832,18 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
         if not source or not target then return end
         if target.key=="backpack" and backpacks.types[source.kind] then return end
         if source.key=="backpack" and target.key~="backpack" and target.kind and backpacks.types[target.kind] then return end
+        if target.key=="rig" and not (NHRigPockets and NHRigPockets.accepts(source.kind)) then return end
+        if source.key=="rig" and target.key~="rig" and target.kind and not (NHRigPockets and NHRigPockets.accepts(target.kind)) then return end
+        if source.key=="gear" and source.safeSlot==3 and target.key=="gear" and target.safeSlot==3 and not drag.moved then
+            return "open_container", {kind="rig"}
+        end
         if (source.kind=="pouch" or source.kind=="card_wallet" or (source.kind=="relic_chain" and source.key=="valuable") or ((storage_key(source.key) or source.key=="gear") and NHFirearms.modes.guns[source.kind])) and source.key==target.key and source.entity==target.entity
             and source.safeSlot==target.safeSlot and not drag.moved then
             return "open_container",source,source.safeSlot
         end
-        local from_store=source.key=="valuable" or source.key=="backpack" or source.key=="warehouse"
-        local to_store=target.key=="valuable" or target.key=="backpack" or target.key=="warehouse"
-        local free_grid=target.key=="valuable" or target.key=="backpack"
+        local from_store=source.key=="valuable" or source.key=="backpack" or source.key=="rig" or source.key=="warehouse"
+        local to_store=target.key=="valuable" or target.key=="backpack" or target.key=="rig" or target.key=="warehouse"
+        local free_grid=target.key=="valuable" or target.key=="backpack" or target.key=="rig"
         if target.key=="gun_socket" and not target.kind and from_store and source.view then
             local d=NHFirearms.mods.byAction[source.view.actionId]
             if d and d.slot==target.cell then return "move_gun_attachment",source end
@@ -3863,7 +3962,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             local srcCat = NHStore.category(source.kind)
             local tgtCat = NHStore.category(target.kind)
             if source.key==target.key then
-                if source.key=="valuable" or source.key=="backpack" or srcCat==tgtCat then
+                if source.key=="valuable" or source.key=="backpack" or source.key=="rig" or srcCat==tgtCat then
                     return "swap_stored",source,target.safeSlot
                 end
             else
@@ -4045,7 +4144,17 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             if v.kind then
                 local current,maximum=slot_uses(v,model.maxUses)
                 local firstGlyph=8192+i*64
-                if maximum then corner_label(v,firstGlyph,("%d/%d"):format(current,maximum),false,zBadge) end
+                local isPctSlot=maximum==100 and (v.kind=="dose" or (NHMedkits.isPercent and NHMedkits.isPercent(v.kind)))
+                if maximum then
+                    corner_label(v,firstGlyph,isPctSlot and tostring(current) or ("%d/%d"):format(current,maximum),false,zBadge)
+                    if isPctSlot then
+                        local ratio=math.max(0,math.min(1,current/100))
+                        local bw=(v.w or qw)*scale-4*scale
+                        local barC=ratio<0.30 and {0.95,0.28,0.28} or (ratio<0.60 and gold or green)
+                        dmz.rect(gui,firstGlyph+28,v.x+2*scale,v.y+(v.h or qh)*scale-2.5*scale,bw,1.5*scale,0.03,0.05,0.07,0.75,zBadge)
+                        dmz.rect(gui,firstGlyph+29,v.x+2*scale,v.y+(v.h or qh)*scale-2.5*scale,math.max(1,bw*ratio),1.5*scale,barC[1],barC[2],barC[3],0.95,zBadge-1)
+                    end
+                end
                 if (v.count or 1)>1 then
                     corner_label(v,firstGlyph+32,("x%.0f"):format(v.count),true,zBadge)
                 end
@@ -4108,7 +4217,8 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
                 sprite(fakeSlot, 7450 + i, cellX + qw * scale * 0.5, cellY + qh * scale * 0.5, 1, -87)
                 local current, maximum = slot_uses(fakeSlot, model.maxUses)
                 local glyphBase = 15000 + i * 64
-                if maximum then corner_label(fakeSlot, glyphBase, ("%d/%d"):format(current, maximum), false, -88) end
+                local isPctCell = maximum == 100 and (entry.kind == "dose" or (NHMedkits.isPercent and NHMedkits.isPercent(entry.kind)))
+                if maximum then corner_label(fakeSlot, glyphBase, isPctCell and tostring(current) or ("%d/%d"):format(current, maximum), false, -88) end
                 if (entry.count or 1) > 1 then
                     corner_label(fakeSlot, glyphBase + 32, ("x%.0f"):format(entry.count), true, -88)
                 end
@@ -4123,7 +4233,7 @@ local function draw_case(model, ox, oy, scale, sw, sh, tr, label, dispatch,layou
             end
         end
     elseif model.nearLoot then
-        crateHoverTip = NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, my, rawMx, rawMy, fresh, source, dispatch, sprite, corner_label, slot_uses, item_details)
+        crateHoverTip = NHUI._drawLootContainer(model, ox, oy, pw, ph, scale, sw, sh, tr, mx, my, rawMx, rawMy, fresh, source, dispatch, sprite, corner_label, slot_uses, item_details, popupBounds)
     end
 
     local tip=stock_tip or crateHoverTip or reservedHoverTip
@@ -4743,6 +4853,12 @@ function NHUI.draw(model, dispatch)
     if model.shieldFeedback and NHShieldFeedback and NHShieldFeedback.drawOverlay then
         NHShieldFeedback.drawOverlay(gui,model.shieldFeedback,sw,sh)
     end
+    if model.consumablePulse and NHConsumableFx and NHConsumableFx.drawOverlay then
+        NHConsumableFx.drawOverlay(gui,model.consumablePulse,sw,sh)
+    end
+    if model.perceptionCompass and NHConsumableFx and NHConsumableFx.drawPerception then
+        NHConsumableFx.drawPerception(gui,model.perceptionCompass,sw,sh,tr)
+    end
     local shieldLabelRight=model.shield and draw_shield(model.shield,sw,model.shieldFeedback)
     local rightBottomInset=NHUI._drawExtractionStrip(model,sw,sh,tr)
     if model.fission then draw_fission(model.fission,sw,tr,shieldLabelRight) end
@@ -4750,6 +4866,9 @@ function NHUI.draw(model, dispatch)
     if model.deployment and not model.open then draw_deployment(model.deployment,sw,sh) end
     if tacticalBarActive then
         tacticalHud.drawWeaponBar(gui,model.tactical,model.ammo,model.katana,sw,sh,tr,model.stormInset)
+    end
+    if model.quickWheel and NHQuickWheel and NHQuickWheel.draw then
+        NHQuickWheel.draw(gui,model.quickWheel,sw,sh,tr)
     end
     if model.combatFeedback then
         tacticalHud.drawCombatFeedback(gui,model.reticlePlayer,model.combatFeedback,sw,sh,tr,rightBottomInset,tacticalBarActive,model.open)
@@ -4821,7 +4940,7 @@ function NHUI.draw(model, dispatch)
         local contentW=math.max(case_columns*qw+9,61+4+3*qw+4)
         pw=10+1+4+contentW+2+8
         local hdrH=model.surgery and 15 or 12
-        -- Header(12) + Backpack(16 or rows*qh+4) + 3 + Materials8x1(26) + 3 + Safe6xN(rows*qh+4) + 3 + Weapons&Gear2x3(2*qh+3+4) + 4
+        -- Header(12) + Backpack + 3 + Materials(26) + 3 + Safe + 3 + Weapons&Gear(2*qh+7) + 4
         ph=hdrH+bpBoxH+3+matBoxH+3+(rows*qh+4)+3+(2*qh+7)+4
     elseif model.mode=="case" then
         local rows=math.min(case_rows,math.max(1,math.ceil(model.capacity/case_columns)))

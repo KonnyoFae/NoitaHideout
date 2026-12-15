@@ -745,7 +745,7 @@ do
         tacticalHud.drawReticle(1, player, tac, ammo, katana, nil, 640, 360, tr)
         tacticalHud.drawWeaponBar(1, tac, ammo, katana, 640, 360, tr, 20)
         assert(uiImages[7850], "Expected Tactical Crosshair ticks for family " .. fam)
-        assert(uiImages[7900] and uiImages[7922] and uiImages[7934] and uiImages[7946], "Expected Tactical Mode badge and 3 bay cards")
+        assert(uiImages[7900] and uiImages[7924] and uiImages[7938] and uiImages[7952], "Expected Tactical Mode badge and 3 bay cards")
     end
     GameGetCameraBounds = prevCam
 end

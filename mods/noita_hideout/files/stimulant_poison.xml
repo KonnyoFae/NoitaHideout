@@ -1,7 +1,8 @@
 <Entity name="noita_hideout_dose_poison" tags="noita_hideout_stimulant_poison">
     <InheritTransformComponent />
-    <GameEffectComponent effect="PROTECTION_RADIOACTIVITY" frames="3600" exclusivity_group="0" />
-    <LuaComponent script_source_file="mods/noita_hideout/files/injector_antitoxin.lua" execute_every_n_frame="6" />
+    <VariableStorageComponent _tags="nh_inj_state" name="poison" value_int="7200" value_float="0" value_string="" />
+    <GameEffectComponent effect="PROTECTION_RADIOACTIVITY" frames="7200" exclusivity_group="0" />
+    <LuaComponent script_source_file="mods/noita_hideout/files/injector_tick.lua" execute_every_n_frame="15" execute_on_removed="1" />
     <UIIconComponent name="$nh_hideout_dose_poison" description="$nh_hideout_dose_poison_desc"
         icon_sprite_file="mods/noita_hideout/files/items/dose_poison.png" is_perk="0"
         display_in_hud="1" display_above_head="0" />
