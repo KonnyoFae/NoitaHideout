@@ -193,7 +193,7 @@ end
 local function view() return support.view(state,100) end
 local function open()
     ctrl,pressCtrl=true,true
-    assert(step() and view().menu.category==2)
+    assert(step() and view().menu.category==3)
 end
 do
     local steps,eaten=0,0
@@ -337,7 +337,7 @@ do
     c.input_latency_frames=0
 end
 local function order(tracking)
-    open(); step("Down")
+    open(); step("Left"); assert(view().menu.category==2); step("Down")
     if not tracking then
         while view().projects[view().menu.project]~="rail_snipe" do step(); step("Down") end
     end
@@ -451,17 +451,18 @@ do
             labels[#labels+1]={x=x,y=y,w=tw*w,h=th*h,path=path,scale=w}
         end
     end
-    for selected=1,4 do
+    for selected=1,5 do
         for _,pos in ipairs({{160,90,320,"zh"},{160,90,320,"en"},{0,0,320,"zh"},{320,180,144,"en"}}) do
             rects,labels={},{}
             draw({}, {x=pos[1],y=pos[2],menu={level=1,category=selected}},pos[3],180,function(zh,en) return pos[4]=="zh" and zh or en end)
-            assert(#labels==4 and not group)
+            assert(#labels==5 and not group)
             local active=rects[selected*20+1]
             assert(active.alpha==1 and labels[2].path:find("strike_"..pos[4]..".png",1,true))
-            assert(labels[3].path:find("reinforcements_"..pos[4]..".png",1,true))
+            assert(labels[3].path:find("mech_"..pos[4]..".png",1,true))
+            assert(labels[4].path:find("reinforcements_"..pos[4]..".png",1,true))
             if pos[1]==160 then
                 local center=active.x+active.w/2
-                assert(math.abs(center-160)<=1 or rects[21].x<=3 or rects[81].x+rects[81].w>=pos[3]-3)
+                assert(math.abs(center-160)<=1 or rects[21].x<=3 or rects[101].x+rects[101].w>=pos[3]-3)
             end
             for i,label in ipairs(labels) do
                 local id=i*20
@@ -487,7 +488,7 @@ do
     -- Exercise the actual mapped inputs with enough fixture entries to scroll in both directions.
     local original=support.projects[2]
     support.projects[2]={"tracking_strike","resupply","tracking_strike","resupply","tracking_strike","resupply"}
-    open(); step("Down"); step("Up")
+    open(); step("Left"); assert(view().menu.category==2); step("Down"); step("Up")
     assert(view().menu.project==1)
     for i=2,3 do
         step(); step("Down")
@@ -502,7 +503,7 @@ do
             local v=view()
             v.x,v.y=pos[1],pos[2]
             draw({},v,pos[3],pos[4],function(zh,en) return lang=="zh" and zh or en end)
-            assert(#labels==10 and labels[10].path:find("strike_logistics_"..lang,1,true) and not group and not rects[226])
+            assert(#labels==11 and labels[11].path:find("strike_logistics_"..lang,1,true) and not group and not rects[226])
             local category=rects[41]
             local current=rects[161]
             assert(current.y>category.y+category.h and rects[166])
@@ -513,7 +514,7 @@ do
                 assert(box.y>=1 and box.y+box.h<=pos[4]-1 and box.x>=1 and box.x+box.w<=pos[3]-1)
             end
             assert(current.w>rects[141].w and current.h>rects[141].h and current.alpha>rects[141].alpha)
-            assert(math.abs(labels[7].scale/labels[6].scale-1.2)<0.001)
+            assert(math.abs(labels[8].scale/labels[7].scale-1.2)<0.001)
             assert(rects[146].path:match("arrow_up%.png$") and rects[186].path:match("arrow_down%.png$"))
             for _,base in ipairs({140,180}) do
                 assert(rects[base+6].z<rects[base+16].z and rects[base+6].z<rects[base+1].z)
@@ -525,19 +526,19 @@ do
     for i=4,6 do step(); step("Down"); assert(view().menu.project==i) end
     step(); step("Down"); assert(view().menu.project==6 and view().projectStatus=="need_station_1")
     step("Right"); assert(view().menu.level==2)
-    step("Left"); step("Right"); step("Down")
-    assert(view().menu.category==3 and view().projectStatus=="need_station_1")
+    step("Left"); step("Right"); step(); step("Right"); step("Down")
+    assert(view().menu.category==4 and view().projectStatus=="need_station_1")
     rects,labels={},{}
     draw({},view(),320,180,function(zh) return zh end)
-    assert(#labels==9 and labels[5].path:find("gun_drone_zh",1,true) and labels[6].path:find("robot_soldier_zh",1,true))
-    assert(labels[7].path:find("mg_turret_zh",1,true) and labels[9].path:find("reinforcement_logistics_zh",1,true))
+    assert(#labels==10 and labels[6].path:find("gun_drone_zh",1,true) and labels[7].path:find("robot_soldier_zh",1,true))
+    assert(labels[8].path:find("mg_turret_zh",1,true) and labels[10].path:find("reinforcement_logistics_zh",1,true))
     step("Right"); assert(view().menu.level==2)
     support.projects[2]=original
-    ctrl=false; step(); open(); step("Down")
+    ctrl=false; step(); open(); step("Left"); step("Down")
     rects,labels={},{}
     draw({},view(),320,180,function(zh) return zh end)
-    assert(#labels==8 and labels[5].path:find("tracking_strike_zh",1,true) and rects[126])
-    assert(labels[6].path:find("strafe_zh",1,true) and rects[146])
+    assert(#labels==9 and labels[6].path:find("tracking_strike_zh",1,true) and rects[126])
+    assert(labels[7].path:find("strafe_zh",1,true) and rects[146])
     step(); step("Down"); step("Right")
     state.resources.strike_logistics=107
     assert(view().menu.project==2 and view().payment.cost==5 and view().payment.stock==107)
@@ -547,8 +548,8 @@ do
             local v=view()
             v.x,v.y=x,180
             draw({},v,144,76,function(zh,en) return lang=="zh" and zh or en end)
-            assert(#labels==10 and labels[9].path:find("confirm_"..lang,1,true))
-            assert(labels[10].path:find("strike_logistics_"..lang,1,true))
+            assert(#labels==11 and labels[10].path:find("confirm_"..lang,1,true))
+            assert(labels[11].path:find("strike_logistics_"..lang,1,true))
             local base=100+(#v.projects+1)*20
             local left,project,right=rects[base+21],rects[141],rects[base+1]
             assert(left.x>=1 and left.x+left.w<project.x and project.x+project.w<right.x and right.x+right.w<=143)
@@ -565,7 +566,7 @@ do
     step("Up"); assert(view().menu.level==2 and view().menu.project==1 and not view().call)
     rects,labels={},{}
     draw({},view(),320,180,function(zh) return zh end)
-    assert(#labels==8 and labels[8].path:find("strike_logistics_zh",1,true) and not rects[201])
+    assert(#labels==9 and labels[9].path:find("strike_logistics_zh",1,true) and not rects[201])
     step("Right"); assert(view().menu.level==3 and not view().call)
     step("Down"); assert(view().menu.level==2 and view().menu.project==2 and not view().call)
     step("Right"); assert(view().menu.level==3 and not view().call)
@@ -577,7 +578,7 @@ do
     for _,lang in ipairs({"zh","en"}) do
         rects,labels={},{}
         draw({},view(),144,76,function(zh,en) return lang=="zh" and zh or en end)
-        assert(labels[9].path:find("insufficient_packs_"..lang,1,true) and labels[10].path:find("strike_logistics_"..lang,1,true))
+        assert(labels[10].path:find("insufficient_packs_"..lang,1,true) and labels[11].path:find("strike_logistics_"..lang,1,true))
         assert(not rects[146])
     end
     state.resources.strike_logistics=100
@@ -616,7 +617,7 @@ assert(support.responseFrames("data_link_3","fission_nuke")==240)
 assert(support.responseFrames("data_link_3","fusion_nuke")==270)
 assert(support.responseFrames("data_link_3","dust_nuke")==210)
 assert(support.responseFrames("remote_terminal","ew_player_drop")==240 and support.responseFrames("data_link_3","ew_player_drop")==96)
-open(); step("Left"); assert(view().menu.category==1)
+open(); step("Left"); step(); step("Left"); assert(view().menu.category==1)
 step("Down"); step("Left"); assert(view().menu.level==1)
 ctrl=false; step(); assert(not view())
 
@@ -642,7 +643,7 @@ order(false)
 assert(not step(nil,nil,true) and not view()) -- opening inventory cancels aim
 
 order(false)
-open(); assert(view().menu.category==2 and not view().call) -- fresh Ctrl replaces unmarked aim
+open(); assert(view().menu.category==3 and not view().call) -- fresh Ctrl replaces unmarked aim
 ctrl=false; step()
 
 -- Unified dynamic tracking markers follow live targets, reacquire nearby enemies on death,
@@ -675,7 +676,7 @@ assert(paid==1 and not view())
 support.reset(); order(false); designate(); frame=view().call.due
 state.resources={}; update()
 assert(shots==2 and paid==1 and not view())
-open(); step("Down"); step("Right")
+open(); step("Left"); step("Down"); step("Right")
 assert(view().menu.level==2 and view().projectStatus=="insufficient_packs" and not view().call)
 ctrl=false; step()
 
@@ -708,7 +709,7 @@ support.update(state,100,function(edit)
     return false
 end,function(err) error(err) end)
 assert(killed==before+1 and paid==2 and not view())
-open(); step("Down"); step("Right"); assert(view().menu.level==3 and not view().projectStatus)
+open(); step("Left"); step("Down"); step("Right"); assert(view().menu.level==3 and not view().projectStatus)
 ctrl=false; step()
 print("Fire support: Scheme A overlay aiming, zero virtual slot, tiered links, target reacquisition and launch payment passed.")
 
@@ -756,7 +757,7 @@ do
     NHStore.mastery.bind(state)
     worldGlobals.nh_weapon_mastery_bombardment="1050" -- Lv10: 2.0x enemy, 66.7% self
     state.levels.support=3; state.resources.strike_logistics=60
-    open()
+    open(); step("Left")
     assert(view().bombardment and view().bombardment.level==10)
     local menuHud=hud()
     local sawBadge=false
@@ -808,7 +809,7 @@ do
     for _,trial in ipairs({{"strafe",2,6,3,5},{"barrage",4,13,4,12},{"missile_strafe",5,6,3,10},{"plasma_strafe",6,6,3,15},{"missile_barrage",7,4,2,24}}) do
         local kind,index,totalShots,waveMarkers,cost=unpack(trial)
         state.resources.strike_logistics=cost
-        open(); step("Down")
+        open(); step("Left"); step("Down")
         for i=2,index do step(); step("Down") end
         step("Right"); step(); step("Right"); ctrl=false
         step()
@@ -834,7 +835,7 @@ do
     end
     -- Verify 9th bombardment item: Orbital Laser (30 packs, spawns orbital beam directly at marker).
     state.resources.strike_logistics=30
-    open(); step("Down")
+    open(); step("Left"); step("Down")
     for i=2,9 do step(); step("Down") end
     step("Right"); step(); step("Right"); ctrl=false; step()
     assert(view().call.project=="orbital_laser" and view().call.markers.priority=="heaviest")
@@ -862,7 +863,7 @@ do
         return false
     end
     state.resources.strike_logistics=5
-    open(); step("Down"); step(); step("Down"); step("Right"); step(); step("Right")
+    open(); step("Left"); step("Down"); step(); step("Down"); step("Right"); step(); step("Right")
     ctrl=false; step()
     local preview=view().call
     assert(preview.markers and #preview.markers.slots==3 and preview.path.sy<25)
@@ -881,7 +882,7 @@ do
     state.levels.support=1
     state.resources.strike_logistics=4
     enemy=true
-    open(); step("Down"); step(); step("Down"); step(); step("Down")
+    open(); step("Left"); step("Down"); step(); step("Down"); step(); step("Down")
     step("Right"); step(); step("Right")
     ctrl=false; step()
     local call=view().call
@@ -892,7 +893,7 @@ do
     support.update(state,100,function() error("paid for missing surface") end,function() end)
     assert(not view() and state.resources.strike_logistics==4)
     RaytraceSurfaces=oldRay
-    open(); step("Down"); step(); step("Down"); step(); step("Down")
+    open(); step("Left"); step("Down"); step(); step("Down"); step(); step("Down")
     step("Right"); step(); step("Right")
     ctrl=false; step()
     call=view().call
@@ -1019,7 +1020,7 @@ do
         local index,project,radius,cost=unpack(trial)
         local expectedFrames=support.responseFrames(state.gearLink.item.kind,project)
         state.resources.strike_logistics=cost
-        open(); step("Down")
+        open(); step("Left"); step("Down")
         for i=2,index do step(); step("Down") end
         step("Right"); step(); step("Right"); ctrl=false
         local call=view().call
@@ -1075,13 +1076,13 @@ print("Data link: facility, crafting, equip, payment, unequip and profile reload
 
 -- Check every menu project against its unlock tier, exact price and currency.
 local tariffs={
-    {"resupply","supply_logistics",{{1,5},{1,3},{2,6},{2,12},{3,18},{3,28},{3,30},{3,28}}},
-    {"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28},{3,30},{3,36},{3,42},{3,34}}},
-    {"reinforcement","reinforcement_logistics",{{1,4},{1,5},{1,5},{2,10},{2,9},{2,14},{2,10},{3,20},{3,24},{3,22},{3,21},{3,30},{3,18}}},
-    {"intel","intel_logistics",{{1,1},{1,4},{1,5},{2,6},{2,12},{2,10},{3,18},{3,20},{3,20}}},
+    {1,"resupply","supply_logistics",{{1,5},{1,3},{2,6},{2,12},{3,18},{3,28},{3,30},{3,28}}},
+    {2,"support","strike_logistics",{{1,3},{1,5},{1,4},{2,12},{2,10},{2,15},{3,24},{3,28},{3,30},{3,36},{3,42},{3,34}}},
+    {4,"reinforcement","reinforcement_logistics",{{1,4},{1,5},{1,5},{2,10},{2,9},{2,14},{2,10},{3,20},{3,24},{3,22},{3,21},{3,30},{3,18}}},
+    {5,"intel","intel_logistics",{{1,1},{1,4},{1,5},{2,6},{2,12},{2,10},{3,18},{3,20},{3,20}}},
 }
-for category,tariff in ipairs(tariffs) do
-    local station,resource,entries=unpack(tariff)
+for _,tariff in ipairs(tariffs) do
+    local category,station,resource,entries=unpack(tariff)
     assert(#support.projects[category]==#entries)
     for i,id in ipairs(support.projects[category]) do
         local level,cost=unpack(entries[i])
@@ -1136,7 +1137,7 @@ do
     function EntityKill(id) assert(id==capsule);capsule=nil end
     function EntitySetTransform(id) assert(id==capsule) end
     local function choosePlayers()
-        open();step("Left");step();step("Left");assert(view().menu.category==5)
+        open();step("Left");step();step("Left");step();step("Left");assert(view().menu.category==6)
         step("Down");assert(view().menu.level==2 and view().projects[1]=="ew_player_drop" and view().payment.cost==(token.redirect and 0 or 5))
     end
     local function code()
@@ -1163,7 +1164,7 @@ do
     assert(landing.playerDropClear(22,2,41) and not landing.playerDropClear(22,2,100),"Ignore only the restored player's own body")
     waiting=true
     assert(landing.playerDropClear(22,2,100),"A teammate waiting for a drop has no physical body at the landing site")
-    ctrl=false;step();show=false;open();step("Left");step();step("Left");assert(view().menu.category==4 and not view().playerCategory)
+    ctrl=false;step();show=false;open();step("Left");step();step("Left");step();step("Left");assert(view().menu.category==5 and not view().playerCategory)
     support.reset();NHEWReinforce=nil
 end
 print("EW player support: data link sequence, death-site request, free alternate, crowd checks and single-player menu passed.")

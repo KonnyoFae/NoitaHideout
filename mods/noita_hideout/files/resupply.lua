@@ -33,7 +33,7 @@ local function column(px,py,x,air)
     return ceiling
 end
 
-local groundUnits={missile_crab=true,robot_monk=true,ground_guard=true,mg_turret=true,chaingun_turret=true,missile_turret=true}
+local groundUnits={missile_crab=true,robot_monk=true,ground_guard=true,mg_turret=true,chaingun_turret=true,missile_turret=true,mech_drop=true,mech_emergency_drop=true}
 local function spawnPod(call,x,start,bottom)
     local id=EntityLoad("mods/noita_hideout/files/supply_pod.xml",x,start)
     if not id or id==0 then return false end

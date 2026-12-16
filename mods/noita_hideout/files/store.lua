@@ -17,6 +17,8 @@ NHBackpacks=dofile("mods/noita_hideout/files/backpacks.lua")
 NHRigPockets=dofile("mods/noita_hideout/files/rig_pockets.lua")
 NHGuns=dofile("mods/noita_hideout/files/guns.lua")
 NHPrimaryWeapons=dofile("mods/noita_hideout/files/primary_weapons.lua")
+NHMechCatalog=dofile("mods/noita_hideout/files/mech_catalog.lua")
+NHMechState=dofile("mods/noita_hideout/files/mech_state.lua")
 NHTacticalWeapons=dofile("mods/noita_hideout/files/tactical_weapons.lua")
 NHDeathDrop=dofile("mods/noita_hideout/files/death_drop.lua")
 NHShields=dofile("mods/noita_hideout/files/shields.lua")
@@ -71,6 +73,7 @@ local function fresh(profile)
         nextItemId = 1, materials = {}, fieldMaterials = {}, docks = {}, warehouse = {}, safe = {}, backpack = {}, rig = {}, lostCrates = {}, safeCapacity = 2, sharedSlots = true, collectionSlots=true,
         pouches = {},
         order = false, finished = 0, levels = {}, storageBase = {}, resources = {}, farm={time=0,plots={},passive=true}, bankGold = 0, bankWalletNet = 0,
+        mech = NHMechState.empty(),
     }
     s.starterPouchId=NHPouches.create(s,"safe",2,2)
     return s
@@ -547,6 +550,7 @@ local function validate(s)
             end
         end
     end
+    if s.mech ~= nil then NHMechState.validate(s) end
 end
 
 local function copy_tree(value)
@@ -925,6 +929,7 @@ local function unpack_slot(raw)
         s.pheromoneMagazines=20
     end
     NHFarm.adopt(s.farm)
+    NHMechState.adopt(s)
     if not s.sharedSlots then
         s.safeCapacity = NHStore.safeCapacity(s)+1
         s.sharedSlots = true
@@ -2259,4 +2264,40 @@ function NHStore.salvagePrimary(state,request)
         state.resources[resource]=(state.resources[resource] or 0)+amount
     end
     return true,quote
+end
+
+-- Mech Hangar transactional entry points (run inside NHStore.commit drafts).
+function NHStore.mechUnlock(state,partId)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.unlockBlueprint(state,partId)
+end
+
+function NHStore.mechCraft(state,partId,qty)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.craftPart(state,partId,qty)
+end
+
+function NHStore.mechSetDraft(state,slot,partId)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.setDraftSlot(state,slot,partId)
+end
+
+function NHStore.mechRepairGold(state)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.repairWithGold(state)
+end
+
+function NHStore.mechRepairLogistics(state)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.emergencyRepairWithLogistics(state)
+end
+
+function NHStore.mechRetire(state)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.retireActive(state)
+end
+
+function NHStore.mechPrepareSummon(state,options)
+    if state.runSerial<=state.closedThrough then return false,"The run is closed." end
+    return NHMechState.prepareSummon(state,options)
 end

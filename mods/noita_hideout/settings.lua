@@ -42,6 +42,14 @@ mod_settings = {
         scope = MOD_SETTING_SCOPE_RUNTIME,
     },
     {
+        id = "mech_cruise_key",
+        ui_name = "机甲巡航模式 / Mech cruise flight",
+        ui_description = "驾驶机甲时切换巡航模式：关闭武器与主动系统，低能耗长时间高速全向飞行。\nToggle Mech Cruise Mode while piloting: stows weapons for low-drain high-speed flight.",
+        value_default = "25",
+        values = {{"25","V"},{"27","X"},{"29","Z"},{"226","Left Alt"}},
+        scope = MOD_SETTING_SCOPE_RUNTIME,
+    },
+    {
         category_id = "development",
         ui_name = "开发与测试 / Development and testing",
         ui_description = "测试入口默认隐藏，开启不会重置已有存档。 / Test tools are hidden by default; enabling them does not reset your save.",

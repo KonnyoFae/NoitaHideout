@@ -30,10 +30,10 @@ function death(damage_type, message, responsible, drop_items)
     local bonus = not EntityHasTag(mob, "nh_decoy") and not EntityHasTag(mob, "summon_player")
         and not EntityHasTag(mob, "nh_no_rare_drop")
         and not EntityGetFirstComponentIncludingDisabled(mob, "VariableStorageComponent", "no_gold_drop")
-    local rerolls
+    local rerolls, killer
     if bonus and responsible and responsible~=0 then
         local vitality=dofile_once(files.."tarot_vitality.lua")
-        local killer=vitality.killOwner(responsible)
+        killer=vitality.killOwner(responsible)
         if killer then
             rerolls=dofile_once(files.."loot_bonuses.lua").rerolls(killer,"enemy_kill")
             vitality.rewardKill(killer)
@@ -41,6 +41,23 @@ function death(damage_type, message, responsible, drop_items)
     end
     local maxHp = model and ComponentGetValue2(model, "max_hp")
     local isBoss = drops.isBoss(mob, maxHp)
+    if bonus and GlobalsGetValue and GlobalsSetValue then
+        local mechKiller = killer
+        if not mechKiller and responsible and responsible ~= 0 and EntityHasTag(responsible, "nh_mech_chassis") then
+            local ownerRec = EntityGetFirstComponentIncludingDisabled(responsible, "VariableStorageComponent", "nh_mech_owner")
+            local oid = ownerRec and ComponentGetValue2(ownerRec, "value_int")
+            if oid and oid > 0 and EntityGetIsAlive(oid) then mechKiller = oid end
+        end
+        if mechKiller and not EntityHasTag(mechKiller, "ew_client") and not EntityHasTag(mechKiller, "ew_notplayer") and not EntityHasTag(mechKiller, "nh_ew_waiting") then
+            local tier = isBoss and "boss" or (type(maxHp) == "number" and (25 * maxHp) >= 250 and "elite" or "normal")
+            local q = GlobalsGetValue("nh_mech_kill_queue", "")
+            local count = 0
+            for _ in q:gmatch("[^,]+") do count = count + 1 end
+            if count < 32 then
+                GlobalsSetValue("nh_mech_kill_queue", (q ~= "" and (q .. ",") or "") .. tier)
+            end
+        end
+    end
     local pack, tarot, red = drops.rollPack(maxHp, isBoss, bonus, sample, rerolls)
     if pack then
         local faction = drops.detectFaction(mob)

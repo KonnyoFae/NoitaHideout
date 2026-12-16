@@ -10,6 +10,7 @@ local masteryEffects=dofile("mods/noita_hideout/files/mastery_effects.lua")
 local strikePayloads=dofile("mods/noita_hideout/files/strike_payloads.lua")
 local strikeMarkers=dofile("mods/noita_hideout/files/strike_markers.lua")
 local recon={resource="intel_logistics",station="intel",shortage="Not enough intel logistics packs."}
+local mechService={resource="mech_free",station="mech_hangar",shortage="Mech is not ready for deployment."}
 local pricing,services={},{}
 local playerDrop={resource="supply_logistics",shortage=resupply.shortage}
 local playerProjects={"ew_player_drop"}
@@ -36,6 +37,9 @@ category(S,{
     {"tracking_strike",1,3,2.5,0.8},{"strafe",1,5,3.5,1.0},{"minelayer",1,4,3.5,1.0},{"barrage",2,12,4.5,1.2},
     {"missile_strafe",2,10,4.5,1.2},{"plasma_strafe",2,15,4.5,1.2},{"missile_barrage",3,24,5.5,1.5},{"rail_snipe",3,28,5.5,1.5},
     {"orbital_laser",3,30,5.5,1.5},{"fission_nuke",3,36,7.5,4.0},{"fusion_nuke",3,42,8.0,4.5},{"dust_nuke",3,34,6.5,3.5},
+})
+category(mechService,{
+    {"mech_drop",1,0,3.0,0.8},{"mech_emergency_drop",1,10,3.0,0.8},
 })
 category(reinforcements,{
     {"gun_drone",1,4,3.5,0.8},{"robot_soldier",1,5,3.5,0.8},{"mg_turret",1,5,3.5,0.8},
@@ -506,6 +510,29 @@ local function projectStatus(state,project)
     if call then return "support_busy" end
     local required=pricing[project].level
     if required and NHStore.level(state,service.station)<required then return "need_station_"..required end
+    if service==mechService then
+        if NHMechRuntime and NHMechRuntime.isPiloting and NHMechRuntime.isPiloting(owner) then return "mech_piloting" end
+        local m=state.mech
+        local hasActive=m and m.active and m.active~=false
+        if project=="mech_drop" then
+            if hasActive then
+                if m.active.status=="disabled" then return "mech_disabled" end
+                return nil
+            end
+            local chk=NHMechState and NHMechState.assemblyCheck(state)
+            if not chk or not chk.ready then return "mech_not_ready" end
+            return nil
+        else
+            if hasActive then
+                if m.active.status=="ready" then return "mech_intact" end
+            else
+                local fb=NHMechState and NHMechState.emergencyFabricateLoadout and NHMechState.emergencyFabricateLoadout(state)
+                if not fb then return "mech_not_ready" end
+            end
+            if not (NHMechState and NHMechState.hasEmergencyLogistics(state)) then return "insufficient_packs" end
+            return nil
+        end
+    end
     if project=="site_radar" and locations.active(GameGetFrameNum()) then return "radar_active" end
     if radarScripts[project] and hasRadar(owner,project) then return "radar_active" end
     local cost=service==playerDrop and NHEWReinforce.redirectAvailable() and 0 or pricing[project].cost
@@ -554,13 +581,13 @@ local function browse(c,state)
         stageKeys[key]=down
     end
     menu.fresh=false
-    local categories=playersVisible() and 5 or 4
-    if menu.category>categories then menu.category,menu.level,menu.entered=2,1,nil end
+    local categories=playersVisible() and 6 or 5
+    if menu.category>categories then menu.category,menu.level,menu.entered=3,1,nil end
     if menu.level==1 then
         if edge.Left then menu.category=(menu.category+categories-2)%categories+1
         elseif edge.Right then menu.category=menu.category%categories+1
         elseif edge.Down then menu.level,menu.project,menu.entered=2,1,0 end
-    elseif menu.category==5 then
+    elseif menu.category==6 then
         enterPlayerCode(state,edge)
     elseif edge.Left then
         menu.level=menu.level-1
@@ -628,7 +655,7 @@ function S.input(state,player,blocked)
     if opening then
         cancelAim()
         commandLink=state.gearLink.id
-        menu={level=1,category=2,fresh=true}
+        menu={level=1,category=3,fresh=true}
     end
     local owned=commandLink~=nil
     if commandLink then
@@ -718,6 +745,10 @@ function S.pay(draft,linkId,project,boxTier)
     if not service then return false,"Unknown support project." end
     -- Player recoveries are paid once by the successful EW recovery receipt.
     if service==playerDrop then return false,"Player recovery requires a confirmed receipt." end
+    if service==mechService then
+        if NHStore.level(draft,"mech_hangar")<1 then return false,"Mech Hangar level too low." end
+        return NHStore.mechPrepareSummon(draft,{emergencyRepair=project=="mech_emergency_drop"})
+    end
     if NHStore.level(draft,service.station)<math.max(boxTier or 0,pricing[project].level) then return false,"Support station level too low." end
     local cost=pricing[project].cost
     if (draft.resources[service.resource] or 0)<cost then return false,service.shortage end
@@ -944,11 +975,23 @@ function S.update(state,player,commit,report)
     if not state.gearLink or state.gearLink.id~=call.linkId or owner~=player then S.reset(); return end
     local service=services[call.project]
     local order=call
+    local paidDraft=nil
     local function pay()
-        return commit(function(draft) return S.pay(draft,order.linkId,order.project,order.tier) end)
+        paidDraft=nil
+        return commit(function(draft)
+            local ok,err=S.pay(draft,order.linkId,order.project,order.tier)
+            if ok then paidDraft=draft end
+            return ok,err
+        end)
     end
     local redirect=service==playerDrop and call.ticket and call.ticket.redirect
-    if not redirect and not call.paid and (state.resources[service.resource] or 0)<pricing[call.project].cost then
+    if service==mechService then
+        if order.project=="mech_emergency_drop" and not call.paid and NHMechState and not NHMechState.hasEmergencyLogistics(state) then
+            closeCall()
+            report("Need 10 of each logistics pack for emergency repair.")
+            return
+        end
+    elseif not redirect and not call.paid and (state.resources[service.resource] or 0)<pricing[call.project].cost then
         closeCall()
         report(service.shortage)
         return
@@ -971,18 +1014,25 @@ function S.update(state,player,commit,report)
         scan(player,order.project,pay,report)
         return
     end
-    if service==resupply or service==reinforcements then
+    if service==resupply or service==reinforcements or service==mechService then
         if call.phase=="connecting" then
             if GameGetFrameNum()<call.connectedAt then return end
             if not resupply.launch(call,player) then
                 closeCall()
-                report(service==resupply and "No clear supply landing site." or "No room for reinforcement.")
+                report(service==resupply and "No clear supply landing site." or (service==mechService and "No clear mech drop zone." or "No room for reinforcement."))
             end
         else
             local result=resupply.advance(call)
             if result=="landed" then
                 local ok,err
                 if service==resupply then ok,err=resupply.deliver(call,pay)
+                elseif service==mechService then
+                    ok=pay()
+                    if ok and NHMechRuntime and NHMechRuntime.dropAt then
+                        local dropState = paidDraft or state
+                        local dropped = NHMechRuntime.dropAt(dropState,player,call.x,call.y)
+                        if not dropped then ok=false; err="Mech deployment failed." end
+                    end
                 else ok=reinforcements.deploy(player,call,pay,report) end
                 if ok then
                     EntityLoad("mods/noita_hideout/files/pod_open_fx.xml",call.x,call.y)
@@ -992,7 +1042,7 @@ function S.update(state,player,commit,report)
                 if err then report(err) end
             elseif result=="failed" then
                 closeCall()
-                report(service==resupply and "No clear supply landing site." or "No room for reinforcement.")
+                report(service==resupply and "No clear supply landing site." or (service==mechService and "No clear mech drop zone." or "No room for reinforcement."))
             end
         end
         return
@@ -1094,19 +1144,32 @@ function S.view(state,player)
     if not menu and not call and not airborne and not salvo and #activeZones==0 then return end
     local x,y=EntityGetTransform(player)
     if aboard(x,y) then return end
-    local projects=menu and (menu.category==5 and playerProjects or S.projects[menu.category])
+    local projects=menu and (menu.category==6 and playerProjects or S.projects[menu.category])
     local project=menu and menu.level>=2 and projects[menu.project]
     local status=menu and menu.level>=2 and projectStatus(state,project)
     local payment
     local service=services[project]
     if service then
-        local cost=service==playerDrop and NHEWReinforce.redirectAvailable() and 0 or pricing[project].cost
-        payment={resource=service.resource,cost=cost,stock=state.resources[service.resource] or 0}
+        if service==mechService then
+            if project=="mech_emergency_drop" then
+                local minPack=nil
+                for _,pk in ipairs(NHMechCatalog and NHMechCatalog.logisticsPacks or {}) do
+                    local v=(state.resources and state.resources[pk]) or 0
+                    minPack=minPack and math.min(minPack,v) or v
+                end
+                payment={resource="mech_logistics_40",cost=10,stock=minPack or 0}
+            else
+                payment={resource="mech_free",cost=0,stock=0,noDigits=true}
+            end
+        else
+            local cost=service==playerDrop and NHEWReinforce.redirectAvailable() and 0 or pricing[project].cost
+            payment={resource=service.resource,cost=cost,stock=state.resources[service.resource] or 0}
+        end
     end
     local bombardment=menu and menu.category==2 and NHStore and NHStore.mastery
         and NHStore.mastery.bombardmentStatus(state) or nil
     return {menu=menu,projects=projects,projectStatus=status,playerCategory=menu and playersVisible(),
-        playerCode=menu and menu.category==5 and menu.level==2 and playerCode or nil,
+        playerCode=menu and menu.category==6 and menu.level==2 and playerCode or nil,
         call=call,x=x,y=y,payment=payment,airborne=airborne,salvo=salvo,activeZones=activeZones,
         bombardment=bombardment,
         alert=call and patterns[call.project] and patterns[call.project].alert}

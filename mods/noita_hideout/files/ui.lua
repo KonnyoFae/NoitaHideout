@@ -1,5 +1,10 @@
 NHUI = {}
 
+NHUI._mechUI = dofile("mods/noita_hideout/files/mech_ui.lua")
+NHMechHud = dofile("mods/noita_hideout/files/mech_hud.lua")
+function NHUI.mechState()
+    return NHUI._mechUI.state
+end
 local foods=dofile("mods/noita_hideout/files/cooking.lua").byId
 local bags=(NHLootBags or dofile("mods/noita_hideout/files/loot_bags.lua")).types
 local gunCatalog=NHGuns or dofile("mods/noita_hideout/files/guns.lua")
@@ -58,6 +63,7 @@ local work_tabs={
     {key="shop",id=220,zh="转化",en="Convert"},
     {key="orders",id=212,zh="工坊",en="Workshop"},
     {key="gunsmith",id=227,zh="枪匠",en="Gunsmith"},
+    {key="mech",id=228,zh="机甲",en="Mech"},
     {key="expansion",id=218,zh="扩建",en="Build"},
     {key="upgrade",id=219,zh="升级",en="Upgrades"},
     {key="farm",id=221,zh="种植",en="Farm"},
@@ -980,6 +986,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local nav_end=body
     local crafting=tab=="orders"
     local gunsmith=tab=="gunsmith"
+    local mechHangar=tab=="mech"
     local alchemy=crafting and recipe_category=="alchemy"
     local spells=crafting and recipe_category=="spell"
     local shopping=tab=="shop"
@@ -1086,6 +1093,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     elseif salvage and salvage_target.mode=="wand_contents" then body_height=65+12*#(salvage.wand_yields or {})
     elseif salvage and salvage_target.mode=="primary" then body_height=112+12*#((salvage.primary_salvage and salvage.primary_salvage.yields) or {})
     elseif gunsmith and not salvage then body_height=NHUI._gunsmithHeight()
+    elseif mechHangar and not salvage then body_height=NHUI._mechUI.height(model)
     elseif masteryBoard and not salvage then body_height=134
     elseif salvage and salvage_target.mode=="spell_compat" then
         local issues=salvage_target.expected
@@ -1221,7 +1229,7 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
     local section=building and expansion_section or upgrading and upgrade_section or (spells and spell_family) or (alchemy and alchemy_mode)
         or (crafting and recipe_category) or (shopping and shop_category) or (farming and farm_page) or (ranching and livestock_page) or tab
     local viewKey=table.concat({tab,section,selected and selected.id or (farming and selected_plot) or (ranching and selected_pen) or ""},"/")
-    local pageBody=not rowList and not salvage and not selected and not gunsmith
+    local pageBody=not rowList and not salvage and not selected and not gunsmith and not mechHangar
     local scrollTabs=pageBody and category_tabs and height-body<38 and body+body_height>height-3
     if scrollTabs then
         position_subtabs(width-5)
@@ -1813,6 +1821,10 @@ local function draw_workshop(model,layout,scale,sh,tr,dispatch,mx,my,panels)
         NHUI._drawGunsmith({left=left,getTop=function() return top end,getWidth=function() return width end,
             body=body,scale=scale,tr=tr,label=label,value_row=value_row,button=button,cost=cost,
             visibleDetail=visibleDetail,scroll_body=scroll_body,dispatch=dispatch,model=model})
+    elseif mechHangar then
+        NHUI._drawMechHangar({left=left,getTop=function() return top end,getWidth=function() return width end,
+            body=body,scale=scale,tr=tr,label=label,value_row=value_row,button=button,cost=cost,
+            visibleDetail=visibleDetail,scroll_body=scroll_body,dispatch=dispatch,model=model})
     elseif masteryBoard then
         NHUI._drawMasteryBoard({left=left,top=top,width=width,body=body,scale=scale,tr=tr,
             visibleDetail=visibleDetail,model=model})
@@ -2001,6 +2013,16 @@ NHUI._gunsmith = {
 
 function NHUI.gunsmithState()
     return NHUI._gunsmith
+end
+
+function NHUI._drawMechHangar(ctx)
+    ctx.gui = gui
+    ctx.dmz = dmz
+    ctx.tint = tint
+    ctx.fit = fit
+    ctx.drag = drag
+    ctx.colors = { white = white, gold = gold, green = green, muted = muted, warning = warning }
+    return NHUI._mechUI.draw(ctx)
 end
 
 function NHUI._drawPrimaryLayers(guiObj, baseId, cx, cy, boxW, boxH, kind, build, alpha, z)
@@ -4864,8 +4886,13 @@ function NHUI.draw(model, dispatch)
     if model.fission then draw_fission(model.fission,sw,tr,shieldLabelRight) end
     if model.crateCompass and not model.open then draw_crate_compass(model.crateCompass,sw,tr,shieldLabelRight,model.fission~=nil) end
     if model.deployment and not model.open then draw_deployment(model.deployment,sw,sh) end
-    if tacticalBarActive then
+    if model.mechHud and model.mechHud.piloting and NHMechHud and NHMechHud.draw then
+        NHMechHud.draw(gui,model.mechHud,sw,sh,tr)
+    elseif tacticalBarActive then
         tacticalHud.drawWeaponBar(gui,model.tactical,model.ammo,model.katana,sw,sh,tr,model.stormInset)
+    end
+    if model.mechHud and not model.mechHud.piloting and NHMechHud and NHMechHud.draw then
+        NHMechHud.draw(gui,model.mechHud,sw,sh,tr)
     end
     if model.quickWheel and NHQuickWheel and NHQuickWheel.draw then
         NHQuickWheel.draw(gui,model.quickWheel,sw,sh,tr)

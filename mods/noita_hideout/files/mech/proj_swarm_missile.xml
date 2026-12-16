@@ -1,0 +1,31 @@
+<Entity name="nh_mech_proj_swarm_missile" tags="projectile,projectile_player,teleportable_NOT,nh_mech_proj">
+  <Base file="data/entities/base_projectile.xml">
+    <VelocityComponent gravity_y="40" air_friction="0.15" terminal_velocity="760" />
+  </Base>
+  <HomingComponent
+    target_tag="enemy"
+    detect_distance="340"
+    homing_targeting_coeff="18"
+    homing_velocity_multiplier="0.96"
+    target_who_shot="0" />
+  <ProjectileComponent
+    speed_min="440" speed_max="540" lifetime="150" damage="1.6"
+    collide_with_entities="1" collide_with_world="1"
+    on_collision_die="1" on_collision_remove_projectile="0" on_collision_spawn_entity="0"
+    on_death_gfx_leave_sprite="0" create_shell_casing="0" collide_with_shooter_frames="-1"
+    penetrate_entities="0" bounces_left="0" velocity_sets_rotation="1"
+    friendly_fire="0" never_hit_player="1" explosion_dont_damage_shooter="1"
+    on_death_explode="1" on_lifetime_out_explode="1" muzzle_flash_file="">
+    <config_explosion never_cache="1" damage="2.0" explosion_radius="20"
+      hole_enabled="1" hole_destroy_liquid="0" max_durability_to_destroy="6" ray_energy="160000"
+      create_cell_probability="0" explosion_sprite="data/particles/explosion_016.xml"
+      particle_effect="0" sparks_enabled="1" spark_material="spark_yellow"
+      sparks_count_min="4" sparks_count_max="8" camera_shake="2.0" audio_enabled="1" light_enabled="1" />
+  </ProjectileComponent>
+  <SpriteComponent image_file="data/projectiles_gfx/rocket_tiny.xml" emissive="1" />
+  <ParticleEmitterComponent
+    emitted_material_name="smoke" is_trail="1" trail_gap="2.0"
+    gravity.y="-10" lifetime_min="0.18" lifetime_max="0.40"
+    count_min="1" count_max="2" emission_interval_min_frames="1" emission_interval_max_frames="2"
+    create_real_particles="0" emit_cosmetic_particles="1" is_emitting="1" />
+</Entity>

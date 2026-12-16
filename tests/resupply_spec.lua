@@ -61,7 +61,9 @@ local function tick(key)
 end
 local function selectPack()
     ctrl,fresh=true,true
-    assert(tick().menu.category==2)
+    assert(tick().menu.category==3)
+    assert(tick("Left").menu.category==2)
+    tick()
     assert(tick("Left").menu.category==1)
     assert(tick("Down").menu.level==2)
     return tick("Right").menu
@@ -198,7 +200,7 @@ do
         ctrl,fresh=true,true
         tick(); tick("Right"); tick(); tick("Right")
         local v=tick("Down")
-        assert(v.menu.category==4 and v.projects[v.menu.project]=="recon" and v.payment.cost==1 and v.payment.resource=="intel_logistics")
+        assert(v.menu.category==5 and v.projects[v.menu.project]=="recon" and v.payment.cost==1 and v.payment.resource=="intel_logistics")
         return tick("Right")
     end
     assert(selectRecon().projectStatus=="insufficient_packs")

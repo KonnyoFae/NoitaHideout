@@ -45,6 +45,21 @@ define("grenade","workshop","武器工位","Weapon station",3,nil,{
 })
 define("salvage","workshop","拆解台","Salvage bench",1,{{"sand",250},{"oil",100}},
     {effect={"回收材料、提取精华、合成法术与主武器无损拆解","Recover materials, extract essences, craft spells and lossless primary weapon salvage"}})
+define("mech_hangar","workshop","机甲整备库","Mech hangar",3,nil,{
+    tierCosts={
+        {{"sand",250},{"oil",150},{"mat_metal",20},{"mat_ceramic",15}},
+        {{"sand",350},{"oil",250},{"gunpowder",200},{"mat_metal",40},{"mat_ceramic",35},{"mat_resin",30},{"mat_bioactive",25},{"mat_metametal",2}},
+        {{"sand",450},{"oil",350},{"gunpowder",300},{"mat_metametal",6},{"mat_metaceramic",6},{"arcane_scrap",5},{"container_scrap",5}},
+    },
+    tierEffects={
+        {"一阶机甲蓝图研发、模块制造与 5+3 整备装配（猎隼/准星/行者二足/疾风推/轻脉核/火神/铁砧/蜂群导弹）",
+            "Tier I mech R&D, parts & 5+3 assembly (Falcon, Reticle, Strider, Gale, Pulse, Vulcan, Anvil, Swarm)"},
+        {"二阶特化机甲模块（先锋机身/漩涡臂/碎岩臂/蛛盾四足/长空推/战神核/熔炉/弧光/卫士 CIWS）",
+            "Tier II specialist mech modules (Vanguard, Vortex, Piledriver, Arachnid, Skystride, Ares, Furnace, Arclight, CIWS)"},
+        {"三阶终极重装模块（堡垒机身/巨无霸坦克履带/破城推/泰坦炉贯通激光核/穿云磁轨/雷锤重炮）",
+            "Tier III heavy mech modules (Bastion, Behemoth treads, Breaker, Titan laser core, Skybreaker railgun, Hammer cannon)"},
+    },
+})
 local function supportStation(id,zh,en,essence,tiers)
     define(id,"support",zh,en,3,nil,{essence=essence,tiers=tiers})
 end

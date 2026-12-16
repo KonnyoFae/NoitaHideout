@@ -1,0 +1,21 @@
+<Entity name="nh_mech_proj_vulcan" tags="projectile,projectile_player,teleportable_NOT,nh_mech_proj">
+  <Base file="data/entities/base_projectile.xml">
+    <VelocityComponent gravity_y="18" air_friction="0" terminal_velocity="1400" />
+  </Base>
+  <ProjectileComponent
+    speed_min="1020" speed_max="1080" lifetime="46" damage="1.12"
+    collide_with_entities="1" collide_with_world="1"
+    on_collision_die="1" on_collision_remove_projectile="0" on_collision_spawn_entity="0"
+    on_death_gfx_leave_sprite="0" create_shell_casing="0" collide_with_shooter_frames="-1"
+    penetrate_entities="0" bounces_left="0" velocity_sets_rotation="1"
+    friendly_fire="0" never_hit_player="1" explosion_dont_damage_shooter="1"
+    on_death_explode="1" on_lifetime_out_explode="0" muzzle_flash_file=""
+    shoot_light_flash_radius="34" shoot_light_flash_r="255" shoot_light_flash_g="205" shoot_light_flash_b="90">
+    <config_explosion never_cache="1" damage="0" damage_mortals="0" explosion_radius="3"
+      hole_enabled="1" hole_destroy_liquid="0" max_durability_to_destroy="5" ray_energy="40000"
+      create_cell_probability="0" explosion_sprite="" explosion_sprite_lifetime="0"
+      particle_effect="0" sparks_enabled="1" spark_material="spark_yellow"
+      sparks_count_min="1" sparks_count_max="3" camera_shake="0.4" audio_enabled="0" light_enabled="0" />
+  </ProjectileComponent>
+  <SpriteComponent image_file="data/projectiles_gfx/bullet.xml" emissive="1" additive="1" />
+</Entity>

@@ -1,0 +1,107 @@
+<Entity name="nh_mech_chassis" tags="nh_mech_chassis,hittable,mortal">
+  <CharacterDataComponent
+    platforming_type="2"
+    mass="2.5"
+    gravity="100"
+    climb_over_y="10"
+    check_collision_max_size_x="5"
+    check_collision_max_size_y="5"
+    collision_aabb_min_x="-5.0"
+    collision_aabb_max_x="5.0"
+    collision_aabb_min_y="-14.0"
+    collision_aabb_max_y="2.0"
+    flying_needs_recharge="0"
+    fly_time_max="3.0"
+    fly_recharge_spd="0.4"
+    fly_recharge_spd_ground="6.0"
+    send_transform_update_message="1" />
+
+  <CharacterCollisionComponent
+    getting_crushed_threshold="999"
+    moving_up_before_getting_crushed_threshold="999" />
+
+  <CharacterPlatformingComponent
+    fly_model_player="1"
+    fly_speed_mult="100"
+    fly_smooth_y="0"
+    fly_speed_change_spd="5"
+    jump_velocity_x="0"
+    jump_velocity_y="-205"
+    jump_keydown_buffer="2"
+    run_velocity="150"
+    velocity_min_x="-150"
+    velocity_max_x="150"
+    velocity_min_y="-260"
+    velocity_max_y="360"
+    fly_velocity_x="145"
+    fly_speed_max_up="95"
+    fly_speed_max_down="95"
+    accel_x="1.0"
+    accel_x_air="0.14"
+    pixel_gravity="600"
+    swim_idle_buoyancy_coeff="0.9"
+    mouse_look="0"
+    keyboard_look="0" />
+
+  <ControlsComponent enabled="0" />
+
+  <GenomeDataComponent
+    herd_id="player"
+    food_chain_rank="20"
+    is_predator="0" />
+
+  <HitboxComponent
+    _tags="enabled_in_world"
+    aabb_min_x="-10"
+    aabb_max_x="10"
+    aabb_min_y="-40"
+    aabb_max_y="2" />
+
+  <DamageModelComponent
+    hp="9999"
+    max_hp="9999"
+    air_needed="0"
+    falling_damages="0"
+    fire_probability_of_ignition="0"
+    ragdoll_filenames_file=""
+    blood_material="oil"
+    blood_multiplier="0.15"
+    materials_damage="1"
+    materials_that_damage="acid,lava,poison,radioactive_liquid,fire"
+    materials_how_much_damage="0.004,0.004,0.002,0.002,0.002"
+    ui_report_damage="0">
+    <damage_multipliers
+      melee="1.0"
+      projectile="1.0"
+      explosion="0.85"
+      electricity="0.7"
+      fire="0.35"
+      slice="0.8"
+      ice="0.8"
+      physics_hit="0.2"
+      radioactive="0.3"
+      poison="0.2" />
+  </DamageModelComponent>
+
+  <LuaComponent
+    script_damage_about_to_be_received="mods/noita_hideout/files/mech/mech_damage.lua"
+    execute_every_n_frame="-1" />
+
+  <VariableStorageComponent
+    _tags="nh_mech_vitals"
+    name="nh_mech_vitals"
+    value_string=""
+    value_int="-1" />
+  <AudioLoopComponent
+    _tags="nh_mech_jet_loop"
+    file="data/audio/Desktop/animals.bank"
+    event_name="animals/spearbot/jetpack_loop"
+    calculate_material_lowpass="0"
+    volume_autofade_speed="0.22" />
+  <AudioLoopComponent
+    _tags="nh_mech_tread_loop"
+    file="data/audio/Desktop/animals.bank"
+    event_name="animals/tank/movement_loop"
+    calculate_material_lowpass="0"
+    volume_autofade_speed="0.22" />
+</Entity>

@@ -46,6 +46,7 @@ dofile_once(files .. "native_items.lua")
 dofile_once(files .. "doses.lua")
 dofile_once(files .. "quick_wheel.lua")
 dofile_once(files .. "consumable_fx.lua")
+NHMechRuntime = dofile(files .. "mech_runtime.lua")
 local pickup=dofile(files .. "pickup.lua")
 local migrateGroundItems,migrateSupportGuns
 local deliverGift=dofile(files.."companions/gifts.lua")
@@ -197,6 +198,17 @@ local error_translations = {
     ["Not enough room in the hideout profile to finish this deposit."]="藏身处档案空间不足，无法完成这次入库。",
     ["The item could not be stored."]="这件物品未能入库。",
     ["The selected item changed before deposit."]="物品已发生变化，已停止入库。",
+    ["Mech Hangar level too low."]="机甲整备库等级不足，请先扩建升级。",
+    ["Blueprint already unlocked."]="该机甲模块蓝图已解锁。",
+    ["Blueprint is locked."]="该机甲模块蓝图尚未解锁。",
+    ["Module storage is full."]="机甲部件库存已达上限。",
+    ["EN output overloaded."]="机甲总出力超过动力核心上限，请调整配装。",
+    ["Missing manufactured mech modules."]="当前配装存在尚未制造的消耗性模块。",
+    ["Incomplete mech loadout."]="请先填满全部 6 个必填机甲槽位。",
+    ["Active mech is already intact."]="当前现役机甲状态完好，无需修复。",
+    ["No active mech in service."]="当前没有服役中的现役机甲。",
+    ["Need 10 of each logistics pack for emergency repair."]="紧急抢修需要四种支援资源包各 10 件。",
+    ["Mech is disabled; repair via kills/gold or use 4x10 logistics packs."]="机甲处于大破状态，请通过杀敌/藏身处金币修复或消耗 4x10 支援包抢修。",
     ["The item could not be located."]="未找到申请入库的原物。",
     ["Could not verify a local deposit receipt. The item remains locked."]="暂时无法核实本机的入库记录，物品仍由藏身处保管。",
     ["Storage access is no longer available."]="已离开存取范围，入库申请已撤销。",
@@ -1036,6 +1048,7 @@ local function inventory_view(showWarehouse)
     model.industrialSummary={totalGold=indGold,totalItems=indItems}
     model.salvage_enabled=NHStore.level(state,"salvage")>0
     model.weaponStationLevel=NHStore.level(state,"grenade")
+    model.mech=NHMechState.view(state)
     model.warehouseWandFull=NHStore.freeSlot(state,"warehouse",nil,"primary_ar")==nil
     model.resources={}
     for k,v in pairs(state.resources or {}) do model.resources[k]=v end
@@ -1781,6 +1794,49 @@ local function workshop_action(player,action,index)
             feedback(tr("铸造完成："..(forgedName or "主武器").."，已存入魔杖库。",
                 "Forged: "..(forgedName or "Primary weapon").." delivered to Wand storage."))
         end
+    elseif action=="mech_hangar" and type(index)=="table" then
+        local op=index.op
+        local noteZh,noteEn
+        local ok=commit_edit(function(draft)
+            if op=="unlock" then
+                local s,res=NHStore.mechUnlock(draft,index.partId)
+                if not s then return false,res end
+                noteZh="已解锁机甲蓝图: "..res.zh
+                noteEn="Unlocked mech blueprint: "..res.en
+                return true
+            elseif op=="craft" then
+                local part=NHMechCatalog.get(index.partId)
+                local s,res=NHStore.mechCraft(draft,index.partId,index.qty or 1)
+                if not s then return false,res end
+                noteZh=string.format("制造完成: %s (库存 x%d)",part and part.zh or "",res)
+                noteEn=string.format("Manufactured: %s (stock x%d)",part and part.en or "",res)
+                return true
+            elseif op=="set_draft" then
+                local s,err=NHStore.mechSetDraft(draft,index.slot,index.partId)
+                if not s then return false,err end
+                return true
+            elseif op=="repair_gold" then
+                local s,costOrErr=NHStore.mechRepairGold(draft)
+                if not s then return false,costOrErr end
+                noteZh=string.format("机甲已满态修复 (消耗 %d 金)。",costOrErr)
+                noteEn=string.format("Mech fully repaired (%dg).",costOrErr)
+                return true
+            elseif op=="repair_logistics" then
+                local s,err=NHStore.mechRepairLogistics(draft)
+                if not s then return false,err end
+                noteZh="已消耗 4x10 支援包完成紧急抢修，机甲满态待命。"
+                noteEn="Emergency repair complete (10x each logistics pack)."
+                return true
+            elseif op=="retire" then
+                local s,err=NHStore.mechRetire(draft)
+                if not s then return false,err end
+                noteZh="现役机甲已退役，可按新配装重新空降组装。"
+                noteEn="Active mech retired. Ready to assemble a new loadout."
+                return true
+            end
+            return false,"Unknown mech hangar action."
+        end)
+        if ok and noteZh then feedback(tr(noteZh,noteEn)) end
     elseif action=="salvage_primary" and type(index)=="table" then
         local feePaid
         local ok=commit_edit(function(draft)
@@ -2050,6 +2106,7 @@ local function dispatch(player, action, index)
             return
         end
         if type(index)~="table" or action=="buy_upgrade" or action=="craft" or action=="craft_primary"
+            or action=="mech_hangar"
             or action=="salvage" or action=="salvage_primary" or action=="hideout_restock"
             or action=="bank_transfer" or action=="shop_buy" or action=="trade_material" or action=="industrial_trade"
             or action=="farm_plant" or action=="organize_warehouse" or action=="supply_trade"
@@ -2750,6 +2807,7 @@ function OnWorldInitialized()
     tacticalRuntime.reset()
     NHTacticalMobility.reset()
     NHQuickWheel.reset()
+    NHMechRuntime.reset()
     NHCombatFeedback.resetHud()
     NHShieldFeedback.resetHud()
     NHShieldFeedback.restoreDamageFlash()
@@ -2809,7 +2867,12 @@ end
 function OnPausedChanged(is_paused,is_inventory_pause)
     -- The pause menu can start a fresh world before the next regular checkpoint.
     if not is_paused or is_inventory_pause then return end
-    if player_id then tacticalRuntime.suspendForPause(state,player_id) end
+    if player_id then
+        tacticalRuntime.suspendForPause(state,player_id)
+        if NHMechRuntime and NHMechRuntime.suspendForPause then
+            NHMechRuntime.suspendForPause(player_id,state,active_run() and commit_edit or nil)
+        end
+    end
     if not active_run() then return end
     local frame=GameGetFrameNum()
     if productionBlocked(frame) then return end
@@ -2890,14 +2953,20 @@ function OnWorldPreUpdate()
     local supportInput=fireSupport.input(active_run() and state,player,menu or mouse_release)
     local wheelActive,wheelClicked=NHQuickWheel.preUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput)
     if wheelClicked then mouse_release=true end
-    local tacticalActive=tacticalRuntime.capturePreUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput or wheelActive)
+    local mechActive=NHMechRuntime.preUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput or wheelActive,commit_edit)
+    local mechPiloting=NHMechRuntime.isPiloting(player)
+    if mechPiloting and tacticalRuntime.isActive() then
+        tacticalRuntime.exitMode(state,player)
+        if NHMechRuntime.enforceCockpitLock then NHMechRuntime.enforceCockpitLock(player) end
+    end
+    local tacticalActive=not mechPiloting and tacticalRuntime.capturePreUpdate(active_run() and state or nil,player,menu or mouse_release or supportInput or wheelActive or mechActive) or false
     local tacticalCaptured=tacticalActive and tacticalRuntime.capturedInput() or nil
     local tacticalNotice=tacticalRuntime.popNotice()
     if tacticalNotice=="no_weapons" then
         feedback(tr("尚未在装备栏挂载模组武器（按 Tab 打开装备栏装配）。","No tactical weapon equipped (open Tab to equip)."))
     end
-    local katanaInput=katanaRuntime.capture(player,menu or mouse_release or supportInput or wheelActive or not active_run(),tacticalCaptured)
-    if player and not menu and not wheelActive and active_run() then pickup_press(player,false) end
+    local katanaInput=katanaRuntime.capture(player,menu or mouse_release or supportInput or wheelActive or mechActive or not active_run(),tacticalCaptured)
+    if player and not menu and not wheelActive and not mechActive and active_run() then pickup_press(player,false) end
     local pressed=InputIsMouseButtonDown(1)
     quick_click.handled=false
     if not pressed or player~=quick_click.player then quick_click.player=nil end
@@ -2928,14 +2997,14 @@ function OnWorldPreUpdate()
         local tTrigger=tHeld and EntityHasTag(tHeld,"nh_support_weapon") and not menu and not mouse_release and not supportInput and not wheelActive and not katanaInput and tHeld or nil
         fire_request=NHGuns.trigger(tFireDown and tTrigger or nil,tFirePressed and tTrigger~=nil,GameGetFrameNum())
     else
-        local trigger=(pressed or collectiblePress) and player and not menu and not mouse_release and not supportInput and not wheelActive
+        local trigger=(pressed or collectiblePress) and player and not menu and not mouse_release and not supportInput and not wheelActive and not mechActive
             and not katanaInput and NHNative.held(player) or nil
         fire_request=NHGuns.trigger(pressed and trigger or nil,pressed and not left_down,GameGetFrameNum())
         if trigger and EntityHasTag(trigger,"nh_red_relic") then fire_request=collectiblePress and trigger or nil end
     end
     left_down=pressed
     right_use=NHNative.prepareRightUse(player,menu,menu and NHUI.useTarget() or nil)
-    if (katanaInput or tacticalActive or wheelActive) and not menu then right_use=nil end
+    if (katanaInput or tacticalActive or wheelActive or mechActive) and not menu then right_use=nil end
     if supportInput then right_use=nil end
     if wheelActive and player then suppress_item_input(player) end
     if type(right_use)=="number" then right_use=NHNative.heldUseSlot(player,right_use) end
@@ -2966,6 +3035,7 @@ function OnWorldPostUpdate()
         tacticalRuntime.exitMode(state,nil)
         NHTacticalMobility.reset()
     NHQuickWheel.reset()
+    NHMechRuntime.reset()
     end
     fireSupport.finishInput()
     local inventory_open=GameIsInventoryOpen()
@@ -3055,7 +3125,8 @@ function OnWorldPostUpdate()
     end
     deliverGift(player,lang,active_draft,save)
     if not state then return end
-    if not inventory_open and not opened then pickup_press(player,true) end
+    local mechPiloting=NHMechRuntime.isPiloting(player)
+    if not inventory_open and not opened and not mechPiloting then pickup_press(player,true) end
     if not legacy_migrated or frame%60==0 then
         legacy_migrated=true
         local migrated=tacticalRuntime.migrateLegacyCarried(state,player)
@@ -3066,16 +3137,16 @@ function OnWorldPostUpdate()
                 ("Migrated %d mod weapon(s) to tactical slots/storage. Press %s for Tactical Mode."):format(migrated,keyName)))
         end
     end
-    tacticalRuntime.syncHeld(state,player,inventory_open or opened)
-    local tacticalCaptured=tacticalRuntime.isActive() and tacticalRuntime.capturedInput() or nil
+    if not mechPiloting then tacticalRuntime.syncHeld(state,player,inventory_open or opened) end
+    local tacticalCaptured=not mechPiloting and tacticalRuntime.isActive() and tacticalRuntime.capturedInput() or nil
     local mobilityView=NHTacticalMobility.update(player,{
-        tacticalActive=tacticalRuntime.isActive(),
-        blocked=inventory_open or opened,
+        tacticalActive=not mechPiloting and tacticalRuntime.isActive(),
+        blocked=inventory_open or opened or mechPiloting,
         fireDown=tacticalCaptured and tacticalCaptured.fireDown,
         rightDown=tacticalCaptured and tacticalCaptured.rightDown,
     })
     local katanaView,katanaUpdated
-    local weaponEnabled=not inventory_open and not opened
+    local weaponEnabled=not inventory_open and not opened and not mechPiloting
     local function updateKatana(ctx)
         katanaUpdated=true
         katanaView=katanaRuntime.update(state,player,commit_edit,weaponEnabled,ctx)
@@ -3095,7 +3166,7 @@ function OnWorldPostUpdate()
     pickup.finishPickups(state,player)
     fireSupport.update(state,player,commit_edit,report)
     if not active_run() then return end
-    if not inventory_open and not opened then
+    if not inventory_open and not opened and not mechPiloting then
         if tacticalRuntime.isActive() then
             local tacticalHeld=tacticalRuntime.activeWeapon(player)
             if tacticalHeld then
@@ -3146,7 +3217,7 @@ function OnWorldPostUpdate()
         if NHNative.held(player)==used.entity then use_carried(player,used.entity)
         elseif restored then use_carried(player,used.entity,used) end
     end
-    if not inventory_open and not opened then
+    if not inventory_open and not opened and not mechPiloting then
         local wheelTrig=NHQuickWheel.popTrigger()
         if wheelTrig then use_inventory(player,wheelTrig) end
     end
@@ -3446,6 +3517,8 @@ function OnWorldPostUpdate()
     model.terminals=remoteTerminal.view()
     model.turretStatus=not opened and not model.fireSupport and turretRuntime.status(player) or nil
     model.quickWheel=not opened and not inventory_open and NHQuickWheel.view(state,stored_view,lang) or nil
+    if NHMechRuntime and NHMechRuntime.postSync then NHMechRuntime.postSync(player) end
+    model.mechHud=not opened and not inventory_open and NHMechRuntime.view(state,player) or nil
     model.surgery=NHSurgery.view()
 
     if case_open and NHPerks.enabled then NHPerks.view(state,player,model) end
@@ -3472,6 +3545,7 @@ function OnPlayerDied()
     tacticalRuntime.reset(player_id)
     NHTacticalMobility.reset(player_id)
     NHQuickWheel.reset()
+    NHMechRuntime.reset()
     NHShieldFeedback.restoreDamageFlash()
     NHInjectors.cleanupStale(player_id)
     NHConsumableFx.resetHud()

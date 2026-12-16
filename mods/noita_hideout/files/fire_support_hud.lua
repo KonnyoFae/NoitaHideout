@@ -12,11 +12,11 @@ end
 local categoryLabels={zh={},en={}}
 local coopLabels={zh={},en={}}
 for lang,paths in pairs(categoryLabels) do
-    for i,key in ipairs({"supply","strike","reinforcements","intel"}) do
+    for i,key in ipairs({"supply","strike","mech","reinforcements","intel"}) do
         paths[i]=labelPath(key,lang)
         coopLabels[lang][i]=paths[i]
     end
-    coopLabels[lang][5]=labelPath("players",lang)
+    coopLabels[lang][6]=labelPath("players",lang)
 end
 local normalLabelScale=0.25
 local selectedMagnification=1.2
@@ -113,9 +113,15 @@ local function drawCategories(gui,v,lang,px,py,sw,sh)
             local payment=v.payment
             costLabel=labelPath(payment.resource,lang)
             local rw,rh=GuiGetImageDimensions(gui,costLabel)
-            amount=string.format("%.0f/%.0f",payment.cost,payment.stock)
-            costW=math.ceil(math.max(rw*normalLabelScale,(#amount*7-1)*digitScale))+8
-            activeH=math.max(activeH,math.ceil(rh*normalLabelScale+10*digitScale)+6)
+            if payment.noDigits then
+                amount=nil
+                costW=math.ceil(rw*normalLabelScale)+10
+                activeH=math.max(activeH,math.ceil(rh*normalLabelScale)+6)
+            else
+                amount=string.format("%.0f/%.0f",payment.cost,payment.stock)
+                costW=math.ceil(math.max(rw*normalLabelScale,(#amount*7-1)*digitScale))+8
+                activeH=math.max(activeH,math.ceil(rh*normalLabelScale+10*digitScale)+6)
+            end
             leftExtent=math.max(leftExtent,activeW/2+gap+costW)
             if v.menu.level==3 and not v.projectStatus then
                 confirm=labelPath("confirm",lang)

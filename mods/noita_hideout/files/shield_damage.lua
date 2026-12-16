@@ -9,6 +9,14 @@ local rescue=dofile("mods/noita_hideout/files/rescue.lua")
 -- The earlier food callback sees damage before typed multipliers and crits.
 function damage_about_to_be_received(damage,x,y,responsible,critical)
     local player=GetUpdatedEntityID()
+    if damage>0 and EntityHasTag(player,"nh_mech_pilot") then
+        local ck=NHMechCockpit or (dofile_once and dofile_once("mods/noita_hideout/files/mech_cockpit.lua"))
+        local vt=NHMechVitals or (dofile_once and dofile_once("mods/noita_hideout/files/mech_vitals.lua"))
+        local chassisId=ck and ck.findChassisForPilot and ck.findChassisForPilot(player)
+        if chassisId and vt and vt.applyDamage and vt.applyDamage(chassisId,damage,"pilot_splash") then return 0,0 end
+        local mr=NHMechRuntime
+        if mr and mr.onPilotHit and mr.onPilotHit(player,damage) then return 0,0 end
+    end
     local dash=EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent","nh_katana_dash_guard")
     if damage>0 and dash and ComponentGetValue2(dash,"value_int")>GameGetFrameNum() then return 0,0 end
     local tacDash=EntityGetFirstComponentIncludingDisabled(player,"VariableStorageComponent","nh_tactical_dash_guard")

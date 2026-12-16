@@ -1,0 +1,26 @@
+<Entity name="nh_mech_proj_hammer_shell" tags="projectile,projectile_player,teleportable_NOT,nh_mech_proj">
+  <Base file="data/entities/base_projectile.xml">
+    <VelocityComponent gravity_y="110" air_friction="0.05" terminal_velocity="1100" />
+  </Base>
+  <ProjectileComponent
+    speed_min="760" speed_max="800" lifetime="120" damage="6.8"
+    collide_with_entities="1" collide_with_world="1"
+    on_collision_die="1" on_collision_remove_projectile="0" on_collision_spawn_entity="0"
+    on_death_gfx_leave_sprite="0" create_shell_casing="0" collide_with_shooter_frames="-1"
+    penetrate_entities="0" bounces_left="0" velocity_sets_rotation="1"
+    friendly_fire="0" never_hit_player="1" explosion_dont_damage_shooter="1"
+    on_death_explode="1" on_lifetime_out_explode="1" muzzle_flash_file=""
+    shoot_light_flash_radius="80" shoot_light_flash_r="255" shoot_light_flash_g="175" shoot_light_flash_b="65">
+    <config_explosion never_cache="1" damage="10.0" explosion_radius="36"
+      hole_enabled="1" hole_destroy_liquid="0" max_durability_to_destroy="10" ray_energy="1800000"
+      create_cell_probability="0" explosion_sprite="data/particles/explosion_032.xml"
+      particle_effect="1" sparks_enabled="1" spark_material="spark_yellow"
+      sparks_count_min="12" sparks_count_max="20" camera_shake="12.0" audio_enabled="1" light_enabled="1" />
+  </ProjectileComponent>
+  <SpriteComponent image_file="data/projectiles_gfx/grenade_large.xml" emissive="1" />
+  <ParticleEmitterComponent
+    emitted_material_name="spark_yellow" is_trail="1" trail_gap="2.0"
+    gravity.y="20" lifetime_min="0.10" lifetime_max="0.22"
+    count_min="1" count_max="3" emission_interval_min_frames="1" emission_interval_max_frames="1"
+    create_real_particles="0" emit_cosmetic_particles="1" is_emitting="1" />
+</Entity>
